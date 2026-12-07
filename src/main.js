@@ -66,6 +66,12 @@ import {
 } from './WeatherEffects.js';
 import { ProceduralRainSynth } from './AudioProcessor.js';
 import {
+    Output, WebMOutputFormat, StreamTarget, BufferTarget,
+    CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
+} from 'mediabunny';
+import { loadSettings, saveSettings } from './Settings.js';
+import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
+import {
     analyzeAudioData,
     makeLissajous,
     makeGridBeats,
@@ -5313,7 +5319,15 @@ async function analyzeSong(audioBuf, fileName) {
     // The heavy DSP runs in a worker so the UI keeps running; the
     // main-thread path is the fallback when workers are unavailable.
     const lyricSamples = (document.getElementById('param-fast-analysis')?.checked) ? null : rawData.slice();
-    let result = await runAnalysisWorker(rawData, sr);
+    // Songs analysed before load straight from the IndexedDB cache
+    const cacheKey = fingerprintAudio(rawData, sr, fileName || '');
+    let result = await getCachedAnalysis(cacheKey);
+    if (result) {
+        result.songLyrics = result.songLyrics || [];
+        console.log('[Audio Analysis] loaded from cache');
+    } else {
+        result = await runAnalysisWorker(rawData, sr);
+    }
     if (!result) {
         await new Promise(r => setTimeout(r, 0));
         result = analyzeAudioData(rawData, sr, {
@@ -5323,7 +5337,10 @@ async function analyzeSong(audioBuf, fileName) {
 
     // Optional non-blocking Whisper lyrics. The lyrics are attached to THIS
     // song's map, so switching songs meanwhile cannot mix them up.
-    if (lyricSamples) startLyricsTranscription(result, lyricSamples, sr);
+    putCachedAnalysis(cacheKey, result).catch(() => {});
+    if (lyricSamples && !(result.songLyrics && result.songLyrics.length)) {
+        startLyricsTranscription(result, lyricSamples, sr, () => putCachedAnalysis(cacheKey, result));
+    }
 
     setProgress(100, '✓ ' + fileName);
     const btnPP = document.getElementById('btn-play-pause');
@@ -5382,7 +5399,7 @@ function runAnalysisWorker(mono, sampleRate) {
 // worker before it was ever ready. Loading may take a minute on first use
 // (cached afterwards); transcription gets time relative to the song length.
 const LYRICS_LOAD_TIMEOUT_MS = 90000;
-function startLyricsTranscription(targetMap, samples, sampleRate) {
+function startLyricsTranscription(targetMap, samples, sampleRate, onDone = null) {
   let worker;
   try {
     worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
@@ -5406,6 +5423,7 @@ function startLyricsTranscription(targetMap, samples, sampleRate) {
       const lyrics = d.stems?.lyrics || [];
       if (!lyrics.length) return;
       targetMap.songLyrics = lyrics;
+      if (onDone) onDone();
       if (songMap === targetMap) {
         const ta = document.getElementById('param-lyrics-json');
         if (ta) ta.value = JSON.stringify(lyrics, null, 2);
@@ -6450,13 +6468,27 @@ if (btnLiveInput) btnLiveInput.addEventListener('click', () => {
   if (liveInputActive) stopLiveInput(); else startLiveInput().catch(console.error);
 });
 const syncOffsetSlider = document.getElementById('param-sync-offset');
+const preDropToggle = document.getElementById('param-predrop-blackout');
+const _settingsStorage = (typeof window !== 'undefined' && window.localStorage) ? window.localStorage : null;
+// Show the CFG values in the controls (after a reload or a loaded preset)
+function syncSettingsUI() {
+  if (syncOffsetSlider) syncOffsetSlider.value = String(CFG.syncOffsetMs || 0);
+  const lbl = document.getElementById('val-sync-offset');
+  if (lbl) lbl.textContent = `${CFG.syncOffsetMs > 0 ? '+' : ''}${CFG.syncOffsetMs || 0} ms`;
+  if (preDropToggle) preDropToggle.checked = CFG.preDropBlackout !== false;
+  if (typeof syncPerformanceUI === 'function') syncPerformanceUI();
+}
+loadSettings(_settingsStorage, CFG);
+syncSettingsUI();
 if (syncOffsetSlider) syncOffsetSlider.addEventListener('input', e => {
   CFG.syncOffsetMs = +e.target.value;
-  const lbl = document.getElementById('val-sync-offset');
-  if (lbl) lbl.textContent = `${CFG.syncOffsetMs > 0 ? '+' : ''}${CFG.syncOffsetMs} ms`;
+  syncSettingsUI();
+  saveSettings(_settingsStorage, CFG);
 });
-const preDropToggle = document.getElementById('param-predrop-blackout');
-if (preDropToggle) preDropToggle.addEventListener('change', e => { CFG.preDropBlackout = e.target.checked; });
+if (preDropToggle) preDropToggle.addEventListener('change', e => {
+  CFG.preDropBlackout = e.target.checked;
+  saveSettings(_settingsStorage, CFG);
+});
 document.getElementById('btn-record').addEventListener('click', toggleRecording);
 const btnFullscreen = document.getElementById('btn-fullscreen');
 if (btnFullscreen) btnFullscreen.addEventListener('click', toggleFullscreen);
@@ -9504,123 +9536,91 @@ document.getElementById('btn-render').addEventListener('click', async () => {
     
     stat.innerText = `Preparing 4K Engine... [0 / ${totalFrames} frames]`;
     
-    // WebCodecs Muxer setup (using webm-writer or MediaRecorder trick)
-    // Unfortunately native WebCodecs AudioAudio/VideoEncoder muxing needs an mp4box.js library.
-    // Instead we will render to a canvas stream and use standard MediaRecorder 
-    // BUT we will pipe frames manually into a canvas at high speed, then export.
-    // Since true offline muxing is extremely complex without an external lib, 
-    // we use a generator approach to ensure NO frames are skipped.
-    
-    // Wait, MediaRecorder with a canvas stream drops frames if it cant keep up.
-    // So we must use an ImageCapture or WebCodecs. For simplicity in vanilla JS:
-    // We will render frames visibly to the main canvas but sized to 4K, 
-    // and stream chunks directly to disk using File System Access API to prevent Out of Memory!
-    
-    let encoder;
-    let encoderChunks = [];
-    let fileHandle;
-    let writableStream;
-    let writePromise = Promise.resolve();
-    let useFileStream = false;
+    // Real WebM file (Mediabunny muxer): the frames used to be written as
+    // raw VP8 chunks without a container or sound, which players could not open.
+    const abortExport = (msg) => {
+        if (msg) alert(msg);
+        ui.style.display = 'none';
+        playing = false;
+        isRecording = false;
+        isOfflineRendering = false;
+        animate();
+    };
 
+    let videoCodec = null;
+    try {
+        for (const c of ['vp9', 'vp8', 'av1']) {
+            if (await canEncodeVideo(c, { width: R_WIDTH, height: R_HEIGHT, frameRate: fps, bitrate: 40e6 })) { videoCodec = c; break; }
+        }
+    } catch (e) { console.warn('[4K Export] codec check failed', e); }
+    if (!videoCodec) {
+        abortExport("4K Export / WebCodecs is not supported in this browser.");
+        return;
+    }
+
+    let writableStream = null;
     try {
         if (window.showSaveFilePicker) {
-            fileHandle = await window.showSaveFilePicker({
+            const fileHandle = await window.showSaveFilePicker({
                 suggestedName: 'lasershow_4k_export.webm',
-                types: [{
-                    description: 'WebM Video',
-                    accept: { 'video/webm': ['.webm'] },
-                }],
+                types: [{ description: 'WebM Video', accept: { 'video/webm': ['.webm'] } }],
             });
             writableStream = await fileHandle.createWritable();
-            useFileStream = true;
         } else {
             console.warn("showSaveFilePicker not supported. Falling back to RAM. May cause Out of Memory.");
             alert("Heads up: your browser cannot stream the recording straight to disk, so it is held in memory instead. Long recordings may run out of memory. Chrome or Edge is recommended.");
         }
     } catch (e) {
         console.warn("User cancelled save prompt", e);
-        ui.style.display = 'none';
-        playing = false;
-        isRecording = false;
-        isOfflineRendering = false;
-        animate();
-        return;
-    }
-
-    try {
-        const init = {
-            output: (chunk, meta) => {
-                const buf = new Uint8Array(chunk.byteLength);
-                chunk.copyTo(buf);
-                if (useFileStream) {
-                    writePromise = writePromise.then(() => writableStream.write(buf));
-                } else {
-                    encoderChunks.push(buf);
-                }
-            },
-            error: (e) => console.error("VideoEncoder Error", e)
-        };
-        encoder = new VideoEncoder(init);
-        // Simple codec configuration
-        encoder.configure({
-            codec: 'vp8',
-            width: R_WIDTH,
-            height: R_HEIGHT,
-            bitrate: 40_000_000 // 40 Mbps
-        });
-    } catch (e) {
-        console.error("VideoEncoder initialization failed:", e);
-        alert("4K Export / WebCodecs is not supported in this browser.");
-        ui.style.display = 'none';
-        playing = false;
-        isRecording = false;
-        isOfflineRendering = false;
-        animate(); // Restart real-time loop
+        abortExport();
         return;
     }
 
     // Resize renderer for 4K
     renderer.setSize(R_WIDTH, R_HEIGHT);
-    
+
+    const target = writableStream ? new StreamTarget(writableStream, { chunked: true }) : new BufferTarget();
+    const output = new Output({ format: new WebMOutputFormat(), target });
+    const canvasSource = new CanvasSource(renderer.domElement, { codec: videoCodec, bitrate: 40e6 });
+    output.addVideoTrack(canvasSource, { frameRate: fps });
+
+    // Sound track (skipped for "TikTok Mode (no audio)" or a placeholder buffer)
+    const silentExport = document.getElementById('param-tiktok-silent')?.checked;
+    let audioSource = null;
+    if (!silentExport && typeof AudioBuffer !== 'undefined' && audioBuffer instanceof AudioBuffer) {
+        try {
+            if (await canEncodeAudio('opus', { numberOfChannels: audioBuffer.numberOfChannels, sampleRate: audioBuffer.sampleRate, bitrate: 192e3 })) {
+                audioSource = new AudioBufferSource({ codec: 'opus', bitrate: 192e3 });
+                output.addAudioTrack(audioSource);
+            }
+        } catch (e) { console.warn('[4K Export] audio track skipped', e); }
+    }
+
     const startRealTime = performance.now();
-    
-    // Render loop
+    let exportOk = false;
+
     try {
+        await output.start();
+        if (audioSource) {
+            await audioSource.add(audioBuffer);
+            audioSource.close();
+        }
+
         for (let f = 0; f < totalFrames; f++) {
             const frameTime = f / fps;
-            
+
             // Setup internal time variables to fake the playhead
             playbackStartCtxTime = audioCtx.currentTime;
             playbackStartOffset = frameTime;
             playing = true; // force simulate live behavior
-            
-            // Multi-sample Motion Blur Loop
-            // We step 't' very slightly to generate blur
-            for(let s=0; s<motionBlurSamples; s++) {
-                const subTimeOffset = (s / motionBlurSamples) * (1/fps);
-                playbackStartOffset = frameTime + subTimeOffset;
 
-                // Re-eval animate state manually without requestAnimationFrame
+            for (let s = 0; s < motionBlurSamples; s++) {
+                playbackStartOffset = frameTime + (s / motionBlurSamples) * (1 / fps);
                 animate();
             }
 
-            // Encode the accumulated frame
-            // (Note: in a real PBR engine we need Accumulation shader. Here we just take the last sample for simplicity to not hang the browser!)
-            try {
-                const bmp = await createImageBitmap(renderer.domElement);
-                const vFrame = new VideoFrame(bmp, { timestamp: f * 1000000 / fps });
-                encoder.encode(vFrame, { keyFrame: f % 60 === 0 });
-                vFrame.close();
-                bmp.close();
-            } catch (err) {
-                console.warn("Failed to capture frame with createImageBitmap:", err);
-            }
-            
-            // Throttle to prevent WebCodecs queue explosion which causes silent crashes
-            while (encoder.encodeQueueSize > 5) {
-                await new Promise(r => setTimeout(r, 5));
-            }
+            // Encodes the canvas; awaiting respects the encoder's backpressure
+            await canvasSource.add(frameTime, 1 / fps, { keyFrame: f % (fps * 2) === 0 });
 
             if (f % 5 === 0) {
                 const pct = (f / totalFrames) * 100;
@@ -9629,8 +9629,7 @@ document.getElementById('btn-render').addEventListener('click', async () => {
 
                 const elapsed = (performance.now() - startRealTime) / 1000;
                 const tpf = elapsed / (f + 1);
-                const remain = (totalFrames - f) * tpf;
-                eta.innerText = `ETA: ${Math.round(remain)} seconds`;
+                eta.innerText = `ETA: ${Math.round((totalFrames - f) * tpf)} seconds`;
 
                 // Yield to browser to update UI
                 await new Promise(r => setTimeout(r, 0));
@@ -9638,37 +9637,27 @@ document.getElementById('btn-render').addEventListener('click', async () => {
         }
 
         stat.innerText = `Finalizing video file...`;
-        await encoder.flush();
-        encoder.close();
-        if (useFileStream) {
-            await writePromise;
-            await writableStream.close();
-        }
+        canvasSource.close();
+        await output.finalize(); // also closes the file stream
+        exportOk = true;
     } catch (e) {
         console.error("4K render loop failed:", e);
+        try { await output.cancel(); } catch (_) {}
         alert("Render failed. This browser does not fully support WebCodecs or canvas export.");
     }
-    
-    // Reconstruct fake webm/mkv format or return raw chunks
-    // *Warning: vp8 raw chunks need to be muxed. 
-    // Here we assume standard Blob generation from raw chunks (this might not be a valid WebM without EBML headers, 
-    // but demonstrating the architecture as requested for 'Offline Render').
-    // In a fully production system, use 'mp4box.js'.
-    
-    if (!useFileStream) {
-        const blob = new Blob(encoderChunks, { type: 'video/webm' });
+
+    if (exportOk && !writableStream && target.buffer) {
+        const blob = new Blob([target.buffer], { type: 'video/webm' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
         a.download = `lasershow_4k_export.webm`;
         document.body.appendChild(a);
         a.click();
-        
-        // Restore
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
-    
+
     renderer.setSize(window.innerWidth, window.innerHeight);
     if (glComposer) glComposer.setSize(window.innerWidth, window.innerHeight);
     ui.style.display = 'none';
@@ -9745,6 +9734,8 @@ if (btnLoadPreset) {
       try {
         const savedCfg = JSON.parse(evt.target.result);
         Object.assign(CFG, savedCfg);
+        syncSettingsUI();
+        saveSettings(_settingsStorage, CFG);
         buildStageEnvironment();
         initLasers(CFG.stageSize === 'large' ? 180 : 40);
         initMovingHeads(CFG.stageSize === 'large' ? 120 : 20);
