@@ -70,6 +70,13 @@ import {
     CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
 import { loadSettings, saveSettings } from './Settings.js';
+import {
+    CUSTOM_PREFIX, PATTERN_SHAPES, PATTERN_GATES, makePattern, sanitizePattern, patternPose,
+    upsertPattern, uniqueId, loadPatterns, savePatterns, isCustomPattern, findCustomPattern,
+} from './PatternEditor.js';
+import { DMXOutput, DMX_DEFAULTS } from './DMXOutput.js';
+import { FIXTURE_PROFILES } from './ArtNet.js';
+import { tierSettings, PERFORMANCE_TIERS } from './Performance.js';
 import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
 import {
@@ -2447,6 +2454,8 @@ const laserVertexShader = `
           }
       }
       
+      // Custom pattern from the pattern editor: aMapped.x = 2 + gate (0..1)
+      if (aMapped.x > 1.5) patternOpMod = clamp(aMapped.x - 2.0, 0.0, 1.0);
       float freqBiasOp = (uPlaying > 0.5) ? uMelody : 0.0;
       float op = (uPlaying < 0.5)
           ? (0.85 * uIntensity)
@@ -2457,7 +2466,7 @@ const laserVertexShader = `
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.70);
       }
-      if (aMapped.x > 0.5) {
+      if (aMapped.x > 0.5 && aMapped.x < 1.5) {
           op = max(op, 0.8);
       }
       op *= 1.0 - uBlackout; // pre-drop blackout
@@ -2781,6 +2790,8 @@ const laserSpotsVertexShader = `
           }
       }
       
+      // Custom pattern from the pattern editor: aMapped.x = 2 + gate (0..1)
+      if (aMapped.x > 1.5) patternOpMod = clamp(aMapped.x - 2.0, 0.0, 1.0);
       float freqBiasOp = (uPlaying > 0.5) ? uMelody : 0.0;
       float op = (uIsSilent > 0.5)
           ? ((uPlaying < 0.5) ? 0.3 : 0.0)
@@ -2789,7 +2800,7 @@ const laserSpotsVertexShader = `
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.5);
       }
-      if (aMapped.x > 0.5) {
+      if (aMapped.x > 0.5 && aMapped.x < 1.5) {
           op = max(op, 0.8);
       }
       op *= 1.0 - uBlackout; // pre-drop blackout
@@ -2898,6 +2909,30 @@ function syncMappedPoints(active) {
                 const l = laserObjects[i];
                 attr.setXYZ(i, 1, l.mappedPan || 0, l.mappedTilt || 0);
             }
+        }
+        attr.needsUpdate = true;
+    });
+}
+
+// Custom patterns (pattern editor): aim + gate per laser, written into aMapped
+// with x = 2 + gate so the shaders can tell them apart from the projection (x = 1).
+let customPatterns = loadPatterns(typeof window !== 'undefined' ? window.localStorage : null);
+let customPoseBuf = new Float32Array(0);
+let customAttrActive = false;
+let livePatternNow = null;
+const _dmxCol = new THREE.Color();
+function syncCustomPatternAttr(count) {
+    if (mappedAttrActive) { customAttrActive = false; return; } // projection owns aMapped
+    if (!count && !customAttrActive) return;
+    customAttrActive = count > 0;
+    [laserCoreIM, laserTubeIM, laserSpotsIM].forEach(im => {
+        if (!im || !im.geometry) return;
+        const attr = im.geometry.getAttribute('aMapped');
+        if (!attr) return;
+        attr.array.fill(0);
+        const n = Math.min(attr.count, count);
+        for (let i = 0; i < n; i++) {
+            attr.setXYZ(i, 2 + customPoseBuf[i * 3], customPoseBuf[i * 3 + 1], customPoseBuf[i * 3 + 2]);
         }
         attr.needsUpdate = true;
     });
@@ -6667,7 +6702,8 @@ function fillCueValues() {
   const a = cueActionSel.value;
   cueValueSel.innerHTML = '';
   let opts = [];
-  if (a === 'pattern') opts = [['auto', 'Auto'], ...Object.keys(PATTERN_IDS).map(k => [k, k])];
+  if (a === 'pattern') opts = [['auto', 'Auto'], ...Object.keys(PATTERN_IDS).map(k => [k, k]),
+                               ...customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
   for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; cueValueSel.appendChild(o); }
   cueValueSel.style.display = opts.length ? '' : 'none';
@@ -7278,7 +7314,7 @@ const liveTempo        = new LiveTempoTracker();
 
 // Manual show control: the phone remote and the cue list can force a
 // pattern, a colour, a blackout or the strobe on top of the automatic show.
-const showOverride = { blackout: false, strobe: false, hue: null };
+const showOverride = { blackout: false, strobe: false, hue: null, pattern: null };
 let cueState = { pattern: null, hue: null, blackout: false, strobe: false };
 let lastCueT = -1;
 let forcedPatternNow = null;
@@ -7447,7 +7483,9 @@ function updateTimeline() {
   const nowChord = chordAt(songMap.chords, nowT);
   // Show the LIVE active pattern (from livePatternDecider) next to the section baseline
   const livePatLabel = _lpd.currentPattern !== (activeSec ? activeSec.pattern : '') 
-    ? ` → ${_lpd.currentPattern}` : '';
+    ? ` → ${isCustomPattern(_lpd.currentPattern)
+          ? '★ ' + ((findCustomPattern(customPatterns, _lpd.currentPattern) || {}).name || 'eigenes Muster')
+          : _lpd.currentPattern}` : '';
   document.getElementById('tl-section').textContent = activeSec 
     ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
   
@@ -7626,6 +7664,17 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
         mhCoreIM.setColorAt(i, _col1);
         mhWashIM.setColorAt(i, _col2);
         colorDirty = true;
+        if (CFG.dmx && CFG.dmx.enabled) {
+            if (CFG.theme === 'dynamic') {
+                const hBase = sectionLaserHues[i % Math.max(sectionLaserHues.length, 1)] || (200 + i * 40 + t * 12) % 360;
+                _dmxCol.setHSL(((hBase + i * 3 + kick * 25) % 360) / 360, 0.95, 0.5);
+            } else {
+                const cols = CFG.themes[CFG.theme];
+                _dmxCol.set(cols[i % cols.length]);
+            }
+            mh.dmxOp = Math.min(1, Math.max(0, mhOp));
+            mh.dmxR = _dmxCol.r; mh.dmxG = _dmxCol.g; mh.dmxB = _dmxCol.b;
+        }
 
         if (mhOp > 0.05) {
             pushBeam(mh.pos.x, mh.pos.y - 0.55, mh.pos.z, hs.tilt, hs.pan, _col1, false);
@@ -7672,7 +7721,12 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     }
     if (preDropBlackoutAmt > 0) activeIntensity *= 1 - preDropBlackoutAmt * 0.95;
     const count = laserObjects.length;
-    const pat   = section ? section.pattern  : 'fan';
+    // The live pattern decider (and cues / the remote / the pattern editor's
+    // "test live") choose the pattern; the analysis section is only the fallback.
+    const pat   = (playing && livePatternNow) ? livePatternNow : (section ? section.pattern : 'fan');
+    const customDef = isCustomPattern(pat) ? findCustomPattern(customPatterns, pat) : null;
+    const customBeatPos = customDef ? getBeatPhase() : 0;
+    if (customDef && customPoseBuf.length < count * 3) customPoseBuf = new Float32Array(count * 3);
     const liss  = section ? section.liss      : { xf: 0.5, yf: 0.5, zf: 0.5, xp:0, yp:0, zp:0 };
     const secSpread = section ? section.spreadMod : 1.0;
     const tiltRad   = THREE.MathUtils.degToRad(CFG.tilt ?? 20);
@@ -7768,6 +7822,14 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         let localTilt = 0, localPan = 0;
 
         if (!skipPattern) {
+            if (customDef) {
+                const pose = patternPose(customDef, i, count, tAnim, { bass, mid, beatPos: customBeatPos });
+                localPan = pose.pan;
+                localTilt = tiltRad + pose.tilt;
+                customPoseBuf[i * 3] = pose.gate;
+                customPoseBuf[i * 3 + 1] = localPan;
+                customPoseBuf[i * 3 + 2] = localTilt;
+            } else
             switch (pat) {
                 // ─── FAN: classic horizontal fan ordered by truss position ───
                 case 'fan': {
@@ -8081,7 +8143,9 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         // ── Opacity ─────────────────────────────────────────────────────
         let patternOpMod = 1.0;
         if (!skipPattern && !isSilent) {
-            if (pat === 'chase') {
+            if (customDef) {
+                patternOpMod = customPoseBuf[i * 3];
+            } else if (pat === 'chase') {
                 // Moderate chase based on spatial arrangement
                 const chasePos = (tAnim * 0.45) % 1.0;
                 patternOpMod = Math.abs(wn - chasePos) < 0.15 ? 1.0 : 0.0;
@@ -8152,11 +8216,24 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         laserCoreIM.setColorAt(i, _col1);
         laserTubeIM.setColorAt(i, _col2);
         colorDirty = true;
+        if (CFG.dmx && CFG.dmx.enabled) {
+            // Full-brightness colour + separate dimmer, the way DMX fixtures want it
+            if (CFG.theme === 'dynamic') {
+                _dmxCol.setHSL(((sectionLaserHues[i] ?? (i * 360 / count)) % 360) / 360, 0.85, 0.5);
+            } else {
+                const cols = CFG.themes[CFG.theme];
+                _dmxCol.set(cols[i % cols.length]);
+            }
+            l.dmxOp = Math.min(1, Math.max(0, op));
+            l.dmxR = _dmxCol.r; l.dmxG = _dmxCol.g; l.dmxB = _dmxCol.b;
+        }
 
         if (op > 0.05) {
             pushBeam(l.pos.x, l.pos.y, l.pos.z, l.rot.x, l.rot.y, _col1, true);
         }
     }
+
+    if (!skipPattern) syncCustomPatternAttr(customDef ? count : 0);
 
     laserBodyIM.instanceMatrix.needsUpdate = true;
     laserCoreIM.instanceMatrix.needsUpdate = true;
@@ -8172,6 +8249,38 @@ let currentLODLevel = 0; // 0 = High, 1 = Medium, 2 = Low
 let lodCheckTimer = 0;
 let lodShadowDwell = 0;              // seconds since the last shadow on/off switch
 const LOD_SHADOW_DWELL_S = 6;        // minimum settle time before switching again
+
+// Applies the chosen performance tier: shadows (via LOD level), render
+// resolution, bloom, and for fixed tiers also lens flares and the crowd.
+let appliedPixelRatio = 0;
+let appliedTier = '';
+function applyPerformanceTier(tierChanged) {
+    const tier = CFG.performanceTier || 'auto';
+    const st = tierSettings(tier, typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1, currentLODLevel);
+    if (st.fixed) currentLODLevel = st.lod;
+    setShadowQuality(st.lod);
+    if (renderer && renderer.getSize && Math.abs(st.pixelRatio - appliedPixelRatio) > 0.01) {
+        appliedPixelRatio = st.pixelRatio;
+        renderer.setPixelRatio(st.pixelRatio);
+        const size = renderer.getSize(new THREE.Vector2());
+        renderer.setSize(size.x, size.y, false);
+        if (glComposer) {
+            if (glComposer.setPixelRatio) glComposer.setPixelRatio(st.pixelRatio);
+            glComposer.setSize(size.x, size.y);
+        }
+    }
+    if (glBloomPass) glBloomPass.enabled = st.bloom;
+    // Only touch the user's flare/crowd switches when they pick a fixed tier.
+    if (tierChanged && st.fixed) {
+        const setBox = (id, on) => {
+            const el = document.getElementById(id);
+            if (el && el.checked !== on) { el.checked = on; el.dispatchEvent(new Event('change')); }
+        };
+        setBox('param-fx-flare', st.flares);
+        setBox('param-livecrowd', st.crowd);
+    }
+    appliedTier = tier;
+}
 
 function updateDynamicLOD(dt) {
     if (!dt || dt === 0) return;
@@ -8204,25 +8313,7 @@ function updateDynamicLOD(dt) {
         if (newLOD !== currentLODLevel) {
             currentLODLevel = newLOD;
             if (crossesShadowBoundary) lodShadowDwell = 0;
-            setShadowQuality(currentLODLevel);
-            // console.log('Dynamic LOD Level changed to:', currentLODLevel, 'Avg FPS:', avgFPS.toFixed(1));
-            
-            // Adjust bloom and flares globally
-            const flareEl = document.getElementById('param-fx-flare');
-            const crowdEl = document.getElementById('param-livecrowd');
-            
-            if (currentLODLevel === 2) { // Low
-                // Disable flares
-                if (flareEl && flareEl.checked) { flareEl.checked = false; flareEl.dispatchEvent(new Event('change')); }
-                // Disable crowd
-                if (crowdEl && crowdEl.checked) { crowdEl.checked = false; crowdEl.dispatchEvent(new Event('change')); }
-            } else if (currentLODLevel === 1) { // Medium
-                if (flareEl && flareEl.checked) { flareEl.checked = false; flareEl.dispatchEvent(new Event('change')); }
-                if (crowdEl && !crowdEl.checked) { crowdEl.checked = true; crowdEl.dispatchEvent(new Event('change')); }
-            } else if (currentLODLevel === 0) { // High
-                if (flareEl && !flareEl.checked) { flareEl.checked = true; flareEl.dispatchEvent(new Event('change')); }
-                if (crowdEl && !crowdEl.checked) { crowdEl.checked = true; crowdEl.dispatchEvent(new Event('change')); }
-            }
+            applyPerformanceTier(false);
         }
         lodCheckTimer = 0;
     }
@@ -8437,7 +8528,7 @@ function animateFrame() {
     cueState = { pattern: null, hue: null, blackout: false, strobe: false };
     lastCueT = syncT;
   }
-  forcedPatternNow = (showOverride.strobe || cueState.strobe) ? 'strobe' : (cueState.pattern || null);
+  forcedPatternNow = (showOverride.strobe || cueState.strobe) ? 'strobe' : (showOverride.pattern || cueState.pattern || null);
   const overrideHue = showOverride.hue !== null ? showOverride.hue : cueState.hue;
 
   // Silence: from the real signal when we have one, else from the song map
@@ -8538,6 +8629,7 @@ function animateFrame() {
   // not just frozen at analysis time. Section baseline still feeds in.
   const secPat    = livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
                                        hasGrid, gridCross, frameDelta, vocal);
+  livePatternNow = secPat;
   const liss      = section ? section.liss       : makeLissajous(0);
   const secSpeed  = section ? section.speedScale : 1.0;
   const secSpread = section ? section.spreadMod  : 1.0;
@@ -9309,6 +9401,12 @@ function animateFrame() {
 
     syncScreenFxStyles();
 
+    if ((CFG.performanceTier || 'auto') === 'auto') {
+        if (appliedTier !== 'auto') applyPerformanceTier(true);
+        updateDynamicLOD(frameDelta);
+    } else if (appliedTier !== CFG.performanceTier) applyPerformanceTier(true);
+    if (CFG.dmx && (CFG.dmx.enabled || dmxOut.state !== 'off')) dmxOut.update(performance.now(), CFG.dmx, collectDmxFixtures);
+
     // ──────────────────────────────────────────────────────────────
     //  MODE A: Procedural (Instanced)
     // ──────────────────────────────────────────────────────────────
@@ -9511,6 +9609,9 @@ async function initRenderer() {
             },
             get cfg() { return CFG; },
             get bloom() { return glBloomPass; },
+            get livePattern() { return livePatternNow; },
+            get forcedPattern() { return forcedPatternNow; },
+            get playing() { return playing; },
             /**
              * Live brightness trim for the additive beams, relative to the
              * calibrated BEAM_HDR_SCALE. 1 = as shipped, >1 brighter, <1 dimmer.
@@ -11088,3 +11189,261 @@ if (import.meta.env && import.meta.env.PROD) {
 }
 
 
+
+// ════════════════════════════════════════════════════════════════
+//  DMX / Art-Net output, pattern editor, performance tiers
+// ════════════════════════════════════════════════════════════════
+CFG.dmx = { ...DMX_DEFAULTS, ...(CFG.dmx || {}) };
+const dmxOut = new DMXOutput();
+const DMX_STATUS_TEXT = { off: 'aus', connecting: 'verbinde…', connected: 'verbunden', error: 'keine Brücke' };
+dmxOut.onStatus = (state, detail) => {
+  const el = document.getElementById('dmx-status');
+  if (!el) return;
+  el.textContent = DMX_STATUS_TEXT[state] + (state === 'connected' && detail ? ` → ${detail}` : '');
+  el.style.color = state === 'connected' ? 'var(--accent)' : state === 'error' ? '#ff6b6b' : '#888';
+};
+// Lasers: pan relative to where the fixture points (baseYaw), tilt as rendered.
+function collectDmxFixtures() {
+  const lasers = laserObjects.map(l => ({
+    intensity: l.dmxOp ?? 0, r: l.dmxR ?? 0, g: l.dmxG ?? 0, b: l.dmxB ?? 0,
+    pan: Math.atan2(Math.sin(l.rot.y - (l.baseYaw || 0)), Math.cos(l.rot.y - (l.baseYaw || 0))),
+    tilt: l.rot.x,
+    strobe: showOverride.strobe || cueState.strobe,
+  }));
+  const heads = movingHeadObjects.map(mh => ({
+    intensity: mh.dmxOp ?? 0, r: mh.dmxR ?? 0, g: mh.dmxG ?? 0, b: mh.dmxB ?? 0,
+    pan: Math.atan2(Math.sin(mh.headState.pan), Math.cos(mh.headState.pan)),
+    tilt: mh.headState.tilt - Math.PI * 0.28, // rest position = centre of the tilt range
+    strobe: false,
+  }));
+  if (showOverride.blackout || cueState.blackout) { lasers.forEach(f => { f.intensity = 0; }); heads.forEach(f => { f.intensity = 0; }); }
+  return { lasers, heads };
+}
+function fillSelect(sel, entries, value) {
+  if (!sel) return;
+  sel.innerHTML = '';
+  for (const [v, label] of entries) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }
+  if (value !== undefined) sel.value = value;
+}
+function dmxPatchInfo() {
+  const el = document.getElementById('dmx-patch-info');
+  if (!el) return;
+  const lp = FIXTURE_PROFILES[CFG.dmx.laserProfile], mp = FIXTURE_PROFILES[CFG.dmx.mhProfile];
+  const lEnd = CFG.dmx.laserStart + laserObjects.length * lp.channels.length - 1;
+  const mStart = CFG.dmx.mhStart > 0 ? CFG.dmx.mhStart : lEnd + 1;
+  const mEnd = mStart + movingHeadObjects.length * mp.channels.length - 1;
+  el.textContent = `${laserObjects.length} Laser: Kanal ${CFG.dmx.laserStart}–${lEnd} · ${movingHeadObjects.length} Moving Heads: ${movingHeadObjects.length ? `${mStart}–${mEnd}` : '–'}` +
+    (Math.max(lEnd, mEnd) > 512 ? ' · Achtung: passt nicht ganz in ein Universe' : '');
+}
+function syncDmxUI() {
+  const d = CFG.dmx;
+  const $ = id => document.getElementById(id);
+  if ($('param-dmx-enabled')) $('param-dmx-enabled').checked = !!d.enabled;
+  if ($('param-dmx-url')) $('param-dmx-url').value = d.url;
+  if ($('param-dmx-universe')) $('param-dmx-universe').value = String(d.universe);
+  if ($('param-dmx-laser-start')) $('param-dmx-laser-start').value = String(d.laserStart);
+  if ($('param-dmx-mh-start')) $('param-dmx-mh-start').value = String(d.mhStart);
+  const profiles = Object.entries(FIXTURE_PROFILES).map(([k, p]) => [k, p.label]);
+  fillSelect($('param-dmx-laser-profile'), profiles, d.laserProfile);
+  fillSelect($('param-dmx-mh-profile'), profiles, d.mhProfile);
+  dmxPatchInfo();
+}
+function bindDmxInput(id, key, parse, evt = 'change') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener(evt, () => {
+    const wasOn = CFG.dmx.enabled;
+    CFG.dmx[key] = parse(el);
+    if (key === 'enabled' && wasOn && !CFG.dmx.enabled) dmxOut.blackout(CFG.dmx.universe | 0);
+    if (key === 'url' && dmxOut.state !== 'off') dmxOut.disconnect();
+    saveSettings(_settingsStorage, CFG);
+    dmxPatchInfo();
+  });
+}
+const intIn = (lo, hi) => el => Math.max(lo, Math.min(hi, parseInt(el.value, 10) || lo));
+bindDmxInput('param-dmx-enabled', 'enabled', el => el.checked);
+bindDmxInput('param-dmx-url', 'url', el => el.value.trim() || DMX_DEFAULTS.url);
+bindDmxInput('param-dmx-universe', 'universe', intIn(0, 32767));
+bindDmxInput('param-dmx-laser-start', 'laserStart', intIn(1, 512));
+bindDmxInput('param-dmx-mh-start', 'mhStart', intIn(0, 512));
+bindDmxInput('param-dmx-laser-profile', 'laserProfile', el => el.value);
+bindDmxInput('param-dmx-mh-profile', 'mhProfile', el => el.value);
+syncDmxUI();
+
+// ── Performance tier ──────────────────────────────────────────
+function syncPerformanceUI() {
+  const sel = document.getElementById('param-performance-tier');
+  if (!sel) return;
+  if (!sel.options.length) fillSelect(sel, Object.entries(PERFORMANCE_TIERS));
+  sel.value = CFG.performanceTier in PERFORMANCE_TIERS ? CFG.performanceTier : 'auto';
+}
+{
+  const sel = document.getElementById('param-performance-tier');
+  syncPerformanceUI();
+  if (sel) sel.addEventListener('change', () => {
+    CFG.performanceTier = sel.value;
+    saveSettings(_settingsStorage, CFG);
+    applyPerformanceTier(true);
+  });
+  const fpsLbl = document.getElementById('val-perf-fps');
+  if (fpsLbl) setInterval(() => {
+    if (document.hidden || !smoothedFPS) return;
+    fpsLbl.textContent = `${Math.round(smoothedFPS)} FPS`;
+  }, 1000);
+}
+
+// ── Pattern editor ────────────────────────────────────────────
+const PE_SLIDERS = [
+  ['spread', 'Breite', 0, 2, 0.05],
+  ['size', 'Größe', 0, 2, 0.05],
+  ['speed', 'Tempo', 0, 4, 0.25],
+  ['tilt', 'Neigung (°)', -45, 45, 1],
+  ['phaseSpread', 'Versatz', 0, 1, 0.05],
+  ['gateRate', 'Ein/Aus-Tempo', 0.25, 4, 0.25],
+  ['bassTilt', 'Bass → Neigung', 0, 1, 0.05],
+  ['midPan', 'Mitten → Schwenk', 0, 1, 0.05],
+];
+let peCurrent = makePattern();
+let peLive = false;
+function peFillControls() {
+  const $ = id => document.getElementById(id);
+  fillSelect($('pe-list'), [['', '— neues Muster —'], ...customPatterns.map(p => [p.id, p.name])],
+    customPatterns.some(p => p.id === peCurrent.id) ? peCurrent.id : '');
+  if ($('pe-name')) $('pe-name').value = peCurrent.name;
+  fillSelect($('pe-shape'), Object.entries(PATTERN_SHAPES), peCurrent.shape);
+  fillSelect($('pe-gate'), Object.entries(PATTERN_GATES), peCurrent.gate);
+  if ($('pe-beat')) $('pe-beat').checked = peCurrent.beatLocked;
+  const box = $('pe-sliders');
+  if (box) {
+    box.innerHTML = '';
+    for (const [key, label, min, max, step] of PE_SLIDERS) {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:flex; flex-direction:column; gap:4px; margin-bottom:6px;';
+      const txt = document.createElement('span');
+      txt.textContent = `${label}: ${peCurrent[key]}`;
+      const inp = document.createElement('input');
+      Object.assign(inp, { type: 'range', min, max, step, value: peCurrent[key] });
+      inp.addEventListener('input', () => {
+        peCurrent = sanitizePattern({ ...peCurrent, [key]: +inp.value });
+        txt.textContent = `${label}: ${peCurrent[key]}`;
+        peApplyLive();
+      });
+      wrap.append(txt, inp);
+      box.appendChild(wrap);
+    }
+  }
+}
+function peReadControls() {
+  const $ = id => document.getElementById(id);
+  peCurrent = sanitizePattern({
+    ...peCurrent,
+    name: $('pe-name') ? $('pe-name').value : peCurrent.name,
+    shape: $('pe-shape') ? $('pe-shape').value : peCurrent.shape,
+    gate: $('pe-gate') ? $('pe-gate').value : peCurrent.gate,
+    beatLocked: $('pe-beat') ? $('pe-beat').checked : peCurrent.beatLocked,
+  });
+}
+// While "test live" is on, the edited (unsaved) pattern drives the show.
+function peApplyLive() {
+  customPatterns = customPatterns.filter(p => p.id !== '__live__');
+  if (peLive) {
+    customPatterns.push({ ...peCurrent, id: '__live__' });
+    showOverride.pattern = CUSTOM_PREFIX + '__live__';
+  } else if (showOverride.pattern === CUSTOM_PREFIX + '__live__') {
+    showOverride.pattern = null;
+  }
+  const btn = document.getElementById('pe-live');
+  if (btn) { btn.textContent = peLive ? '■ Live stoppen' : '▶ Live testen'; btn.style.borderColor = peLive ? 'var(--accent)' : ''; }
+}
+function peStorePatterns() {
+  savePatterns(_settingsStorage, customPatterns.filter(p => p.id !== '__live__'));
+  fillCueValues();
+  peFillControls();
+}
+{
+  const $ = id => document.getElementById(id);
+  peFillControls();
+  ['pe-name', 'pe-shape', 'pe-gate', 'pe-beat'].forEach(id => {
+    const el = $(id);
+    if (el) el.addEventListener(id === 'pe-name' ? 'input' : 'change', () => { peReadControls(); peApplyLive(); });
+  });
+  if ($('pe-list')) $('pe-list').addEventListener('change', e => {
+    const found = customPatterns.find(p => p.id === e.target.value && p.id !== '__live__');
+    peCurrent = found ? { ...found } : makePattern();
+    peFillControls();
+    peApplyLive();
+  });
+  if ($('pe-new')) $('pe-new').addEventListener('click', () => { peCurrent = makePattern(); peFillControls(); peApplyLive(); });
+  if ($('pe-save')) $('pe-save').addEventListener('click', () => {
+    peReadControls();
+    const saved = customPatterns.filter(p => p.id !== '__live__');
+    if (!saved.some(p => p.id === peCurrent.id)) peCurrent.id = uniqueId(saved, peCurrent.name);
+    customPatterns = upsertPattern(customPatterns, peCurrent);
+    peStorePatterns();
+    peApplyLive();
+  });
+  if ($('pe-delete')) $('pe-delete').addEventListener('click', () => {
+    customPatterns = customPatterns.filter(p => p.id !== peCurrent.id);
+    peCurrent = makePattern();
+    peStorePatterns();
+    peApplyLive();
+  });
+  if ($('pe-live')) $('pe-live').addEventListener('click', () => { peLive = !peLive; peReadControls(); peApplyLive(); });
+  if ($('pe-export')) $('pe-export').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(customPatterns.filter(p => p.id !== '__live__'), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'laserrave-muster.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  if ($('pe-import')) $('pe-import').addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      for (const p of (Array.isArray(data) ? data : [data])) {
+        const s = sanitizePattern(p);
+        if (s && s.id !== '__live__') customPatterns = upsertPattern(customPatterns, s);
+      }
+      peStorePatterns();
+    } catch (err) {
+      console.warn('Pattern import failed:', err);
+    }
+    e.target.value = '';
+  });
+
+  // Preview: the truss seen from the audience, beams fanning up into the room.
+  const cv = $('pe-preview');
+  const ctx = cv && cv.getContext ? cv.getContext('2d') : null;
+  if (ctx) {
+    const draw = () => {
+      requestAnimationFrame(draw);
+      if (document.hidden || !cv.offsetParent) return; // Studio panel closed
+      const w = cv.width, h = cv.height;
+      ctx.fillStyle = '#05060a';
+      ctx.fillRect(0, 0, w, h);
+      const n = Math.max(2, Math.min(16, laserObjects.length || 8));
+      const tNow = performance.now() / 1000;
+      const beatPos = playing ? getBeatPhase() : tNow * 2;
+      const bassNow = playing ? (typeof rtBass === 'number' ? rtBass : 0.5) : 0.5 + 0.5 * Math.sin(tNow * 8);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const pose = patternPose(peCurrent, i, n, tNow, { bass: bassNow, mid: 0.3, beatPos });
+        const x0 = w * (0.1 + 0.8 * (n > 1 ? i / (n - 1) : 0.5));
+        const y0 = h - 8;
+        // pan → horizontal angle, tilt → beam length (more tilt = aims lower = shorter)
+        const len = h * (0.95 - Math.min(0.6, Math.max(-0.2, pose.tilt)) * 0.9);
+        const x1 = x0 + Math.sin(pose.pan) * len;
+        const y1 = y0 - Math.cos(pose.pan) * len;
+        const hue = (i * 360 / n) % 360;
+        ctx.strokeStyle = `hsla(${hue}, 90%, 60%, ${0.1 + 0.9 * pose.gate})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.fillStyle = '#888';
+        ctx.fillRect(x0 - 3, y0, 6, 4);
+      }
+    };
+    requestAnimationFrame(draw);
+  }
+}

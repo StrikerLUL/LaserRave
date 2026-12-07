@@ -2,7 +2,7 @@
 // Pure helpers so they can be unit-tested with a fake storage.
 
 export const SETTINGS_KEY = 'laserrave.settings.v1';
-export const PERSISTED_KEYS = ['syncOffsetMs', 'preDropBlackout', 'performanceTier', 'crossfade', 'crossfadeSec'];
+export const PERSISTED_KEYS = ['syncOffsetMs', 'preDropBlackout', 'performanceTier', 'crossfade', 'crossfadeSec', 'dmx'];
 
 export function loadSettings(storage, cfg, keys = PERSISTED_KEYS) {
     if (!storage) return false;
