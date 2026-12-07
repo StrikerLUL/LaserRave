@@ -65,6 +65,27 @@ import {
     createRainStreakTexture
 } from './WeatherEffects.js';
 import { ProceduralRainSynth } from './AudioProcessor.js';
+import {
+    analyzeAudioData,
+    makeLissajous,
+    makeGridBeats,
+    makeFallbackSongMap,
+    getDropStartTimes,
+} from './MusicAnalysis.js';
+import {
+    findBeatIndex,
+    countBeatsInRange,
+    getBeatInfo,
+    BeatCrossingTracker,
+    getOutputLatency,
+    computeBandBins,
+    avgBins,
+    BandProcessor,
+    LiveOnsetDetector,
+    pickMotionRate,
+    rephase,
+    preDropBlackout,
+} from './BeatSync.js';
 
 import {
     POV_CONFIG,
@@ -271,6 +292,23 @@ let pyroSystems       = []; // array of PyroSystem instances
 let sectionLaserHues  = []; // per-laser current hue (0–360 HSL)
 let targetSectionHues = []; // transition target for current section
 let lastSectionId     = -1; // detect section changes
+let phraseHueShift    = 0;  // extra palette rotation, +45° per loud 8-bar phrase
+let snapHuesToTargets = false; // cut colours instead of fading (section/phrase on the "1")
+
+function setSectionHueTargets(section) {
+  const n = laserObjects.length;
+  const base = (section.baseHue + phraseHueShift) % 360;
+  for (let i = 0; i < n; i++) {
+    if (CFG.theme === 'dynamic') {
+      // Roles: 0=Bass, 1=Mid, 2=High
+      const role = i % 3;
+      targetSectionHues[i] = (base + (role === 0 ? 0 : role === 1 ? 120 : 240)) % 360;
+    } else {
+      targetSectionHues[i] = (base + i * (360 / n)) % 360;
+    }
+    if (sectionLaserHues[i] === undefined) sectionLaserHues[i] = targetSectionHues[i];
+  }
+}
 let beatsInSection    = 0;  // beats elapsed within current section
 let variationPhase    = 0;  // micro-variation index (0–3), changes every 16 beats
 
@@ -2078,6 +2116,7 @@ const laserUniforms = {
     uActivity: { value: 0 },
     uVariationPhase: { value: 0 },
     uIntensity: { value: 0 },
+    uBlackout: { value: 0 },
     uFlashDecay: { value: 0 },
     uStrobeOn: { value: 0 },
     uIsStudioMode: { value: 0 },
@@ -2130,6 +2169,7 @@ const laserVertexShader = `
   uniform float uActivity;
   uniform float uVariationPhase;
   uniform float uIntensity;
+  uniform float uBlackout;
   uniform float uFlashDecay;
   uniform float uStrobeOn;
   uniform float uIsStudioMode;
@@ -2398,6 +2438,7 @@ const laserVertexShader = `
       if (aMapped.x > 0.5) {
           op = max(op, 0.8);
       }
+      op *= 1.0 - uBlackout; // pre-drop blackout
       if (aManual.x > 0.5) {
           op = 0.85 * aManual.w;
           if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
@@ -2462,6 +2503,7 @@ const laserSpotsVertexShader = `
   uniform float uActivity;
   uniform float uVariationPhase;
   uniform float uIntensity;
+  uniform float uBlackout;
   uniform float uFlashDecay;
   uniform float uStrobeOn;
   uniform float uIsStudioMode;
@@ -2728,6 +2770,7 @@ const laserSpotsVertexShader = `
       if (aMapped.x > 0.5) {
           op = max(op, 0.8);
       }
+      op *= 1.0 - uBlackout; // pre-drop blackout
       if (aManual.x > 0.5) {
           op = 0.85 * aManual.w;
           if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
@@ -4668,6 +4711,9 @@ export function initAudioContext() {
     audioCtx = new AudioCtxConstructor();
     analyser = audioCtx.createAnalyser();
     analyser.fftSize = 2048;
+    // The default 0.8 smears every kick over ~200 ms; the bands get their own
+    // attack/release envelopes in the animation loop instead.
+    analyser.smoothingTimeConstant = 0.35;
     dataArray = new Uint8Array(analyser.frequencyBinCount);
     if (rainEnabled) {
         rainAudioSynth.init(audioCtx);
@@ -4784,6 +4830,22 @@ function getPlaybackTime() {
   return elapsed % audioBuffer.duration; // handle loop
 }
 
+/**
+ * The song position the listener hears right now. audioCtx.currentTime runs
+ * ahead of the speakers by the output latency (Bluetooth: 0.15–0.3 s), so
+ * every visual lookup (beats, sections, song frames, keyframes) uses this
+ * instead of getPlaybackTime(). The manual Sync-Offset slider adds to it.
+ */
+function getSyncTime() {
+  if (!playing || !audioBuffer) return 0;
+  if (isOfflineRendering) return getPlaybackTime(); // export: picture and sound are muxed exactly
+  const now = audioCtx ? audioCtx.currentTime : (performance.now() / 1000);
+  const delay = getOutputLatency(audioCtx) + (CFG.syncOffsetMs || 0) / 1000;
+  const elapsed = (now - playbackStartCtxTime) + playbackStartOffset - delay;
+  if (elapsed < 0) return 0;
+  return elapsed % audioBuffer.duration;
+}
+
 function handleBpmTap() {
   const now = performance.now();
   // Filter out taps older than 3 seconds
@@ -4821,31 +4883,22 @@ function regenerateBeatsFromBPM(bpm) {
   if (!songMap || !audioBuffer) return;
   songMap.bpm = bpm;
   
-  const interval = 60 / bpm;
   const duration = audioBuffer.duration || 10;
-  const beats = [];
-  
-  // Anchor first beat close to 0 or use existing beat anchor if available
+  // Keep the bar position: anchor the new grid on the current "1" nearest
+  // to the playhead (or the first analysed beat).
   let anchor = 0;
-  if (songMap.beats && songMap.beats.length > 0) {
-    anchor = songMap.beats[0].time;
+  const old = songMap.beats || [];
+  if (old.length) {
+    const now = playing ? getSyncTime() : playbackStartOffset;
+    let best = old.find(b => b.isDownbeat) || old[0];
+    for (const b of old) {
+      if (b.isDownbeat && Math.abs(b.time - now) < Math.abs(best.time - now)) best = b;
+    }
+    anchor = best.time;
   }
-  
-  let t = anchor;
-  while (t - interval >= 0) {
-    t -= interval;
-  }
-  
-  while (t < duration) {
-    const frame = Math.round(t / songMap.hopSec);
-    beats.push({
-      frame,
-      time: t,
-      strength: 1.0
-    });
-    t += interval;
-  }
-  
+  const beats = makeGridBeats(bpm, anchor, duration, songMap.hopSec, 0);
+  beatCrossing.reset();
+
   songMap.beats = beats;
   waveformValid = false; // invalidate cache to redraw timeline waveform
   
@@ -5025,17 +5078,9 @@ async function playPrevSong() {
 
 // ── BPM-locked beat phase ─────────────────────────────────────
 function getBeatPhase() {
-  if (!songMap || !songMap.beats.length || !playing) return t * 2;
-  const now = getPlaybackTime();
-  const beats = songMap.beats;
-  let lo = 0, hi = beats.length - 1;
-  while (lo < hi - 1) {
-    const m = (lo + hi) >> 1;
-    if (beats[m].time <= now) lo = m; else hi = m;
-  }
-  const b1 = beats[lo + 1];
-  if (!b1) return lo;
-  return lo + (now - beats[lo].time) / (b1.time - beats[lo].time);
+  if (liveInputActive) return liveBeatPhase;
+  if (!songMap || !songMap.beats || songMap.beats.length < 2 || !playing) return t * 2;
+  return getBeatInfo(songMap.beats, getSyncTime()).phase;
 }
 
 // ── Analysis progress bar ─────────────────────────────────────
@@ -5046,16 +5091,6 @@ function setProgress(pct, label) {
   if (fill) fill.style.width = Math.min(100, pct) + '%';
   if (wrap) wrap.style.display = pct >= 100 ? 'none' : 'block';
   if (name && label) name.textContent = label;
-}
-
-// ── Section hue from spectral character ──────────────────────
-function sectionBaseHue(sec) {
-  const { bassW, midW, trebleW, avgEnergy, seed } = sec;
-  if (avgEnergy < 0.08) return (120 + (seed * 17 | 0) % 40) % 360;
-  if (bassW > midW   && bassW   > trebleW) return ((seed * 47 | 0) + 360) % 55;       // bass → warm red/orange
-  if (trebleW > bassW && trebleW > midW)   return 180 + ((seed * 31 | 0) % 80);       // treble → cyan/blue
-  if (midW > bassW   && midW    > trebleW) return 90  + ((seed * 19 | 0) % 50);       // mid → green
-  return 270 + ((seed * 23 | 0) % 70);                                                  // mixed → purple/pink
 }
 
 // ── HSL hue (0–360) → THREE.js hex int ───────────────────────
@@ -5076,19 +5111,6 @@ function hueToHex(hue, sat = 1.0, lit = 0.58) {
   return (r << 16) | (g << 8) | b;
 }
 
-// ── Pattern from musical character (used ONLY for static song-analysis) ───────
-// This assigns a base pattern to each section during offline analysis.
-// The real-time override is handled by livePatternDecider() in the animation loop.
-function pickPattern(bass, mid, high, energy, idx) {
-  if (energy < 0.15) return ['sidesweep', 'pulse', 'sine'][idx % 3];
-  if (energy > 0.80) return ['scatter', 'strobe', 'sparkle', 'chase-fast', 'vortex'][idx % 5];
-  if (bass > mid && bass > high)  return ['fan', 'salvo', 'zigzag', 'wave'][idx % 4];
-  if (high > bass && high > mid)  return ['chase-fast', 'sparkle', 'zigzag', 'scatter'][idx % 4];
-  return ['wave', 'tunnel', 'chase', 'sine', 'vortex'][idx % 5]; // mid-dominant
-  if (high > bass && high > mid)  return ['chase-fast', 'starburst', 'zigzag', 'scatter'][idx % 4];
-  return ['wave', 'tunnel', 'chase', 'sine'][idx % 4]; // mid-dominant
-}
-
 // ═══════════════════════════════════════════════════════════════════════
 //  LIVE PATTERN DECISION SYSTEM
 //  Evaluates real-time audio signals (bass / energy / buildUp / kick /
@@ -5103,34 +5125,39 @@ function pickPattern(bass, mid, high, energy, idx) {
 const _lpd = {
   currentPattern:   'fan',   // pattern currently being rendered
   candidatePattern: null,    // pattern that WANTS to take over
-  candidateFrames:  0,       // how many consecutive frames candidate has been wanted
-  holdTimer:        0,       // frames remaining before we're allowed to switch
+  candidateTime:    0,       // how long (s) the candidate has been wanted
+  holdTimer:        0,       // seconds remaining before we're allowed to switch
 
-  // Thresholds — tuned for house/techno/EDM but work across genres
-  HYSTERESIS_FRAMES: 6,      // must want new pattern for this many frames before switching
-  MIN_HOLD_FRAMES:   55,     // after switching, lock in for at least this many frames (~0.9s @60fps)
+  // Thresholds — tuned for house/techno/EDM but work across genres.
+  // In seconds (they used to count frames, so 144 Hz screens switched
+  // patterns more than twice as often).
+  HYSTERESIS_SEC: 0.1,       // must want the new pattern this long before switching
+  MIN_HOLD_SEC:   0.9,       // after switching, lock in for at least this long
 };
 
-function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent) {
+function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
+                            hasGrid = false, gridCross = null, dt = 1 / 60) {
   // ── 1. Determine what pattern is WANTED right now ───────────────────
   let wanted;
 
+  // Themes with two signature patterns alternate them per song section.
+  const secAlt = section && section.id !== undefined ? section.id % 2 : 0;
+
   if (CFG.theme === 'ocean' && playing && !isSilent) {
-    // Force the liquid pattern when the ocean theme is active and music is playing
-    wanted = 'liquid';
+    // Ocean theme: liquid and ocean-wave take turns per section
+    wanted = secAlt === 0 ? 'liquid' : 'ocean-wave';
 
   } else if (CFG.theme === 'synthwave' && playing && !isSilent) {
     // Force the vortex pattern when the synthwave theme is active and music is playing
     wanted = 'vortex';
 
-  } else if (CFG.theme === 'ocean' && playing && !isSilent) {
-    wanted = 'ocean-wave';
 
   } else if (CFG.theme === 'aurora' && playing && !isSilent) {
     wanted = 'aurora-flow';
 
   } else if (CFG.theme === 'toxic' && playing && !isSilent) {
-    wanted = 'toxic-spill';
+    // Toxic theme: toxic-spill and radioactive take turns per section
+    wanted = secAlt === 0 ? 'toxic-spill' : 'radioactive';
 
   } else if (CFG.theme === 'neoncity' && playing && !isSilent) {
     wanted = 'dna';
@@ -5156,8 +5183,6 @@ function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drum
     wanted = 'blood-sweep';
   } else if (CFG.theme === 'starlight' && playing && !isSilent) {
     wanted = 'starlight';
-  } else if (CFG.theme === 'toxic' && playing && !isSilent) {
-    wanted = 'radioactive';
 
   } else if (CFG.theme === 'inferno' && playing && !isSilent) {
     wanted = 'flame';
@@ -5227,110 +5252,43 @@ function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drum
   }
 
   // ── 2. Apply hysteresis (avoid jitter) ──────────────────────────────
+  // A drop takes over at once. Otherwise, with a beat grid, a new pattern
+  // is only committed on a downbeat so changes land on the "1".
+  const commit = () => {
+    _lpd.currentPattern   = _lpd.candidatePattern;
+    _lpd.candidatePattern = null;
+    _lpd.candidateTime    = 0;
+    _lpd.holdTimer        = _lpd.MIN_HOLD_SEC;
+  };
+  if (isPeakDrop && wanted !== _lpd.currentPattern && (wanted === 'scatter' || wanted === 'strobe')) {
+    _lpd.candidatePattern = wanted;
+    commit();
+    return _lpd.currentPattern;
+  }
+
   if (_lpd.holdTimer > 0) {
-    _lpd.holdTimer--;
+    _lpd.holdTimer = Math.max(0, _lpd.holdTimer - dt);
     return _lpd.currentPattern; // locked in, don't even consider switching
   }
 
   if (wanted === _lpd.currentPattern) {
     _lpd.candidatePattern = null;
-    _lpd.candidateFrames  = 0;
+    _lpd.candidateTime    = 0;
     return _lpd.currentPattern;
   }
 
   if (wanted === _lpd.candidatePattern) {
-    _lpd.candidateFrames++;
-    if (_lpd.candidateFrames >= _lpd.HYSTERESIS_FRAMES) {
-      // Commit the switch
-      _lpd.currentPattern   = _lpd.candidatePattern;
-      _lpd.candidatePattern = null;
-      _lpd.candidateFrames  = 0;
-      _lpd.holdTimer        = _lpd.MIN_HOLD_FRAMES;
-    }
+    _lpd.candidateTime += dt;
+    const onTheOne = !hasGrid || (gridCross && gridCross.downbeat);
+    // never wait longer than ~2 bars for a downbeat
+    if (_lpd.candidateTime >= _lpd.HYSTERESIS_SEC && (onTheOne || _lpd.candidateTime > 4)) commit();
   } else {
     // New candidate — start counting
     _lpd.candidatePattern = wanted;
-    _lpd.candidateFrames  = 1;
+    _lpd.candidateTime    = 0;
   }
 
   return _lpd.currentPattern;
-}
-
-// ── Fast Direct DSP Audio Analysis Engine (Sub-50ms, Zero Freezes) ──────────
-class FastBiquadFilter {
-    constructor(type, freq, Q, sampleRate) {
-        const w0 = 2 * Math.PI * freq / sampleRate;
-        const alpha = Math.sin(w0) / (2 * Q);
-        const cosw0 = Math.cos(w0);
-        let a0, a1, a2, b0, b1, b2;
-        if (type === 'lowpass') {
-            b0 = (1 - cosw0) / 2;
-            b1 = 1 - cosw0;
-            b2 = (1 - cosw0) / 2;
-            a0 = 1 + alpha;
-            a1 = -2 * cosw0;
-            a2 = 1 - alpha;
-        } else if (type === 'highpass') {
-            b0 = (1 + cosw0) / 2;
-            b1 = -(1 + cosw0);
-            b2 = (1 + cosw0) / 2;
-            a0 = 1 + alpha;
-            a1 = -2 * cosw0;
-            a2 = 1 - alpha;
-        } else { // bandpass
-            b0 = alpha;
-            b1 = 0;
-            b2 = -alpha;
-            a0 = 1 + alpha;
-            a1 = -2 * cosw0;
-            a2 = 1 - alpha;
-        }
-        this.b0 = b0 / a0;
-        this.b1 = b1 / a0;
-        this.b2 = b2 / a0;
-        this.a1 = a1 / a0;
-        this.a2 = a2 / a0;
-        this.x1 = 0; this.x2 = 0;
-        this.y1 = 0; this.y2 = 0;
-    }
-    process(x) {
-        const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
-        this.x2 = this.x1; this.x1 = x;
-        this.y2 = this.y1; this.y1 = y;
-        return y;
-    }
-}
-
-// ── Per-frame RMS ──────────────────────────────────────────────
-function frameRMS(data, numFrames, hop) {
-  const out = new Float32Array(numFrames);
-  for (let f = 0; f < numFrames; f++) {
-    const s = f * hop, e = Math.min(s + hop, data.length);
-    let sum = 0;
-    for (let i = s; i < e; i++) sum += data[i] * data[i];
-    out[f] = Math.sqrt(sum / Math.max(1, e - s));
-  }
-  return out;
-}
-
-function normArr(a) {
-  let mx = 0;
-  for (let i = 0; i < a.length; i++) if (a[i] > mx) mx = a[i];
-  if (mx > 1e-9) for (let i = 0; i < a.length; i++) a[i] /= mx;
-  return a;
-}
-
-// ── Lissajous seeds from spectral fingerprint ────────────────
-function makeLissajous(seed) {
-  const g = 0.618033, e = 0.271828, p = 0.141592;
-  return {
-    xf: 0.13 + ((seed * g)     % 1) * 0.55,
-    yf: 0.10 + ((seed * e)     % 1) * 0.50,
-    zf: 0.17 + ((seed * p)     % 1) * 0.65,
-    xp: (seed * 1.23) % (Math.PI * 2),
-    yp: (seed * 2.45) % (Math.PI * 2),
-    zp: (seed * 3.67) % (Math.PI * 2),
-  };
 }
 
 // ── Full song analysis ────────────────────────────────────────
@@ -5338,14 +5296,10 @@ async function analyzeSong(audioBuf, fileName) {
   try {
     const sr = audioBuf.sampleRate || 44100;
     const len = audioBuf.length;
-    const hopSec = 0.023;
-    const hop = Math.round(sr * hopSec);
-    const N = Math.floor(len / hop);
 
     setProgress(15, '⏳ Extracting audio features… 15%');
-    await new Promise(r => setTimeout(r, 0));
 
-    // Extract mono channel or downmix stereo channels in memory
+    // Downmix to mono
     const numChannels = audioBuf.numberOfChannels || 1;
     const rawData = new Float32Array(len);
     if (numChannels === 1) {
@@ -5353,236 +5307,23 @@ async function analyzeSong(audioBuf, fileName) {
     } else {
         const c0 = audioBuf.getChannelData(0);
         const c1 = audioBuf.getChannelData(1);
-        for (let i = 0; i < len; i++) {
-            rawData[i] = (c0[i] + c1[i]) * 0.5;
-        }
+        for (let i = 0; i < len; i++) rawData[i] = (c0[i] + c1[i]) * 0.5;
     }
 
-    // Direct Cascaded DSP Filters (Sub-bass, Mid, Treble, Melody)
-    const lpBass = new FastBiquadFilter('lowpass', 220, 0.707, sr);
-    const bpMid = new FastBiquadFilter('bandpass', 1500, 0.8, sr);
-    const hpHdr = new FastBiquadFilter('highpass', 3500, 0.707, sr);
-    const bpMel = new FastBiquadFilter('bandpass', 2800, 1.2, sr);
-
-    const bassMap = new Float32Array(N);
-    const midMap = new Float32Array(N);
-    const highMap = new Float32Array(N);
-    const melodyMap = new Float32Array(N);
-    const energyMap = new Float32Array(N);
-
-    let maxB = 0, maxM = 0, maxH = 0, maxMel = 0, maxE = 0;
-
-    for (let f = 0; f < N; f++) {
-        const start = f * hop;
-        const end = Math.min(start + hop, len);
-        let sumB = 0, sumM = 0, sumH = 0, sumMel = 0, sumE = 0;
-        const count = end - start;
-
-        for (let i = start; i < end; i++) {
-            const x = rawData[i];
-            const b = lpBass.process(x);
-            const m = bpMid.process(x);
-            const h = hpHdr.process(x);
-            const mel = bpMel.process(x);
-
-            sumB += b * b;
-            sumM += m * m;
-            sumH += h * h;
-            sumMel += mel * mel;
-            sumE += x * x;
-        }
-
-        const rmsB = Math.sqrt(sumB / Math.max(1, count));
-        const rmsM = Math.sqrt(sumM / Math.max(1, count));
-        const rmsH = Math.sqrt(sumH / Math.max(1, count));
-        const rmsMel = Math.sqrt(sumMel / Math.max(1, count));
-        const rmsE = Math.sqrt(sumE / Math.max(1, count));
-
-        bassMap[f] = rmsB; if (rmsB > maxB) maxB = rmsB;
-        midMap[f] = rmsM; if (rmsM > maxM) maxM = rmsM;
-        highMap[f] = rmsH; if (rmsH > maxH) maxH = rmsH;
-        melodyMap[f] = rmsMel; if (rmsMel > maxMel) maxMel = rmsMel;
-        energyMap[f] = rmsE; if (rmsE > maxE) maxE = rmsE;
-    }
-
-    if (maxB > 1e-6) for (let i = 0; i < N; i++) bassMap[i] /= maxB;
-    if (maxM > 1e-6) for (let i = 0; i < N; i++) midMap[i] /= maxM;
-    if (maxH > 1e-6) for (let i = 0; i < N; i++) highMap[i] /= maxH;
-    if (maxMel > 1e-6) for (let i = 0; i < N; i++) melodyMap[i] /= maxMel;
-    if (maxE > 1e-6) for (let i = 0; i < N; i++) energyMap[i] /= maxE;
-
-    // Transient Onset Beat Detection
-    setProgress(45, '⏳ Detecting beats & tempo… 45%');
-    const beats = [];
-    const bw = Math.round(0.35 / hopSec);
-    for (let f = bw + 1; f < N - bw; f++) {
-        const v = bassMap[f];
-        if (bassMap[f-1] >= v || bassMap[f+1] >= v) continue;
-        let avg = 0;
-        for (let k = -bw; k < bw; k++) avg += bassMap[f + k];
-        avg /= (bw * 2);
-        if (v > avg * 1.38 && v > 0.12) {
-            beats.push({ frame: f, time: f * hopSec, strength: v });
-        }
-    }
-
-    // BPM from median inter-beat interval
-    let estimatedBPM = 128;
-    if (beats.length > 4) {
-        const ivs = [];
-        for (let i = 1; i < beats.length - 1; i++) {
-            const dt = beats[i + 1].time - beats[i].time;
-            if (dt > 0.28 && dt < 1.4) ivs.push(dt);
-        }
-        if (ivs.length > 2) {
-            ivs.sort((a, b) => a - b);
-            const med = ivs[Math.floor(ivs.length / 2)];
-            estimatedBPM = Math.round(60 / med);
-            while (estimatedBPM < 70)  estimatedBPM *= 2;
-            while (estimatedBPM > 185) estimatedBPM /= 2;
-        }
-    }
-
-    setProgress(65, '⏳ Segmenting song structure… 65%');
-    // Spectral Novelty Curve
-    const nw = Math.round(0.3 / hopSec);
-    const novelty = new Float32Array(N);
-    for (let f = nw; f < N; f++) {
-        novelty[f] = Math.abs(bassMap[f] - bassMap[f-nw])
-                   + Math.abs(midMap[f]  - midMap[f-nw])
-                   + Math.abs(highMap[f] - highMap[f-nw]);
-    }
-
-    const minSF = Math.round(3.0 / hopSec); // Min 3 seconds per section
-    const bounds = [0];
-    let lastB = 0;
-    for (let f = minSF; f < N - minSF; f++) {
-        if (f - lastB < minSF) continue;
-        const v = novelty[f]; let ok = true;
-        for (let k = 1; k <= 20; k++) {
-            if ((f+k < N && novelty[f+k] >= v) || novelty[f-k] >= v) { ok = false; break; }
-        }
-        if (ok && v > 0.08) { bounds.push(f); lastB = f; }
-    }
-    bounds.push(N);
-
-    // Energy Build-up Curve (forward derivative)
-    const buildUpMap = new Float32Array(N);
-    const buw = Math.round(3.5 / hopSec);
-    for (let f = buw; f < N - buw; f++) {
-        let ahead = 0, behind = 0;
-        for (let k = 0; k < buw; k++) { behind += energyMap[f - k]; ahead += energyMap[f + k + 1]; }
-        buildUpMap[f] = Math.max(0, (ahead - behind) / buw);
-    }
-    let buMax = 0;
-    for (let i = 0; i < N; i++) if (buildUpMap[i] > buMax) buMax = buildUpMap[i];
-    if (buMax > 1e-9) for (let i = 0; i < N; i++) buildUpMap[i] /= buMax;
-
-    // Build Sections
-    const sections = [];
-    for (let si = 0; si < bounds.length - 1; si++) {
-        const sf = bounds[si], ef = bounds[si+1], n = ef - sf;
-        let nb = 0, nm = 0, nh = 0, ne = 0;
-        for (let f = sf; f < ef; f++) { nb += bassMap[f]; nm += midMap[f]; nh += highMap[f]; ne += energyMap[f]; }
-        const aB = nb / n, aM = nm / n, aH = nh / n, aE = ne / n, tot = aB + aM + aH + 1e-6;
-        const seed = aB * 137.5 + aM * 97.4 + aH * 53.1 + si * 41.0;
-        const secObj = { bassW: aB / tot, midW: aM / tot, trebleW: aH / tot, avgEnergy: aE, seed };
-        sections.push({
-            startFrame: sf, endFrame: ef,
-            startTime: sf * hopSec, endTime: ef * hopSec,
-            avgBass: aB, avgMid: aM, avgHigh: aH, avgEnergy: aE,
-            bassW: aB / tot, midW: aM / tot, trebleW: aH / tot,
-            seed, id: si,
-            baseHue:   sectionBaseHue(secObj),
-            pattern:   pickPattern(aB, aM, aH, aE, si),
-            liss:      makeLissajous(seed),
-            speedScale: 0.6 + aE * 1.4,
-            spreadMod:  0.4 + aH * 1.2,
+    // The heavy DSP runs in a worker so the UI keeps running; the
+    // main-thread path is the fallback when workers are unavailable.
+    const lyricSamples = (document.getElementById('param-fast-analysis')?.checked) ? null : rawData.slice();
+    let result = await runAnalysisWorker(rawData, sr);
+    if (!result) {
+        await new Promise(r => setTimeout(r, 0));
+        result = analyzeAudioData(rawData, sr, {
+            onProgress: (pct, label) => setProgress(pct, `⏳ ${label}… ${pct}%`),
         });
     }
 
-    // Classify Sections
-    let maxSecEnergy = 0;
-    sections.forEach(s => {
-        if (s.avgEnergy > maxSecEnergy) maxSecEnergy = s.avgEnergy;
-    });
-
-    for (let si = 0; si < sections.length; si++) {
-        const s = sections[si];
-        let type = 'strophe';
-        if (si === 0) {
-            type = 'intro';
-        } else if (si === sections.length - 1) {
-            type = 'outro';
-        } else if (s.avgEnergy > 0.48 || s.avgEnergy > maxSecEnergy * 0.72) {
-            type = 'drop';
-        } else if (s.avgEnergy < 0.20) {
-            if (s.startTime < 35) type = 'intro';
-            else if (s.endTime > (N * hopSec) - 35) type = 'outro';
-            else type = 'strophe';
-        }
-        s.type = type;
-    }
-
-    for (let si = 0; si < sections.length; si++) {
-        const s = sections[si];
-        if (s.type === 'intro' || s.type === 'outro' || s.type === 'drop') continue;
-        let nextSec = sections[si + 1];
-        if (nextSec && nextSec.type === 'drop') {
-            s.type = 'buildup';
-        } else {
-            let secBuildUp = 0;
-            for (let f = s.startFrame; f < s.endFrame; f++) secBuildUp += buildUpMap[f];
-            secBuildUp /= Math.max(1, s.endFrame - s.startFrame);
-            if (secBuildUp > 0.22) s.type = 'buildup';
-        }
-    }
-
-    let songLyrics = [];
-
-    // Optional Non-Blocking Background AI Whisper Lyric Transcription
-    const fastAnalysisChecked = document.getElementById('param-fast-analysis')?.checked;
-    if (!fastAnalysisChecked) {
-        // Run Whisper in background with a 3.5s timeout so it NEVER blocks analysis or UI
-        const runBackgroundAI = async () => {
-            try {
-                const worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
-                const aiPromise = new Promise((resolve, reject) => {
-                    const timer = setTimeout(() => {
-                        worker.terminate();
-                        resolve(null);
-                    }, 4000);
-
-                    worker.onerror = () => {
-                        clearTimeout(timer);
-                        resolve(null);
-                    };
-
-                    worker.onmessage = (e) => {
-                        if (e.data.type === 'ready') {
-                            worker.postMessage({ type: 'process', audioData: rawData, sampleRate: sr });
-                        } else if (e.data.type === 'done') {
-                            clearTimeout(timer);
-                            resolve(e.data.stems?.lyrics || []);
-                            worker.terminate();
-                        }
-                    };
-                    worker.postMessage({ type: 'init' });
-                });
-
-                const lyricsResult = await aiPromise;
-                if (lyricsResult && lyricsResult.length > 0) {
-                    songLyrics = lyricsResult;
-                    if (songMap) songMap.songLyrics = songLyrics;
-                    const ta = document.getElementById('param-lyrics-json');
-                    if (ta) ta.value = JSON.stringify(songLyrics, null, 2);
-                }
-            } catch (e) {
-                console.warn('[AI Lyrics] Background worker skipped:', e);
-            }
-        };
-        runBackgroundAI();
-    }
+    // Optional non-blocking Whisper lyrics. The lyrics are attached to THIS
+    // song's map, so switching songs meanwhile cannot mix them up.
+    if (lyricSamples) startLyricsTranscription(result, lyricSamples, sr);
 
     setProgress(100, '✓ ' + fileName);
     const btnPP = document.getElementById('btn-play-pause');
@@ -5595,8 +5336,9 @@ async function analyzeSong(audioBuf, fileName) {
     waveformValid = false;
     updateTimeline();
 
-    console.log(`[Audio Analysis] Complete in <50ms: ${beats.length} beats @ ${estimatedBPM} BPM, ${sections.length} sections`);
-    return { bassMap, midMap, highMap, melodyMap, songLyrics, energyMap, buildUpMap, beats, sections, hopSec, hop, N, bpm: estimatedBPM };
+    const drops = result.sections.filter(s => s.isDropStart).length;
+    console.log(`[Audio Analysis] ${result.beats.length} beats @ ${result.bpm} BPM, ${result.sections.length} sections, ${drops} drops`);
+    return result;
 
   } catch (err) {
     console.error("Analysis failed, returning safe fallback map:", err);
@@ -5605,33 +5347,79 @@ async function analyzeSong(audioBuf, fileName) {
     const btnR = document.getElementById('btn-render');
     if (btnR) btnR.disabled = false;
     waveformValid = false;
-    return {
-      bassMap: new Float32Array(100),
-      midMap: new Float32Array(100),
-      highMap: new Float32Array(100),
-      melodyMap: new Float32Array(100),
-      energyMap: new Float32Array(100),
-      buildUpMap: new Float32Array(100),
-      beats: [{ time: 0, str: 1 }],
-      sections: [{
-        startFrame: 0, endFrame: 100, startTime: 0, endTime: 10,
-        start: 0, end: 10, intensity: 1, type: "drop",
-        avgBass: 0.5, avgMid: 0.5, avgHigh: 0.5, avgEnergy: 0.5,
-        bassW: 0.33, midW: 0.33, trebleW: 0.33,
-        seed: 0, id: 0,
-        baseHue: 0, pattern: 'sidesweep',
-        liss: { xf: 0.13, yf: 0.1, zf: 0.17, xp: 0, yp: 0, zp: 0 },
-        speedScale: 1, spreadMod: 1
-      }],
-      hopSec: 0.1, hop: 4410, N: 100, bpm: 120
-    };
+    return makeFallbackSongMap(audioBuf && audioBuf.duration, 'drop');
   }
+}
+
+let _analysisJobId = 0;
+/** Runs analyzeAudioData in src/analysis-worker.js. Resolves null if workers fail. */
+function runAnalysisWorker(mono, sampleRate) {
+  return new Promise((resolve) => {
+    let worker;
+    try {
+      worker = new Worker(new URL('./analysis-worker.js', import.meta.url), { type: 'module' });
+    } catch (e) {
+      console.warn('[Audio Analysis] Worker unavailable, analysing on main thread:', e);
+      resolve(null);
+      return;
+    }
+    const id = ++_analysisJobId;
+    const finish = (val) => { try { worker.terminate(); } catch (_) {} resolve(val); };
+    worker.onerror = (e) => { console.warn('[Audio Analysis] Worker failed, analysing on main thread:', e.message || e); finish(null); };
+    worker.onmessage = (e) => {
+      const d = e.data || {};
+      if (d.id !== id) return;
+      if (d.type === 'progress') setProgress(d.percent, `⏳ ${d.message}… ${d.percent}%`);
+      else if (d.type === 'done') finish(d.result);
+      else if (d.type === 'error') { console.warn('[Audio Analysis] Worker error:', d.message); finish(null); }
+    };
+    const copy = mono.slice(); // keep the caller's samples for the fallback path
+    worker.postMessage({ type: 'analyze', id, mono: copy, sampleRate }, [copy.buffer]);
+  });
+}
+
+// Whisper needs time to download/load the model; the old 4 s limit ended the
+// worker before it was ever ready. Loading may take a minute on first use
+// (cached afterwards); transcription gets time relative to the song length.
+const LYRICS_LOAD_TIMEOUT_MS = 90000;
+function startLyricsTranscription(targetMap, samples, sampleRate) {
+  let worker;
+  try {
+    worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
+  } catch (e) {
+    console.warn('[AI Lyrics] Worker unavailable:', e);
+    return;
+  }
+  const songSec = samples.length / sampleRate;
+  let timer = setTimeout(() => { console.warn('[AI Lyrics] Model load timed out'); worker.terminate(); }, LYRICS_LOAD_TIMEOUT_MS);
+  worker.onerror = () => { clearTimeout(timer); worker.terminate(); };
+  worker.onmessage = (e) => {
+    const d = e.data || {};
+    if (d.type === 'ready') {
+      clearTimeout(timer);
+      timer = setTimeout(() => { console.warn('[AI Lyrics] Transcription timed out'); worker.terminate(); },
+                         Math.max(60000, songSec * 3000));
+      worker.postMessage({ type: 'process', audioData: samples, sampleRate }, [samples.buffer]);
+    } else if (d.type === 'done') {
+      clearTimeout(timer);
+      worker.terminate();
+      const lyrics = d.stems?.lyrics || [];
+      if (!lyrics.length) return;
+      targetMap.songLyrics = lyrics;
+      if (songMap === targetMap) {
+        const ta = document.getElementById('param-lyrics-json');
+        if (ta) ta.value = JSON.stringify(lyrics, null, 2);
+      }
+      console.log(`[AI Lyrics] ${lyrics.length} lyric lines ready`);
+    }
+  };
+  worker.postMessage({ type: 'init' });
 }
 
 // ── Live lookup helpers ───────────────────────────────────────
 function getSongFrame() {
-  if (!songMap) return null;
-  const f = Math.min(Math.floor(getPlaybackTime() / songMap.hopSec), songMap.N - 1);
+  if (!songMap || liveInputActive) return null;
+  const f = Math.min(Math.floor(getSyncTime() / songMap.hopSec), songMap.N - 1);
   if (f < 0) return null;
   return { 
       f, 
@@ -5639,13 +5427,14 @@ function getSongFrame() {
       vocals: songMap.midMap[f], 
       drums: songMap.highMap[f], 
       melody: songMap.melodyMap ? songMap.melodyMap[f] : songMap.midMap[f],
+      kick: songMap.kickMap ? songMap.kickMap[f] : songMap.bassMap[f],
       energy: songMap.energyMap[f] 
   };
 }
 
 function getCurrentSection() {
-  if (!songMap) return null;
-  const t = getPlaybackTime();
+  if (!songMap || liveInputActive) return null;
+  const t = getSyncTime();
   return songMap.sections.find(s => s.startTime <= t && s.endTime > t) || songMap.sections[0];
 }
 
@@ -5702,28 +5491,8 @@ async function loadAudio(file) {
       playlistItem.audioBuffer = audioBuffer;
     }
 
-    // Instant fallback/temporary songMap
-    const N = Math.floor(audioBuffer.duration / 0.1) || 100;
-    const tempSongMap = {
-      bpm: 120,
-      beats: [{ time: 0, strength: 1.0 }],
-      sections: [{
-        startFrame: 0, endFrame: N, startTime: 0, endTime: audioBuffer.duration || 10,
-        avgBass: 0.5, avgMid: 0.5, avgHigh: 0.5, avgEnergy: 0.5,
-        bassW: 0.33, midW: 0.33, trebleW: 0.33,
-        seed: 0, id: 0,
-        baseHue: 0, pattern: 'sidesweep',
-        liss: { xf: 0.13, yf: 0.1, zf: 0.17, xp: 0, yp: 0, zp: 0 },
-        speedScale: 1, spreadMod: 1
-      }],
-      bassMap: new Float32Array(N),
-      midMap: new Float32Array(N),
-      highMap: new Float32Array(N),
-      melodyMap: new Float32Array(N),
-      energyMap: new Float32Array(N),
-      buildUpMap: new Float32Array(N),
-      hopSec: 0.1, hop: 4410, N: N
-    };
+    // Instant placeholder map (120 BPM grid) until the analysis is done
+    const tempSongMap = makeFallbackSongMap(audioBuffer.duration);
 
     if (playlistItem) {
       playlistItem.songMap = tempSongMap;
@@ -5782,13 +5551,7 @@ async function loadAudio(file) {
         if (!localAudioBuffer) throw new Error("Could not create actual AudioBuffer instance");
 
         audioBuffer = localAudioBuffer;
-        songMap = {
-            bpm: 120,
-            beats: [{ time: 0, strength: 1 }],
-            sections: [{ startFrame: 0, endFrame: 100, startTime: 0, endTime: 10, intensity: 1, type: "drop", pattern: 'sidesweep', baseHue: 0, liss: { xf: 0.13, yf: 0.1, zf: 0.17, xp: 0, yp: 0, zp: 0 }, speedScale: 1, spreadMod: 1 }],
-            bassMap: new Float32Array(100), midMap: new Float32Array(100), highMap: new Float32Array(100), energyMap: new Float32Array(100),
-            hopSec: 0.1, N: 100
-        };
+        songMap = makeFallbackSongMap(10, 'drop');
         waveformValid = false;
     } catch (fallbackError) {
         console.error("Fallback audio generation failed:", fallbackError);
@@ -5816,26 +5579,7 @@ async function loadAudio(file) {
              }
         }
 
-        songMap = {
-            bassMap: new Float32Array(100),
-            midMap: new Float32Array(100),
-            highMap: new Float32Array(100),
-            melodyMap: new Float32Array(100),
-            energyMap: new Float32Array(100),
-            buildUpMap: new Float32Array(100),
-            beats: [{ time: 0, str: 1 }],
-            sections: [{
-                startFrame: 0, endFrame: 100, startTime: 0, endTime: 10,
-                start: 0, end: 10, intensity: 1, type: "drop",
-                avgBass: 0.5, avgMid: 0.5, avgHigh: 0.5, avgEnergy: 0.5,
-                bassW: 0.33, midW: 0.33, trebleW: 0.33,
-                seed: 0, id: 0,
-                baseHue: 0, pattern: 'sidesweep',
-                liss: { xf: 0.13, yf: 0.1, zf: 0.17, xp: 0, yp: 0, zp: 0 },
-                speedScale: 1, spreadMod: 1
-            }],
-            hopSec: 0.1, hop: 4410, N: 100, bpm: 120
-        };
+        songMap = makeFallbackSongMap(10, 'drop');
         waveformValid = false;
     }
   }
@@ -5855,8 +5599,73 @@ function toggleFullscreen() {
   }
 }
 
+// ── Live input (microphone / line-in) ─────────────────────────
+// Lets the show follow a DJ set or any music playing in the room. The
+// input is analysed only and never sent to the speakers (no feedback).
+let liveInputActive = false;
+let liveInputStream = null;
+let liveInputNode = null;
+let liveBeatPhase = 0;
+
+function setLiveInputButton() {
+  const btn = document.getElementById('btn-live-input');
+  if (btn) btn.textContent = liveInputActive ? '⏹ Live-Eingang stoppen' : '🎤 Live-Eingang';
+}
+
+async function startLiveInput() {
+  initAudioContext();
+  if (!audioCtx || typeof audioCtx.createMediaStreamSource !== 'function'
+      || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert('Der Live-Eingang wird von diesem Browser nicht unterstützt.');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    alert('Kein Zugriff auf Mikrofon / Line-In: ' + (e && e.message ? e.message : e));
+    return;
+  }
+  if (playing) await togglePlay(); // pause the loaded song
+  try { if (audioCtx.state === 'suspended') await audioCtx.resume(); } catch (_) {}
+  liveInputStream = stream;
+  liveInputNode = audioCtx.createMediaStreamSource(stream);
+  try { analyser.disconnect(); } catch (_) {}
+  liveInputNode.connect(analyser);
+  if (mediaStreamDest) analyser.connect(mediaStreamDest);
+  Object.values(rtBands).forEach(b => b.reset());
+  liveKickDetector.reset();
+  liveHatDetector.reset();
+  liveBeatCounter = 0;
+  liveInputActive = true;
+  playing = true;
+  setLiveInputButton();
+  const pp = document.getElementById('btn-play-pause');
+  if (pp) pp.textContent = 'Play';
+  console.log('[Live Input] started');
+}
+
+function stopLiveInput() {
+  if (!liveInputActive) return;
+  liveInputActive = false;
+  playing = false;
+  try { if (liveInputNode) liveInputNode.disconnect(); } catch (_) {}
+  if (liveInputStream) liveInputStream.getTracks().forEach(tr => tr.stop());
+  liveInputNode = null;
+  liveInputStream = null;
+  try { analyser.disconnect(); } catch (_) {}
+  if (mediaStreamDest) analyser.connect(mediaStreamDest);
+  if (!isRecording) analyser.connect(audioCtx.destination);
+  setLiveInputButton();
+  console.log('[Live Input] stopped');
+}
+
 async function togglePlay() {
   try {
+  // Pressing Play while the live input runs switches back to the song
+  if (liveInputActive) stopLiveInput();
 
   if (!audioBuffer) {
     initAudioContext();
@@ -5886,26 +5695,7 @@ async function togglePlay() {
            audioBuffer = { duration: 10, sampleRate: 44100, length: 441000, numberOfChannels: 1, getChannelData: () => new Float32Array(441000) };
       }
 
-      songMap = {
-          bassMap: new Float32Array(100),
-          midMap: new Float32Array(100),
-          highMap: new Float32Array(100),
-          melodyMap: new Float32Array(100),
-          energyMap: new Float32Array(100),
-          buildUpMap: new Float32Array(100),
-          beats: [{ time: 0, str: 1 }],
-          sections: [{
-              startFrame: 0, endFrame: 100, startTime: 0, endTime: 10,
-              start: 0, end: 10, intensity: 1, type: "drop",
-              avgBass: 0.5, avgMid: 0.5, avgHigh: 0.5, avgEnergy: 0.5,
-              bassW: 0.33, midW: 0.33, trebleW: 0.33,
-              seed: 0, id: 0,
-              baseHue: 0, pattern: 'sidesweep',
-              liss: { xf: 0.13, yf: 0.1, zf: 0.17, xp: 0, yp: 0, zp: 0 },
-              speedScale: 1, spreadMod: 1
-          }],
-          hopSec: 0.1, hop: 4410, N: 100, bpm: 120
-      };
+      songMap = makeFallbackSongMap(10, 'drop');
       waveformValid = false;
     }
   }
@@ -6655,6 +6445,18 @@ document.addEventListener('keydown', (e) => {
 document.getElementById('btn-play-pause').addEventListener('click', togglePlay);
 const btnTapBpm = document.getElementById('btn-tap-bpm');
 if (btnTapBpm) btnTapBpm.addEventListener('click', handleBpmTap);
+const btnLiveInput = document.getElementById('btn-live-input');
+if (btnLiveInput) btnLiveInput.addEventListener('click', () => {
+  if (liveInputActive) stopLiveInput(); else startLiveInput().catch(console.error);
+});
+const syncOffsetSlider = document.getElementById('param-sync-offset');
+if (syncOffsetSlider) syncOffsetSlider.addEventListener('input', e => {
+  CFG.syncOffsetMs = +e.target.value;
+  const lbl = document.getElementById('val-sync-offset');
+  if (lbl) lbl.textContent = `${CFG.syncOffsetMs > 0 ? '+' : ''}${CFG.syncOffsetMs} ms`;
+});
+const preDropToggle = document.getElementById('param-predrop-blackout');
+if (preDropToggle) preDropToggle.addEventListener('change', e => { CFG.preDropBlackout = e.target.checked; });
 document.getElementById('btn-record').addEventListener('click', toggleRecording);
 const btnFullscreen = document.getElementById('btn-fullscreen');
 if (btnFullscreen) btnFullscreen.addEventListener('click', toggleFullscreen);
@@ -7166,29 +6968,43 @@ document.getElementById('btn-remove-laser').addEventListener('click', () => {
 // ─────────────────────────────────────────────
 //  BEAT STATE  (real-time, supplements song map)
 // ─────────────────────────────────────────────
-const BEAT_HISTORY = 43;
-const beatEnergy   = new Float32Array(BEAT_HISTORY);
-let   beatPtr      = 0;
-const beatState = { isBeat: false, isTransient: false, beatCooldown: 0, speedMult: 1.0,
-                    flashDecay: 0, strobeOn: true, strobeTimer: 0,
+const beatState = { isBeat: false, isDownbeat: false, isPhraseStart: false, isTransient: false,
+                    speedMult: 1.0, flashDecay: 0, strobeOn: true, strobeTimer: 0,
                     currentSceneIndex: 0 };
 
-function detectBeat(bass) {
-  beatEnergy[beatPtr] = bass; beatPtr = (beatPtr + 1) % BEAT_HISTORY;
-  let avg = 0;
-  for (let i = 0; i < BEAT_HISTORY; i++) avg += beatEnergy[i];
-  avg /= BEAT_HISTORY;
-  return bass > Math.max(avg * 1.5, 0.22);
+// Beats come from the analysed grid when there is one (exact, known ahead);
+// the live detectors are only used for live input or before analysis.
+const beatCrossing     = new BeatCrossingTracker();
+const liveKickDetector = new LiveOnsetDetector({ sensitivity: 1.5, minIntervalSec: 0.22 });
+const liveHatDetector  = new LiveOnsetDetector({ sensitivity: 1.8, minIntervalSec: 0.08 });
+let liveBeatCounter = 0;
+
+// Real-time bands: fast attack / slower release + per-band auto gain.
+// (The analyser's own smoothing is lowered so kicks are not smeared.)
+const rtBands = {
+    subBass: new BandProcessor(0.005, 0.25),
+    bass:    new BandProcessor(0.005, 0.18),
+    kick:    new BandProcessor(0.003, 0.10),
+    snare:   new BandProcessor(0.003, 0.10),
+    mid:     new BandProcessor(0.010, 0.20),
+    high:    new BandProcessor(0.003, 0.08),
+};
+let rtBandBins = null;
+let rtBandBinsKey = '';
+
+// Beat-locked motion: movement runs at ½, 1, 2 … cycles per beat and only
+// changes speed on a downbeat, so the lasers stay on the beat.
+const motion = { rate: 1, offset: 0 };
+function quantizeMotionRate(raw) {
+    const r = Math.pow(2, Math.round(Math.log2(Math.max(0.2, raw))));
+    return Math.min(4, Math.max(0.25, r));
 }
 
-const tsEnergy = new Float32Array(BEAT_HISTORY);
-let tsPtr = 0;
-function detectTransient(high) {
-  tsEnergy[tsPtr] = high; tsPtr = (tsPtr + 1) % BEAT_HISTORY;
-  let avg = 0;
-  for (let i = 0; i < BEAT_HISTORY; i++) avg += tsEnergy[i];
-  avg /= BEAT_HISTORY;
-  return high > Math.max(avg * 1.7, 0.18);
+let preDropBlackoutAmt = 0;
+let _dropTimesCache = { map: null, times: [] };
+function getDropTimes() {
+    if (_dropTimesCache.map !== songMap) _dropTimesCache = { map: songMap, times: getDropStartTimes(songMap) };
+    return _dropTimesCache.times;
 }
 
 updateUIWorkflowLoop();
@@ -7510,12 +7326,13 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     let colorDirty = false;
     let activeIntensity = CFG.intensity;
     if (section && section.type === 'intro') {
-        activeIntensity = 0.02;
+        activeIntensity = CFG.intensity * 0.3;  // was 0.02: intros were almost black
     } else if (section && section.type === 'outro') {
-        activeIntensity = 0.05;
+        activeIntensity = CFG.intensity * 0.25;
     } else if (section && section.type === 'drop') {
         activeIntensity = Math.max(activeIntensity, 1.4);
     }
+    if (preDropBlackoutAmt > 0) activeIntensity *= 1 - preDropBlackoutAmt * 0.95;
     const count = laserObjects.length;
     const pat   = section ? section.pattern  : 'fan';
     const liss  = section ? section.liss      : { xf: 0.5, yf: 0.5, zf: 0.5, xp:0, yp:0, zp:0 };
@@ -7563,6 +7380,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     laserUniforms.uActivity.value = activity;
     laserUniforms.uVariationPhase.value = variationPhase;
     laserUniforms.uIntensity.value = activeIntensity;
+    laserUniforms.uBlackout.value = preDropBlackoutAmt * 0.95;
     laserUniforms.uFlashDecay.value = beatState.flashDecay;
     laserUniforms.uStrobeOn.value = beatState.strobeOn ? 1.0 : 0.0;
     laserUniforms.uIsStudioMode.value = (currentMode === 'studio') ? 1.0 : 0.0;
@@ -7960,12 +7778,14 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
             : patternOpMod * Math.min(1, 0.08 * activeIntensity + (freqBiasOp || 0) * 1.1 + energy * 0.6 + buildUp * 0.4 + beatState.flashDecay * 0.9);
             
         if (section && section.type === 'intro') {
-            op *= 0.02; // extremely dim
+            op *= 0.25; // dim, but still following the music
         } else if (section && section.type === 'outro') {
-            op *= 0.05; // fade out in outro
+            op *= 0.2; // fade out in outro
         }
         
         if (currentMode === 'studio') op = Math.max(op, 0.5);
+        // Blackout on the last beat before a drop, so the drop hits harder
+        if (preDropBlackoutAmt > 0) op *= 1 - preDropBlackoutAmt * 0.95;
 
         // ── Matrices (always absolute – no accumulation) ─────────────────
         // Body: just sits at position, no rotation
@@ -8202,7 +8022,11 @@ function animateFrame() {
   // Shared audio values accessible by pyro update (filled in Live mode check)
   let _pyroEnergy = 0.1, _pyroBass = 0.1, _pyroMid = 0.1, _pyroHigh = 0.1, _pyroKick = 0, _pyroIsPeak = false;
 
-  if (analyser && playing && currentMode === 'live') {
+  // Real-time spectrum: only when real audio is flowing through the analyser
+  // (a song in the Live tab or the live input). The Studio tab and the 4K
+  // export run on the song analysis instead.
+  const hasRt = !!(analyser && playing && !isOfflineRendering && (currentMode === 'live' || liveInputActive));
+  if (hasRt) {
     analyser.getByteFrequencyData(dataArray); drawViz();
   } else if (currentMode === 'live') {
     vizCtx.clearRect(0, 0, vizCanvas.width, vizCanvas.height);
@@ -8230,25 +8054,47 @@ function animateFrame() {
       pyroSystems.forEach(ps => { ps.points.visible = false; });
   }
 
-  // ── Real-time FFT bands (Live mode) ─────────────────────────
-  let rtSubBass = 0, rtBass = 0, rtKick = 0, rtMid = 0, rtHigh = 0, rtEnergy = 0;
-  if (currentMode === 'live' && analyser && playing) {
-      // fftSize = 2048 -> each bin is 44100 / 2048 ≈ 21.5 Hz
-      rtSubBass = avgRange(dataArray,  0,   2);   // 0 - 43 Hz
-      rtBass    = avgRange(dataArray,  0,  20);   // 0 - 430 Hz
-      rtKick    = avgRange(dataArray,  2,   8);   // 43 - 172 Hz (Standard Kick)
-      rtMid     = avgRange(dataArray, 20, 140);   // 430 - 3000 Hz
-      rtHigh    = avgRange(dataArray, 320, 512);  // 6880 - 11000 Hz
+  // ── Real-time FFT bands ─────────────────────────────────────
+  // Bin ranges follow the real sample rate (44.1 vs 48 kHz) and every band
+  // gets its own attack/release envelope and auto gain.
+  let rtSubBass = 0, rtBass = 0, rtKick = 0, rtSnare = 0, rtMid = 0, rtHigh = 0, rtEnergy = 0, rtRawEnergy = 0;
+  if (hasRt) {
+      const binKey = (audioCtx.sampleRate || 44100) + ':' + (analyser.fftSize || 2048);
+      if (binKey !== rtBandBinsKey) {
+          rtBandBinsKey = binKey;
+          rtBandBins = computeBandBins(audioCtx.sampleRate || 44100, analyser.fftSize || 2048);
+      }
+      const B = rtBandBins, dt = frameDelta;
+      const rawBass = avgBins(dataArray, B.bass[0], B.bass[1]);
+      const rawMid  = avgBins(dataArray, B.mid[0], B.mid[1]);
+      const rawHigh = avgBins(dataArray, B.high[0], B.high[1]);
+      rtRawEnergy = rawBass * 0.5 + rawMid * 0.3 + rawHigh * 0.2;
+      rtSubBass = rtBands.subBass.process(avgBins(dataArray, B.subBass[0], B.subBass[1]), dt);
+      rtBass    = rtBands.bass.process(rawBass, dt);
+      rtKick    = rtBands.kick.process(avgBins(dataArray, B.kick[0], B.kick[1]), dt);
+      rtSnare   = rtBands.snare.process(avgBins(dataArray, B.snare[0], B.snare[1]), dt);
+      rtMid     = rtBands.mid.process(rawMid, dt);
+      rtHigh    = rtBands.high.process(rawHigh, dt);
       rtEnergy  = rtBass * 0.5 + rtMid * 0.3 + rtHigh * 0.2;
   }
-  const isSilent = playing ? (rtEnergy < 0.04) : true;
 
   // ── Song-map frame lookup (Stems) ────────────────────────────
+  const syncT   = playing ? getSyncTime() : 0;
   const frame   = playing ? getSongFrame()      : null;
   const section = playing ? getCurrentSection() : null;
+  const hasGrid = !!(playing && !liveInputActive && songMap && songMap.beats && songMap.beats.length > 1);
+  const gridCross = hasGrid ? beatCrossing.update(songMap.beats, syncT)
+                            : { beat: false, downbeat: false, phraseStart: false, strength: 0, index: -1 };
+  if (!hasGrid) beatCrossing.reset();
+
+  // Silence: from the real signal when we have one, else from the song map
+  const isSilent = !playing ? true
+                 : hasRt ? (rtRawEnergy < 0.04)
+                 : frame ? (frame.energy < 0.04)
+                 : true;
 
   if (playing && autoSyncLyrics && songMap) {
-      const now = getPlaybackTime();
+      const now = getSyncTime();
       let currentLyricObj = null;
       if (songMap.songLyrics && songMap.songLyrics.length > 0) {
           for (let i = songMap.songLyrics.length - 1; i >= 0; i--) {
@@ -8276,7 +8122,9 @@ function animateFrame() {
       if (secId !== lastActiveSecIdForTrigger) {
           lastActiveSecIdForTrigger = secId;
           
-          if (section.type === 'drop') {
+          // Fire once when a drop starts, not again for every part of the same drop
+          const dropStart = section.isDropStart !== undefined ? section.isDropStart : section.type === 'drop';
+          if (dropStart) {
               const secName = (section.id !== undefined) ? `section ${section.id}` : 'fallback section';
               console.log(`🔥 [Deep-AI Show Generator] DROP DETECTED at ${secName} — firing pyro, sparks and CO2 jets`);
               triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
@@ -8294,12 +8142,16 @@ function animateFrame() {
       }
   }
 
-  const bass   = frame ? frame.bass   * 0.45 + rtBass  * 0.55 : rtBass;
-  const vocals = frame ? frame.vocals * 0.9  + rtMid   * 0.1  : rtMid;
-  const drums  = frame ? frame.drums  * 0.6  + rtHigh  * 0.4  : rtHigh;
-  const melody = frame ? frame.melody * 0.8  + rtMid   * 0.2  : rtMid;
-  const kick   = rtKick;
-  const energy = frame ? frame.energy * 0.4  + rtEnergy * 0.6 : rtEnergy;
+  // With a live signal the song map and the real-time bands are blended;
+  // without one (Studio tab, 4K export) the song map is used on its own.
+  const bass   = frame ? (hasRt ? frame.bass   * 0.45 + rtBass   * 0.55 : frame.bass)   : rtBass;
+  const vocals = frame ? (hasRt ? frame.vocals * 0.9  + rtMid    * 0.1  : frame.vocals) : rtMid;
+  const drums  = frame ? (hasRt ? frame.drums  * 0.6  + rtHigh   * 0.4  : frame.drums)  : rtHigh;
+  const melody = frame ? (hasRt ? frame.melody * 0.8  + rtMid    * 0.2  : frame.melody) : rtMid;
+  const kick   = hasRt ? rtKick : (frame ? frame.kick : 0);
+  const energy = frame ? (hasRt ? frame.energy * 0.4  + rtEnergy * 0.6  : frame.energy) : rtEnergy;
+  const subBass = hasRt ? rtSubBass : (frame ? frame.kick : 0);
+  const sigEnergy = hasRt ? rtEnergy : energy;
   
   // Aliases to prevent crash in legacy pattern logic
   const mid = vocals;
@@ -8307,7 +8159,7 @@ function animateFrame() {
   
   // Expose to pyro
   _pyroBass = bass; _pyroMid = mid; _pyroHigh = high; _pyroKick = kick; _pyroEnergy = energy;
-  _pyroIsPeak = (playing && peakModeEnabled && (energy > 0.82 || rtSubBass > 0.75) && ((frame && frame.energy > 0.75) || rtEnergy > 0.75 || rtSubBass > 0.75))
+  _pyroIsPeak = (playing && peakModeEnabled && (energy > 0.82 || subBass > 0.75) && ((frame && frame.energy > 0.75) || sigEnergy > 0.75 || subBass > 0.75))
              || (playing && section && section.type === 'drop' && energy > 0.5);
 
   // ── Build-up strength ─────────────────────────────────────────
@@ -8316,45 +8168,45 @@ function animateFrame() {
     
   // ── Absolute Drop Peak (Maximum Chaos Level) ───────────
   // A MIDI "drop" pad forces peak mode for a few seconds (see midiCallbacks.dropTrigger).
-  const isPeakDrop = (playing && peakModeEnabled && (energy > 0.85 || rtSubBass > 0.8) && buildUp < 0.2)
+  // The first two bars of every detected drop always count as peak.
+  const dropBeatSec = songMap && songMap.bpm ? 60 / songMap.bpm : 0.5;
+  const inDropHit = !!(section && section.isDropStart && syncT - section.startTime < dropBeatSec * 8);
+  const isPeakDrop = (playing && peakModeEnabled && (energy > 0.85 || subBass > 0.8 || inDropHit) && buildUp < 0.2)
                   || (playing && performance.now() < manualDropUntil);
+
+  // ── Pre-drop blackout: lasers fade out over the last beat before a drop ──
+  preDropBlackoutAmt = (hasGrid && CFG.preDropBlackout && peakModeEnabled)
+      ? preDropBlackout(getDropTimes(), syncT, dropBeatSec) : 0;
 
   // ── Section-driven parameters ─────────────────────────────────
   // secPat is now determined by the LIVE intelligent pattern decider,
   // not just frozen at analysis time. Section baseline still feeds in.
-  const secPat    = livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent);
+  const secPat    = livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
+                                       hasGrid, gridCross, frameDelta);
   const liss      = section ? section.liss       : makeLissajous(0);
   const secSpeed  = section ? section.speedScale : 1.0;
   const secSpread = section ? section.spreadMod  : 1.0;
 
-  // ── BPM-locked dynamic beat phase ─────────────────────────────
-  // Instead of strictly locking to absolute time, we accumulate phase
-  // with a dynamic multiplier based on audio energy, bass and kick hits.
+  // ── Beat-locked motion phase ──────────────────────────────────
+  // Movement runs at a musical rate (¼ … 4 cycles per beat). Energy, drops
+  // and build-ups choose the rate, but it only changes on a downbeat, and the
+  // phase is carried over so nothing jumps. Before, the phase was multiplied
+  // by energy/bass/kick every frame, which pushed the motion off the beat.
   const rawBeatPhase = getBeatPhase();
-  const bpmBeatPhase = rawBeatPhase;
+  const bpmBeatPhase = rawBeatPhase; // plain grid phase (crowd bounce etc.)
   const phaseDelta = rawBeatPhase - lastRawBeatPhase;
   lastRawBeatPhase = rawBeatPhase;
-
-  if (phaseDelta < 0 || phaseDelta > 1 || !playing) {
-      // Reset accumulator if user scrubbed the timeline or looped
-      dynamicBeatPhase = rawBeatPhase;
-  } else {
-      // Map energy (0..1) to a speed multiplier
-      // Low energy = slow (0.3x), High energy = fast (up to 2.5x+)
-      const energyMultiplier = Math.pow(energy, 1.5) * 2.0 + 0.3;
-      
-      // Additional bursts of speed on heavy bass and kicks
-      const bassBoost = 1.0 + (bass * 2.0);
-      const transientBoost = beatState.speedMult; // Uses real-time peak info (from 1.0 to 5.5)
-
-      // Normalize keeping average speed pleasing, honoring UI speed scale
-      let dynamicSpeed = CFG.speed * secSpeed * energyMultiplier * bassBoost * transientBoost * 0.35;
-      
-      // Cap maximum speed to avoid chaotic strobe-like movement
-      dynamicSpeed = Math.min(dynamicSpeed, 8.0);
-      
-      dynamicBeatPhase += phaseDelta * dynamicSpeed;
+  const wantedRate = quantizeMotionRate(pickMotionRate(energy, isPeakDrop, buildUp) * CFG.speed * secSpeed);
+  const rateChangePoint = hasGrid ? gridCross.downbeat : beatState.isDownbeat;
+  if (phaseDelta < 0 || phaseDelta > 4 || !playing) {
+      // Seek / loop / stop: re-anchor without a visual jump
+      motion.rate = wantedRate;
+      motion.offset = dynamicBeatPhase - rawBeatPhase * motion.rate;
+  } else if (wantedRate !== motion.rate && (rateChangePoint || (isPeakDrop && gridCross.beat))) {
+      motion.offset = rephase(rawBeatPhase, motion.rate, motion.offset, wantedRate);
+      motion.rate = wantedRate;
   }
+  dynamicBeatPhase = rawBeatPhase * motion.rate + motion.offset;
 
   // Blend: Dynamic BPM phase when playing a song, free-running otherwise
   const tAnim = (playing && songMap) ? dynamicBeatPhase * (Math.PI * 2 / 8) : t;
@@ -8368,32 +8220,31 @@ function animateFrame() {
       // TV Mode Cut on Section Change
       if (tvModeEnabled) {
           currentTvCamIdx = (currentTvCamIdx + 1 + Math.floor(Math.random() * (tvCameras.length - 2))) % tvCameras.length;
-          tvCutCooldown = 60; // long cooldown at section start
+          tvCutCooldown = 1.0; // seconds — long cooldown at section start
           justCut = true;
       }
       
-      const n = laserObjects.length;
-      if (CFG.theme === 'dynamic') {
-         // Roles: 0=Bass, 1=Mid, 2=High
-         for (let i = 0; i < n; i++) {
-           let role = i % 3;
-           let roleHueShift = role === 0 ? 0 : (role === 1 ? 120 : 240);
-           targetSectionHues[i] = (section.baseHue + roleHueShift) % 360;
-           if (sectionLaserHues[i] === undefined) sectionLaserHues[i] = targetSectionHues[i];
-         }
-      } else {
-         for (let i = 0; i < n; i++) {
-           targetSectionHues[i] = (section.baseHue + i * (360 / n)) % 360;
-           if (sectionLaserHues[i] === undefined) sectionLaserHues[i] = targetSectionHues[i];
-         }
-      }
+      phraseHueShift = 0;
+      setSectionHueTargets(section);
+      // Section borders sit on bar lines now, so the new colours cut in hard
+      // on the "1" instead of drifting over a few seconds.
+      if (hasGrid) snapHuesToTargets = true;
+    }
+
+    // ── Colour hits on the music ──────────────────────────────────
+    // Every new 8-bar phrase in loud parts turns the palette by 45°, cut on
+    // the downbeat.
+    if (hasGrid && gridCross.phraseStart && section && !isSilent
+        && (section.type === 'drop' || section.type === 'buildup' || energy > 0.6)) {
+      phraseHueShift = (phraseHueShift + 45) % 360;
+      setSectionHueTargets(section);
+      snapHuesToTargets = true;
     }
 
     // ── Update beatsInSection + variationPhase ────────────────────
-    if (playing && songMap && section) {
-      const secBeatsNow = songMap.beats.filter(
-        b => b.time >= section.startTime && b.time <= getPlaybackTime()
-      ).length;
+    if (playing && songMap && section && !liveInputActive) {
+      // binary search instead of filtering every beat of the song each frame
+      const secBeatsNow = countBeatsInRange(songMap.beats, section.startTime, syncT);
       if (secBeatsNow !== beatsInSection) {
         beatsInSection = secBeatsNow;
         variationPhase = Math.floor(beatsInSection / 16) % 4;
@@ -8484,7 +8335,7 @@ function animateFrame() {
                }
            }
        }
-       ledScreenMat.color.multiplyScalar(targetIntensity);
+       ledScreenMat.color.multiplyScalar(targetIntensity * (1 - preDropBlackoutAmt * 0.9));
     }
 
     // ── Smooth hue lerp toward targets (circular) ─────────────────
@@ -8500,45 +8351,78 @@ function animateFrame() {
       if (targetSectionHues[i] === undefined) targetSectionHues[i] = sectionLaserHues[i];
       const dh = ((targetSectionHues[i] - sectionLaserHues[i] + 540) % 360) - 180;
       
-      // If video is playing, lerp faster so colors adjust instantly with the visuals
-      const lerxSpeed = hasVideoColor ? 0.08 : 0.014;
+      // If video is playing, lerp faster so colors adjust instantly with the visuals.
+      // On a section/phrase change on the downbeat the colour cuts in at once.
+      const lerxSpeed = (snapHuesToTargets && !hasVideoColor) ? 1 : fLerp(hasVideoColor ? 0.08 : 0.014);
       sectionLaserHues[i] = (sectionLaserHues[i] + dh * lerxSpeed + 360) % 360;
     }
+    snapHuesToTargets = false;
     updateShaderSectionHues();
 
-    // ── Real-time beat detection ──────────────────────────────────
+    // ── Beats ─────────────────────────────────────────────────────
+    // With an analysed song the beats come straight from the grid (known in
+    // advance, latency-corrected). Live input uses the onset detector.
+    // All timers here are in seconds, so 60/120/144 Hz behave the same.
     if (playing) {
-      if (beatState.beatCooldown > 0) beatState.beatCooldown--;
-      const isBeat = detectBeat(bass) && beatState.beatCooldown === 0;
+      let isBeat = false, isDownbeat = false, isPhraseStart = false, beatStrength = 0;
+      if (hasGrid) {
+        isBeat = gridCross.beat; isDownbeat = gridCross.downbeat; isPhraseStart = gridCross.phraseStart;
+        beatStrength = gridCross.strength;
+        // In breaks the grid keeps ticking, but without a kick there is no flash
+        if (isBeat && Math.max(kick, bass) < 0.15) beatStrength *= 0.3;
+      } else {
+        isBeat = liveKickDetector.process(hasRt ? rtKick : kick, frameDelta);
+        // Free-running beat phase from the live tempo, pulled onto each kick
+        const liveBpm = liveKickDetector.estimateBpm() || 120;
+        liveBeatPhase += frameDelta * liveBpm / 60;
+        if (isBeat) {
+          liveBeatCounter++;
+          isDownbeat = liveBeatCounter % 4 === 0;
+          beatStrength = Math.min(1, 0.5 + kick);
+          liveBeatPhase += (Math.round(liveBeatPhase) - liveBeatPhase) * 0.5;
+        }
+      }
       beatState.isBeat = isBeat;
-      beatState.isTransient = detectTransient(drums);
-      
-      if (tvCutCooldown > 0) tvCutCooldown--;
-      
+      beatState.isDownbeat = isDownbeat;
+      beatState.isPhraseStart = isPhraseStart;
+      beatState.isTransient = liveHatDetector.process(hasRt ? rtHigh : drums, frameDelta);
+
+      if (tvCutCooldown > 0) tvCutCooldown = Math.max(0, tvCutCooldown - frameDelta);
+
       if (isBeat) {
-        beatState.beatCooldown = 11;
-        beatState.speedMult    = 3.0 + kick * 2.5;
-        beatState.flashDecay   = 1.0;
-        // TV Mode Dynamic Cuts on Beat
-        if (tvModeEnabled && tvCutCooldown === 0 && energy > 0.6 && Math.random() > 0.6) {
+        const hit = Math.min(1, beatStrength * 0.6 + kick * 0.6);
+        beatState.speedMult  = 1.0 + hit * 1.5;
+        beatState.flashDecay = Math.max(beatState.flashDecay, isDownbeat ? 1.0 : 0.45 + hit * 0.55);
+        // TV Mode cuts land on the "1"
+        if (tvModeEnabled && tvCutCooldown === 0 && energy > 0.6 && (isDownbeat || !hasGrid) && Math.random() > 0.5) {
              currentTvCamIdx = (currentTvCamIdx + 1 + Math.floor(Math.random() * (tvCameras.length - 2))) % tvCameras.length;
-             tvCutCooldown = 25; // wait ~25 frames before another cut
+             tvCutCooldown = 0.4; // seconds
              justCut = true;
         }
       } else {
         beatState.speedMult = THREE.MathUtils.lerp(beatState.speedMult, 1.0, fLerp(0.07));
       }
       beatState.flashDecay = THREE.MathUtils.lerp(beatState.flashDecay, 0, fLerp(0.14));
-      // Strobe toggles every `sRate` 60fps-frames — accumulate in those units so
-      // the flash frequency stays constant on 120/144 Hz displays.
-      const sRate = Math.max(2, Math.round(8 - energy * 10));
-      const strobePrev = Math.floor(beatState.strobeTimer / sRate);
-      beatState.strobeTimer += deltaScale;
-      const strobeNow = Math.floor(beatState.strobeTimer / sRate);
-      beatState.strobeOn = (secPat !== 'strobe') ? true
-        : (strobeNow === strobePrev) ? beatState.strobeOn : !beatState.strobeOn;
+
+      if (secPat !== 'strobe') {
+        beatState.strobeOn = true;
+      } else if (hasGrid) {
+        // Strobe locked to the tempo: 1/8 notes, 1/16 when the energy is high
+        // or a build-up is peaking, 1/32 right before the drop.
+        const sub = buildUp > 0.85 ? 8 : (buildUp > 0.6 || energy > 0.7) ? 4 : 2;
+        beatState.strobeOn = Math.floor(rawBeatPhase * sub) % 2 === 0;
+      } else {
+        // Strobe toggles every `sRate` 60fps-frames — accumulate in those units so
+        // the flash frequency stays constant on 120/144 Hz displays.
+        const sRate = Math.max(2, Math.round(8 - energy * 10 - buildUp * 3));
+        const strobePrev = Math.floor(beatState.strobeTimer / sRate);
+        beatState.strobeTimer += deltaScale;
+        const strobeNow = Math.floor(beatState.strobeTimer / sRate);
+        beatState.strobeOn = (strobeNow === strobePrev) ? beatState.strobeOn : !beatState.strobeOn;
+      }
     } else {
       beatState.speedMult = 1.0; beatState.flashDecay = 0; beatState.strobeOn = true;
+      beatState.isBeat = false; beatState.isDownbeat = false; beatState.isPhraseStart = false;
     }
 
     // ── Free-running t (used as fallback + opacity) ───────────────
@@ -9018,7 +8902,7 @@ function animateFrame() {
     // shaders: writing l.rot (as this block used to) changed nothing on screen.
 
     // Apply Timeline keyframes to global params
-    const plTime = getPlaybackTime();
+    const plTime = getSyncTime();
     let kfPan = 0;
     let kfTilt = 0;
     
