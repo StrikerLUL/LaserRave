@@ -409,3 +409,26 @@ export class LiveTempoTracker {
         return res;
     }
 }
+
+// ── Beat-matched crossfade ─────────────────────────────────────────
+
+/**
+ * When to start the next song so its first bar "1" lands on a bar "1" of
+ * the current song. Returns ctx-time `startAt` and the `offset` into the
+ * new song, plus the old-song time of that downbeat.
+ */
+export function computeCrossfadeStart(oldBeats, oldTimeNow, ctxNow, newBeats, minLeadSec = 0.3) {
+    let oldDown = null;
+    if (oldBeats && oldBeats.length) {
+        for (const b of oldBeats) {
+            if (b.time >= oldTimeNow + minLeadSec && (b.isDownbeat ?? true)) { oldDown = b.time; break; }
+        }
+    }
+    const lead = oldDown === null ? minLeadSec : oldDown - oldTimeNow;
+    let offset = 0;
+    if (newBeats && newBeats.length) {
+        const first = newBeats.find(b => b.isDownbeat ?? true);
+        if (first && first.time < 8) offset = first.time;
+    }
+    return { startAt: ctxNow + lead, offset, oldDownbeat: oldDown };
+}

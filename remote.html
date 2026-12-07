@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>LaserRave Fernbedienung</title>
+  <style>
+    :root { color-scheme: dark; --accent: #00ffcc; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #07070d; color: #fff; padding: 14px; user-select: none; }
+    h1 { font-size: 1.1rem; margin: 0 0 4px; color: var(--accent); }
+    #status { font-size: 0.8rem; color: #888; margin-bottom: 14px; font-family: monospace; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button { border: 1px solid #333; background: #15151f; color: #fff; border-radius: 14px; padding: 22px 8px; font-size: 1.05rem; font-weight: 700; touch-action: manipulation; }
+    button:active, button.held { transform: scale(0.97); background: #222238; }
+    .big { grid-column: span 2; padding: 30px 8px; font-size: 1.4rem; }
+    #drop { background: linear-gradient(45deg, #ff0055, #ff7700); border: none; }
+    .colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+    .colors button { padding: 18px 0; border: none; }
+    .label { font-size: 0.75rem; color: #888; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: 0.08em; }
+    input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #333; background: #000; color: var(--accent); font-family: monospace; }
+  </style>
+</head>
+<body>
+  <h1>🎛 LaserRave Fernbedienung</h1>
+  <div id="status">Nicht verbunden</div>
+  <div id="join" style="display:none; margin-bottom: 12px;">
+    <input id="room" placeholder="Raum-ID vom Host (rave-…)">
+    <button id="btn-connect" style="width:100%; margin-top:8px; padding: 14px;">Verbinden</button>
+  </div>
+  <div class="grid">
+    <button id="drop" class="big" data-action="drop">🔥 DROP</button>
+    <button data-hold="blackout">⬛ Blackout (halten)</button>
+    <button data-hold="strobe">⚡ Strobo (halten)</button>
+    <button data-action="pyro">🎆 Pyro / CO₂</button>
+    <button data-action="playpause">⏯ Play / Pause</button>
+  </div>
+  <div class="label">Farbe</div>
+  <div class="colors">
+    <button style="background:#ff2a2a" data-action="color" data-value="0"></button>
+    <button style="background:#ffaa00" data-action="color" data-value="35"></button>
+    <button style="background:#22ff55" data-action="color" data-value="120"></button>
+    <button style="background:#00e5ff" data-action="color" data-value="185"></button>
+    <button style="background:#2255ff" data-action="color" data-value="225"></button>
+    <button style="background:#aa33ff" data-action="color" data-value="275"></button>
+    <button style="background:#ff33aa" data-action="color" data-value="315"></button>
+    <button style="background:#444; color:#fff; font-weight:700" data-action="color" data-value="auto">AUTO</button>
+  </div>
+  <script type="module" src="/src/remote.js"></script>
+</body>
+</html>

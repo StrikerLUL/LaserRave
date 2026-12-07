@@ -14,6 +14,8 @@ export class Multiplayer {
         this.onReceiveState = null;
         this.onReceivePlaybackUpdate = null;
         this.onReceiveEvent = null; 
+        this.onRemoteCommand = null; // phone remote → host
+        this.remotes = [];
         
         this.audioBufferCache = null; 
     }
@@ -30,6 +32,14 @@ export class Multiplayer {
                 });
 
                 this.peer.on('connection', (conn) => {
+                    // Phone remotes only send commands; they get no audio or state
+                    if (conn.metadata && conn.metadata.role === 'remote') {
+                        this.remotes.push(conn);
+                        conn.on('data', (data) => this.handleHostData(data, conn));
+                        conn.on('open', () => conn.send({ type: 'remote-hello', ok: true }));
+                        conn.on('close', () => { this.remotes = this.remotes.filter(c => c !== conn); });
+                        return;
+                    }
                     this.connections.push(conn);
                     conn.on('data', (data) => this.handleHostData(data, conn));
                     conn.on('open', () => {
@@ -100,7 +110,9 @@ export class Multiplayer {
     }
 
     handleHostData(data, conn) {
-        // Can be used for chat or client interactions
+        if (data && data.type === 'remote' && typeof data.action === 'string' && this.onRemoteCommand) {
+            this.onRemoteCommand(data.action, data.value, conn);
+        }
     }
 
     handleClientData(data) {

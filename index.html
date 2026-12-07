@@ -133,6 +133,12 @@
           <div id="playlist-list" style="max-height: 120px; overflow-y: auto; font-size: 0.8rem; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin;">
             <!-- Playlist items will be dynamic -->
           </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color: var(--text-muted); margin-top: 0.5rem; cursor:pointer;">
+            <input type="checkbox" id="param-crossfade" checked style="accent-color: var(--accent);"> Takt-genauer Crossfade
+            <select id="param-crossfade-sec" style="margin-left:auto; font-size:0.72rem;">
+              <option value="4">4 s</option><option value="6" selected>6 s</option><option value="8">8 s</option><option value="12">12 s</option>
+            </select>
+          </label>
           <div style="display: flex; gap: 8px; margin-top: 0.6rem;">
             <button id="btn-prev-song" class="tl-btn" style="flex: 1; padding: 0.4rem; font-size: 0.75rem; margin: 0; background: rgba(255,255,255,0.05);">⏮ Vorheriger</button>
             <button id="btn-next-song" class="tl-btn" style="flex: 1; padding: 0.4rem; font-size: 0.75rem; margin: 0; background: rgba(255,255,255,0.05);">Next ⏭</button>
@@ -565,6 +571,30 @@
             </label>
             <button id="btn-add-laser" class="tl-btn" style="flex: 1; padding: 0.6rem; font-size: 0.8rem; background: rgba(0,255,100,0.1); border-color: #0f0; color: #0f0; border-radius: 6px; cursor: pointer;">➕ Add Laser</button>
             <button id="btn-remove-laser" class="tl-btn btn-danger" style="flex: 1; padding: 0.6rem; font-size: 0.8rem; background: rgba(255,0,0,0.1); border-color: #f00; color: #f00; border-radius: 6px; cursor: pointer;">🗑️ Delete</button>
+          </div>
+        </div>
+
+        <div class="controls-section-label">🎬 Cue-Liste (Show programmieren)</div>
+        <div class="controls-grid">
+          <div class="control-group">
+            <div style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
+              <select id="cue-action" title="Was soll passieren?">
+                <option value="pattern">Muster</option>
+                <option value="color">Farbe</option>
+                <option value="blackout">Blackout</option>
+                <option value="strobe">Strobo</option>
+                <option value="drop">Drop</option>
+              </select>
+              <select id="cue-value" title="Wert"></select>
+              <input id="cue-beats" type="number" min="1" max="64" value="4" title="Länge in Beats (Blackout/Strobo)" style="width: 56px;">
+              <button id="btn-cue-add" class="tl-btn" title="Setzt den Cue am Abspielkopf (auf den nächsten Beat gerundet)">➕ Cue am Abspielkopf</button>
+            </div>
+            <div id="cue-list" style="max-height: 140px; overflow-y: auto; font-size: 0.75rem; margin-top: 6px; display: flex; flex-direction: column; gap: 3px;"></div>
+            <div style="display: flex; gap: 5px; margin-top: 6px;">
+              <button id="btn-cue-export" class="tl-btn" style="flex: 1;">⬇ Export</button>
+              <label class="tl-btn" style="flex: 1; text-align: center; cursor: pointer; margin: 0;">⬆ Import<input type="file" id="btn-cue-import" accept=".json" style="display: none;"></label>
+              <button id="btn-cue-clear" class="tl-btn btn-danger" style="flex: 1;">Alle löschen</button>
+            </div>
           </div>
         </div>
 
