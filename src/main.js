@@ -7726,7 +7726,12 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     const pat   = (playing && livePatternNow) ? livePatternNow : (section ? section.pattern : 'fan');
     const customDef = isCustomPattern(pat) ? findCustomPattern(customPatterns, pat) : null;
     const customBeatPos = customDef ? getBeatPhase() : 0;
-    if (customDef && customPoseBuf.length < count * 3) customPoseBuf = new Float32Array(count * 3);
+    // Theme patterns (liquid, dna, aurora-flow, …) only exist here in JS, not in
+    // the beam shader. They go through the same per-laser attribute as custom
+    // patterns, otherwise the shader would draw a plain fan for them.
+    const jsOnlyPattern = !customDef && !skipPattern && PATTERN_IDS[pat] === undefined;
+    const poseViaAttr = !!customDef || jsOnlyPattern;
+    if (poseViaAttr && customPoseBuf.length < count * 3) customPoseBuf = new Float32Array(count * 3);
     const liss  = section ? section.liss      : { xf: 0.5, yf: 0.5, zf: 0.5, xp:0, yp:0, zp:0 };
     const secSpread = section ? section.spreadMod : 1.0;
     const tiltRad   = THREE.MathUtils.degToRad(CFG.tilt ?? 20);
@@ -7827,8 +7832,6 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
                 localPan = pose.pan;
                 localTilt = tiltRad + pose.tilt;
                 customPoseBuf[i * 3] = pose.gate;
-                customPoseBuf[i * 3 + 1] = localPan;
-                customPoseBuf[i * 3 + 2] = localTilt;
             } else
             switch (pat) {
                 // ─── FAN: classic horizontal fan ordered by truss position ───
@@ -8093,6 +8096,11 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
                 }
             }
 
+            if (poseViaAttr) {
+                customPoseBuf[i * 3 + 1] = localPan;
+                customPoseBuf[i * 3 + 2] = localTilt;
+            }
+
             // ── Peak-drop chaos overlay – adds controlled jitter at climax ──
             if (energyChaosBase > 0) {
                 localPan  += Math.sin(tAnim * 45 + i * 2.1) * 0.8 * energyChaosBase * activity;
@@ -8174,6 +8182,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
             }
         }
 
+        if (jsOnlyPattern) customPoseBuf[i * 3] = Math.max(0, Math.min(1, patternOpMod));
         const freqBiasOp = playing ? melody : 0;
         let op = isSilent
             ? ((!playing && isSilent) ? 0.3 : 0.0) // Keep minimum visibility of 0.3 if idle so the app doesn't look black
@@ -8233,7 +8242,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         }
     }
 
-    if (!skipPattern) syncCustomPatternAttr(customDef ? count : 0);
+    if (!skipPattern) syncCustomPatternAttr(poseViaAttr ? count : 0);
 
     laserBodyIM.instanceMatrix.needsUpdate = true;
     laserCoreIM.instanceMatrix.needsUpdate = true;
