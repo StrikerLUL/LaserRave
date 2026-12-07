@@ -246,6 +246,7 @@ export function setTargetingMode(val) { isTargetingMode = val; }
 const boxHelpers = new Map(); // Store BoxHelpers for highlighted lasers
 window.mpSystem = null;
 let mpBroadcastTimer = null;
+let mpLastAudio = null; // { buffer: ArrayBuffer, name } of the current song, shared with joining clients
 let newFixtures = null;
 
 // ── Timeline & Projection State ──
@@ -1805,6 +1806,7 @@ let hazeMaterial = null;
 let confettiIM = null;
 const confettiParticles = [];
 let lastConfettiTime = 0;
+let autoConfettiEnabled = true; // "Auto Confetti (Drop)" checkbox
 
 let fogIM = null;
 const fogParticles = [];
@@ -2098,6 +2100,8 @@ const laserVertexShader = `
   attribute float aSectionLaserHue;
   attribute vec3 aStaticColor;
   attribute float aInstanceID;
+  attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
+  attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
 
   uniform float uTime;
   uniform float uBass;
@@ -2337,6 +2341,11 @@ const laserVertexShader = `
           localTilt += cos(uTime * 53.0 + aInstanceID * 2.7) * 0.5 * uEnergyChaosBase * uActivity;
       }
       
+      if (aManual.x > 0.5) {
+          localPan = aManual.y;
+          localTilt = aManual.z;
+      }
+
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
       
@@ -2375,9 +2384,15 @@ const laserVertexShader = `
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.70);
       }
+      if (aManual.x > 0.5) {
+          op = 0.85 * aManual.w;
+          if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
+      }
       
       vec3 baseColor;
-      if (uIsDynamicTheme > 0.5) {
+      if (aManual.x > 0.5) {
+          baseColor = aManualColor.rgb * (op * 1.2 + 0.2);
+      } else if (uIsDynamicTheme > 0.5) {
           float h = mod(aSectionLaserHue + (uPlaying < 0.5 ? (uTime * 15.0 + aInstanceID * 4.0) : 0.0), 360.0);
           baseColor = hsl2rgb(vec3(h / 360.0, 0.95, 0.55 * op + 0.15));
       } else {
@@ -2405,6 +2420,8 @@ const laserSpotsVertexShader = `
   attribute float aSectionLaserHue;
   attribute vec3 aStaticColor;
   attribute float aInstanceID;
+  attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
+  attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
 
   uniform float uTime;
   uniform float uBass;
@@ -2646,6 +2663,11 @@ const laserSpotsVertexShader = `
           localTilt += cos(uTime * 53.0 + aInstanceID * 2.7) * 0.5 * uEnergyChaosBase * uActivity;
       }
       
+      if (aManual.x > 0.5) {
+          localPan = aManual.y;
+          localTilt = aManual.z;
+      }
+
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
       
@@ -2679,6 +2701,10 @@ const laserSpotsVertexShader = `
           
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.5);
+      }
+      if (aManual.x > 0.5) {
+          op = 0.85 * aManual.w;
+          if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
       }
       
       vec3 vDir = rotateYXZ(vec3(0.0, 0.0, 1.0), pitchX, yaw);
@@ -2715,7 +2741,9 @@ const laserSpotsVertexShader = `
       vec3 worldPos = localPos + hitPos;
       
       vec3 spotColor;
-      if (uIsDynamicTheme > 0.5) {
+      if (aManual.x > 0.5) {
+          spotColor = aManualColor.rgb;
+      } else if (uIsDynamicTheme > 0.5) {
           float h = mod(aSectionLaserHue, 360.0);
           spotColor = hsl2rgb(vec3(h / 360.0, 0.95, 0.6));
       } else {
@@ -2757,6 +2785,49 @@ function setupShaderAttributes(im, count) {
     geo.setAttribute('aSectionLaserHue', aSectionLaserHue);
     geo.setAttribute('aStaticColor', aStaticColor);
     geo.setAttribute('aInstanceID', aInstanceID);
+    geo.setAttribute('aManual', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
+    geo.setAttribute('aManualColor', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
+}
+
+// Push the Studio inspector's per-laser overrides (manual pan/tilt/intensity/colour)
+// into the beam shaders. The inspector used to edit these fields without anything
+// ever reading them, so Studio mode had no visible effect on the lasers.
+function syncManualOverrides() {
+    [laserCoreIM, laserTubeIM, laserSpotsIM].forEach(im => {
+        if (!im || !im.geometry) return;
+        const man = im.geometry.getAttribute('aManual');
+        const col = im.geometry.getAttribute('aManualColor');
+        if (!man || !col) return;
+        const n = Math.min(man.count, laserObjects.length);
+        man.array.fill(0);
+        for (let i = 0; i < n; i++) {
+            const l = laserObjects[i];
+            if (!l.isManualOverride) continue;
+            man.setXYZW(i, 1,
+                THREE.MathUtils.degToRad(l.manualPan || 0),
+                THREE.MathUtils.degToRad(l.manualTilt || 0),
+                l.manualIntensity ?? 1.0);
+            col.setXYZW(i, l.manualColor.r, l.manualColor.g, l.manualColor.b,
+                l.manualPattern === 'strobe' ? 1 : 0);
+        }
+        man.needsUpdate = true;
+        col.needsUpdate = true;
+    });
+}
+
+// The beam shaders read each laser's base yaw from an instance attribute, but
+// setupShaderAttributes() runs before initLasers() has filled laserObjects, so it
+// fell back to the generic formation slots: preset/custom layouts (e.g. the
+// Arena ring, which must aim inwards) rendered with the wrong yaw.
+function updateShaderBaseYaws() {
+    [laserCoreIM, laserTubeIM, laserSpotsIM].forEach(im => {
+        if (!im || !im.geometry) return;
+        const attr = im.geometry.getAttribute('aBaseYaw');
+        if (!attr) return;
+        const n = Math.min(attr.count, laserObjects.length);
+        for (let i = 0; i < n; i++) attr.setX(i, laserObjects[i].baseYaw || 0);
+        attr.needsUpdate = true;
+    });
 }
 
 function updateShaderStaticColors() {
@@ -2985,6 +3056,14 @@ function initLasers(count = CFG.laserCount) {
             baseYaw:  s.baseYaw,
             zone:     s.zone,
             wallNorm: s.wallNorm,
+            // Studio inspector state (see syncManualOverrides)
+            isManualOverride: false,
+            manualPan: 0,
+            manualTilt: 0,
+            manualIntensity: 1.0,
+            manualSpread: 1.0,
+            manualColor: _col1.clone(),
+            manualPattern: 'auto',
         });
 
         dummy.position.copy(proxy.position);
@@ -3003,6 +3082,8 @@ function initLasers(count = CFG.laserCount) {
     initLaserSpots(count);
     updateShaderStaticColors();
     updateShaderSectionHues();
+    updateShaderBaseYaws();
+    syncManualOverrides();
 }
 
 
@@ -4509,6 +4590,7 @@ function refreshLaserColors() {
 //  AUDIO + PLAYBACK TIMING
 // ─────────────────────────────────────────────
 let playing = false;
+let manualDropUntil = 0; // performance.now() timestamp until which a MIDI drop forces peak mode
 let isOfflineRendering = false;
 let playbackStartCtxTime = 0; // audioCtx.currentTime when play started
 let playbackStartOffset  = 0; // offset in song (seconds) when play started
@@ -5537,6 +5619,11 @@ async function loadAudio(file) {
     }
     const ab = await file.arrayBuffer();
     if (!audioCtx) throw new Error("AudioContext not initialized");
+    // decodeAudioData() detaches `ab`, so keep a copy for multiplayer clients.
+    mpLastAudio = { buffer: ab.slice(0), name: file.name };
+    if (window.mpSystem && window.mpSystem.isHost) {
+        window.mpSystem.setAudioBuffer(mpLastAudio.buffer, mpLastAudio.name);
+    }
 
     audioBuffer = await new Promise((resolve, reject) => {
       try {
@@ -5790,8 +5877,13 @@ async function togglePlay() {
 
       // Only loop if single song in playlist
       source.loop = playlist.length <= 1;
-      source.onended = () => {
-        if (playing && !source.loop) {
+      // Capture this node: onended also fires (asynchronously) when we stop() it
+      // ourselves, e.g. on Next/Prev. By then `source` already points at the new
+      // song's node and `playing` is true again, so checking the globals skipped
+      // an extra song every time a track was changed by hand.
+      const thisSource = source;
+      thisSource.onended = () => {
+        if (playing && source === thisSource && !thisSource.loop) {
           playNextSong().catch(console.error);
         }
       };
@@ -6409,6 +6501,15 @@ if (elGoboTheme) {
     updateGoboCanvas(e.target.value);
   });
 }
+const elAutoConfetti = document.getElementById('param-confetti');
+if (elAutoConfetti) {
+  autoConfettiEnabled = elAutoConfetti.checked;
+  elAutoConfetti.addEventListener('change', e => { autoConfettiEnabled = e.target.checked; });
+}
+const elFireConfetti = document.getElementById('btn-fire-confetti');
+if (elFireConfetti) {
+  elFireConfetti.addEventListener('click', () => triggerConfettiBurst());
+}
 const elFireFog = document.getElementById('btn-fire-fog');
 if (elFireFog) {
   elFireFog.addEventListener('click', () => {
@@ -6679,6 +6780,7 @@ renderer.domElement.addEventListener('click', (event) => {
       raycaster.ray.intersectPlane(plane, targetPoint);
       if (targetPoint && selectedLasers.length > 0) {
           aimAtTarget(selectedLasers, targetPoint);
+          syncManualOverrides();
           if (typeof updateInspectorUI === 'function') updateInspectorUI();
       }
       return; // Do not select/deselect when in targeting mode
@@ -6844,37 +6946,73 @@ window.updateInspectorUI = function() {
 };
 
 // Bind Inspector Events
+// Editing any value implies a manual override, so tick the checkbox for the user
+// instead of silently ignoring the change while it is off.
+function applyInspectorEdit(mutator) {
+    const overrideBox = document.getElementById('insp-override');
+    selectedLasers.forEach(l => {
+        if (l.isManualOverride === undefined) return;
+        mutator(l);
+        l.isManualOverride = true;
+    });
+    if (overrideBox) overrideBox.checked = true;
+    syncManualOverrides();
+}
 document.getElementById('insp-override').addEventListener('change', (e) => {
     const val = e.target.checked;
     selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.isManualOverride = val; });
+    syncManualOverrides();
 });
 document.getElementById('insp-pan').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
     document.getElementById('val-insp-pan').textContent = `${val}°`;
-    selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.manualPan = val; });
+    applyInspectorEdit(l => { l.manualPan = val; });
 });
 document.getElementById('insp-tilt').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
     document.getElementById('val-insp-tilt').textContent = `${val}°`;
-    selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.manualTilt = val; });
+    applyInspectorEdit(l => { l.manualTilt = val; });
 });
 document.getElementById('insp-color').addEventListener('input', (e) => {
     const hex = e.target.value;
-    selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.manualColor.set(hex); });
+    applyInspectorEdit(l => { l.manualColor.set(hex); });
 });
 document.getElementById('insp-intensity').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
     document.getElementById('val-insp-intensity').textContent = val.toFixed(1);
-    selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.manualIntensity = val; });
+    applyInspectorEdit(l => { l.manualIntensity = val; });
 });
 document.getElementById('insp-spread').addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
     document.getElementById('val-insp-spread').textContent = val.toFixed(1);
-    selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.manualSpread = val; });
+    applyInspectorEdit(l => { l.manualSpread = val; });
 });
 document.getElementById('insp-pattern').addEventListener('change', (e) => {
     const val = e.target.value;
-    selectedLasers.forEach(l => { if (l.isManualOverride !== undefined) l.manualPattern = val; });
+    applyInspectorEdit(l => { l.manualPattern = val; });
+});
+
+// Quick intensity buttons and selection helpers. These were only wired up in
+// UIManager.js, which is never imported, so the buttons did nothing.
+function setInspectorIntensity(val) {
+    const inp = document.getElementById('insp-intensity');
+    inp.value = val;
+    inp.dispatchEvent(new Event('input'));
+}
+document.getElementById('btn-insp-int-0')?.addEventListener('click', () => setInspectorIntensity(0));
+document.getElementById('btn-insp-int-100')?.addEventListener('click', () => setInspectorIntensity(1));
+document.getElementById('btn-insp-int-strobe')?.addEventListener('click', () => {
+    const pattern = document.getElementById('insp-pattern');
+    pattern.value = 'strobe';
+    pattern.dispatchEvent(new Event('change'));
+    setInspectorIntensity(1.5);
+});
+document.getElementById('btn-select-all')?.addEventListener('click', selectAllLasers);
+document.getElementById('btn-deselect-all')?.addEventListener('click', deselectAllLasers);
+document.getElementById('btn-select-odd')?.addEventListener('click', selectOddLasers);
+document.getElementById('btn-select-even')?.addEventListener('click', selectEvenLasers);
+document.getElementById('param-targeting-mode')?.addEventListener('change', (e) => {
+    setTargetingMode(e.target.checked);
 });
 
 // Scene Export / Import
@@ -6916,6 +7054,7 @@ document.getElementById('btn-load-scene').addEventListener('change', (e) => {
                         l.manualPattern = data.manualPattern || 'auto';
                     }
                 });
+                syncManualOverrides();
                 if (typeof updateInspectorUI === 'function') updateInspectorUI();
             }
         } catch (err) {
@@ -6927,26 +7066,39 @@ document.getElementById('btn-load-scene').addEventListener('change', (e) => {
 });
 
 // Add / Remove Lasers
+// Lasers are rendered as InstancedMeshes sized by initLasers(), so a single laser
+// cannot be appended or spliced out on its own: the old handlers called a
+// non-existent createLaserGroup() (ReferenceError) and removed a `.pivot` that
+// laser objects never had, leaving the fixture on stage. Rebuild with the new
+// count instead and keep the count slider in sync.
+function setLaserCountFromStudio(newCount) {
+    const min = laserCountSlider ? +laserCountSlider.min : 1;
+    const max = laserCountSlider ? +laserCountSlider.max : 200;
+    const count = Math.max(min, Math.min(max, newCount));
+    deselectAllLasers();
+    initLasers(count);
+    if (laserCountSlider) laserCountSlider.value = CFG.laserCount;
+    if (laserCountVal) laserCountVal.textContent = CFG.laserCount;
+}
+
 document.getElementById('btn-add-laser').addEventListener('click', () => {
-    // If a moving head is selected, maybe we add a moving head instead? For simplicity we add laser.
-    const cols = CFG.themes[CFG.theme] || [0xffffff];
-    const colorHex = cols[laserObjects.length % cols.length];
-    laserObjects.push(createLaserGroup(colorHex, 0, 11.85, -15, CFG.beamsPerLaser, CFG.beamSpread));
+    setLaserCountFromStudio(laserObjects.length + 1);
 });
 
 document.getElementById('btn-remove-laser').addEventListener('click', () => {
-    if (selectedLaser) {
-        if (selectedLaser.isMovingHead) {
-            scene.remove(selectedLaser.group);
-            const index = movingHeadObjects.indexOf(selectedLaser);
-            if (index > -1) movingHeadObjects.splice(index, 1);
-        } else {
-            scene.remove(selectedLaser.pivot);
-            const index = laserObjects.indexOf(selectedLaser);
-            if (index > -1) laserObjects.splice(index, 1);
-        }
-        selectedLaser = null;
-        document.getElementById('lbl-selected-laser').textContent = 'None';
+    if (selectedLasers.length === 0) return;
+    const removingHeads = selectedLasers.filter(l => movingHeadObjects.includes(l)).length;
+    const removingLasers = selectedLasers.filter(l => laserObjects.includes(l)).length;
+    if (removingLasers > 0) {
+        setLaserCountFromStudio(laserObjects.length - removingLasers);
+    } else {
+        deselectAllLasers();
+    }
+    if (removingHeads > 0) {
+        const newMh = Math.max(mhCountSlider ? +mhCountSlider.min : 1, movingHeadObjects.length - removingHeads);
+        initMovingHeads(newMh);
+        if (mhCountSlider) mhCountSlider.value = newMh;
+        if (mhCountVal) mhCountVal.textContent = newMh;
     }
 });
 
@@ -8096,7 +8248,9 @@ function animateFrame() {
     ? songMap.buildUpMap[frame.f] : 0;
     
   // ── Absolute Drop Peak (Maximum Chaos Level) ───────────
-  const isPeakDrop = playing && peakModeEnabled && (energy > 0.85 || rtSubBass > 0.8) && buildUp < 0.2;
+  // A MIDI "drop" pad forces peak mode for a few seconds (see midiCallbacks.dropTrigger).
+  const isPeakDrop = (playing && peakModeEnabled && (energy > 0.85 || rtSubBass > 0.8) && buildUp < 0.2)
+                  || (playing && performance.now() < manualDropUntil);
 
   // ── Section-driven parameters ─────────────────────────────────
   // secPat is now determined by the LIVE intelligent pattern decider,
@@ -8564,11 +8718,11 @@ function animateFrame() {
         if (kick > POV_CONFIG.kickShake.thresholdBassEnergy) {
             povKickElapsed = 0.0;
         } else {
-            povKickElapsed += frameDt;
+            povKickElapsed += frameDelta;
         }
 
         if (povHopActive) {
-            povHopElapsed += frameDt;
+            povHopElapsed += frameDelta;
             if (povHopElapsed >= POV_CONFIG.hopTransition.duration) {
                 povHopActive = false;
                 povCurrentCrowdIdx = povTargetCrowdIdx;
@@ -8862,7 +9016,7 @@ function animateFrame() {
     
     if (playing) {
         if (isPeakDrop && beatState.isBeat) {
-            triggerConfettiBurst();
+            if (autoConfettiEnabled) triggerConfettiBurst();
             if (Math.random() > 0.5) {
                 triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
                 triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
@@ -9656,6 +9810,62 @@ if (paramFxDof) {
   });
 }
 
+// ── Multiplayer client sync ───────────────────────────────────
+// Camera choice stays per viewer: the client forces the drone cam on join.
+const MP_LOCAL_ONLY_PARAMS = new Set(['param-dronecam', 'param-crowdpov']);
+const MP_DRIFT_TOLERANCE_S = 0.35;
+let mpAudioLoading = false;
+
+async function mpHandleReceivedAudio(file) {
+    mpAudioLoading = true;
+    try {
+        await loadAudio(file);
+        const tn = document.getElementById('track-name');
+        if (tn) tn.textContent = file.name;
+        if (mpStatus) mpStatus.textContent = 'Connected to VJ Host! Synced.';
+    } finally {
+        mpAudioLoading = false;
+    }
+}
+
+function mpHandleReceivedState(payload) {
+    // broadcastState() is called with { cfg, uiState }; replay the host's control
+    // values through the normal UI handlers so every side effect runs as usual.
+    const uiState = payload && payload.uiState;
+    if (!uiState) return;
+    for (const id in uiState) {
+        if (MP_LOCAL_ONLY_PARAMS.has(id)) continue;
+        const el = document.getElementById(id);
+        if (!el || el.type === 'file') continue;
+        const v = uiState[id];
+        if (el.type === 'checkbox' || el.type === 'radio') {
+            if (el.checked === !!v) continue;
+            el.checked = !!v;
+        } else {
+            if (String(el.value) === String(v)) continue;
+            el.value = v;
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+}
+
+function mpHandlePlaybackUpdate(time, isPlaying) {
+    if (mpAudioLoading || !audioBuffer || !audioCtx) return;
+    const target = ((time % audioBuffer.duration) + audioBuffer.duration) % audioBuffer.duration;
+    if (isPlaying && !playing) {
+        playbackStartOffset = target;
+        togglePlay();
+    } else if (!isPlaying && playing) {
+        togglePlay();
+        playbackStartOffset = target;
+    } else if (isPlaying && playing && Math.abs(getPlaybackTime() - target) > MP_DRIFT_TOLERANCE_S) {
+        togglePlay();
+        playbackStartOffset = target;
+        togglePlay();
+    }
+}
+
 if (btnMpHost) {
     btnMpHost.addEventListener('click', async () => {
         if (mpStatus) mpStatus.textContent = 'Starting Host...';
@@ -9668,6 +9878,9 @@ if (btnMpHost) {
             if (inputMpRoom) inputMpRoom.style.display = 'none';
             if (btnMpHost) btnMpHost.disabled = true;
             if (btnMpJoin) btnMpJoin.disabled = true;
+
+            // Share a song that was loaded before the room was opened.
+            if (mpLastAudio) window.mpSystem.setAudioBuffer(mpLastAudio.buffer, mpLastAudio.name);
 
             if (mpBroadcastTimer) clearInterval(mpBroadcastTimer);
             mpBroadcastTimer = setInterval(() => {
@@ -9684,13 +9897,10 @@ if (btnMpHost) {
 
                 window.mpSystem.broadcastState({ cfg: CFG, uiState });
 
-                let time = 0;
-                if (State.playing && State.audioCtx) {
-                    time = State.audioCtx.currentTime - playbackStartCtxTime;
-                } else {
-                    time = State.playbackStartOffset;
-                }
-                window.mpSystem.broadcastPlayback(time, State.playing);
+                // `State` was never imported here, so this threw a ReferenceError
+                // every 100 ms and no playback position ever reached the clients.
+                const time = playing ? getPlaybackTime() : playbackStartOffset;
+                window.mpSystem.broadcastPlayback(time, playing);
             }, 100);
         };
 
@@ -9716,6 +9926,11 @@ if (btnMpJoin) {
 
         if (mpStatus) mpStatus.textContent = 'Joining Room...';
         window.mpSystem = new Multiplayer(false, roomId);
+        // These receive handlers were never assigned, so a client connected but
+        // got no song, no settings and no playback sync from the host.
+        window.mpSystem.onReceiveAudio = mpHandleReceivedAudio;
+        window.mpSystem.onReceiveState = mpHandleReceivedState;
+        window.mpSystem.onReceivePlaybackUpdate = mpHandlePlaybackUpdate;
 
         window.mpSystem.onConnectedAsClient = () => {
             if (mpStatus) {
@@ -10319,8 +10534,9 @@ const midiCallbacks = {
         if (glBloomPass) glBloomPass.strength = glBloomStrength;
     },
     dropTrigger: () => {
-        isPeakDrop = true;
-        setTimeout(() => { isPeakDrop = false; }, 3000);
+        // isPeakDrop is a per-frame local inside animate(); assigning to it here threw a
+        // ReferenceError (module code is strict). Force peak mode through a timestamp instead.
+        manualDropUntil = performance.now() + 3000;
     },
     co2Fire: () => {
         triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
