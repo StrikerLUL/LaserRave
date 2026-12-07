@@ -2088,7 +2088,9 @@ const laserUniforms = {
     uLissXp: { value: 0 },
     uLissYp: { value: 0 },
     uLissZp: { value: 0 },
-    uLaserCount: { value: 180 }
+    uLaserCount: { value: 180 },
+    uKfPan: { value: 0 },
+    uKfTilt: { value: 0 }
 };
 
 let laserCoreMaterial = null;
@@ -2102,6 +2104,9 @@ const laserVertexShader = `
   attribute float aInstanceID;
   attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
   attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
+  attribute vec3 aMapped;       // SVG/PNG projection: x = enabled, y = pan (rad), z = tilt (rad)
+  uniform float uKfPan;         // Studio timeline pan offset (rad)
+  uniform float uKfTilt;        // Studio timeline tilt offset (rad)
 
   uniform float uTime;
   uniform float uBass;
@@ -2341,10 +2346,16 @@ const laserVertexShader = `
           localTilt += cos(uTime * 53.0 + aInstanceID * 2.7) * 0.5 * uEnergyChaosBase * uActivity;
       }
       
+      if (aMapped.x > 0.5) {
+          localPan = aMapped.y;
+          localTilt = aMapped.z;
+      }
       if (aManual.x > 0.5) {
           localPan = aManual.y;
           localTilt = aManual.z;
       }
+      localPan += uKfPan;
+      localTilt += uKfTilt;
 
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
@@ -2384,6 +2395,9 @@ const laserVertexShader = `
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.70);
       }
+      if (aMapped.x > 0.5) {
+          op = max(op, 0.8);
+      }
       if (aManual.x > 0.5) {
           op = 0.85 * aManual.w;
           if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
@@ -2422,6 +2436,9 @@ const laserSpotsVertexShader = `
   attribute float aInstanceID;
   attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
   attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
+  attribute vec3 aMapped;       // SVG/PNG projection: x = enabled, y = pan (rad), z = tilt (rad)
+  uniform float uKfPan;         // Studio timeline pan offset (rad)
+  uniform float uKfTilt;        // Studio timeline tilt offset (rad)
 
   uniform float uTime;
   uniform float uBass;
@@ -2663,10 +2680,16 @@ const laserSpotsVertexShader = `
           localTilt += cos(uTime * 53.0 + aInstanceID * 2.7) * 0.5 * uEnergyChaosBase * uActivity;
       }
       
+      if (aMapped.x > 0.5) {
+          localPan = aMapped.y;
+          localTilt = aMapped.z;
+      }
       if (aManual.x > 0.5) {
           localPan = aManual.y;
           localTilt = aManual.z;
       }
+      localPan += uKfPan;
+      localTilt += uKfTilt;
 
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
@@ -2701,6 +2724,9 @@ const laserSpotsVertexShader = `
           
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.5);
+      }
+      if (aMapped.x > 0.5) {
+          op = max(op, 0.8);
       }
       if (aManual.x > 0.5) {
           op = 0.85 * aManual.w;
@@ -2787,6 +2813,40 @@ function setupShaderAttributes(im, count) {
     geo.setAttribute('aInstanceID', aInstanceID);
     geo.setAttribute('aManual', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
     geo.setAttribute('aManualColor', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
+    geo.setAttribute('aMapped', new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3));
+}
+
+// SVG/PNG projection: per-laser aim written into the aMapped instance attribute.
+const MAPPING_SCREEN = { z: 15, y: 9, size: 7 }; // virtual projection screen over the crowd (m)
+let mappedAttrActive = false;
+function syncMappedPoints(active) {
+    if (!active && !mappedAttrActive) return; // already cleared
+    mappedAttrActive = active;
+    [laserCoreIM, laserTubeIM, laserSpotsIM].forEach(im => {
+        if (!im || !im.geometry) return;
+        const attr = im.geometry.getAttribute('aMapped');
+        if (!attr) return;
+        attr.array.fill(0);
+        if (active) {
+            const n = Math.min(attr.count, laserObjects.length);
+            for (let i = 0; i < n; i++) {
+                const l = laserObjects[i];
+                attr.setXYZ(i, 1, l.mappedPan || 0, l.mappedTilt || 0);
+            }
+        }
+        attr.needsUpdate = true;
+    });
+}
+
+function setKeyframeAngleUniforms(pan, tilt) {
+    laserUniforms.uKfPan.value = pan;
+    laserUniforms.uKfTilt.value = tilt;
+    [laserCoreMaterial, laserTubeMaterial, laserSpotsMaterial].forEach(mat => {
+        if (mat && mat.uniforms && mat.uniforms.uKfPan) {
+            mat.uniforms.uKfPan.value = pan;
+            mat.uniforms.uKfTilt.value = tilt;
+        }
+    });
 }
 
 // Push the Studio inspector's per-laser overrides (manual pan/tilt/intensity/colour)
@@ -7139,11 +7199,18 @@ updateUIWorkflowLoop();
 // ─────────────────────────────────────────────
 //  SONG TIMELINE RENDERER (KEYFRAME EDITOR)
 // ─────────────────────────────────────────────
+// Pan/tilt keyframes live on a 0..4 track (see updateTimeline); the middle (2)
+// means "no offset", so the ends swing the whole rig by ±KF_ANGLE_RANGE rad.
+const KF_ANGLE_CENTRE = 2.0;
+const KF_ANGLE_RANGE = 1.0;
+function kfAngleToRad(v) { return ((v - KF_ANGLE_CENTRE) / KF_ANGLE_CENTRE) * KF_ANGLE_RANGE; }
+
 function getInterpolatedValue(trackName, time) {
     const track = timelineData[trackName];
     if (!track || track.length === 0) {
         if (trackName === 'intensity' || trackName === 'speed') return 1.0;
-        return 0.0;
+        return KF_ANGLE_CENTRE; // pan/tilt: centre of the 0..4 track = no offset
+
     }
     if (track.length === 1 || time <= track[0].time) return track[0].value;
     if (time >= track[track.length - 1].time) return track[track.length - 1].value;
@@ -8947,7 +9014,9 @@ function animateFrame() {
     }
 
     // ── MODE B: TIMELINE & MAPPING OVERRIDES ──────────────────────────────────
-    
+    // The beams are aimed on the GPU, so these overrides have to reach the
+    // shaders: writing l.rot (as this block used to) changed nothing on screen.
+
     // Apply Timeline keyframes to global params
     const plTime = getPlaybackTime();
     let kfPan = 0;
@@ -8957,9 +9026,11 @@ function animateFrame() {
         if (timelineData.intensity.length > 0) CFG.intensity = getInterpolatedValue('intensity', plTime);
         if (timelineData.speed.length > 0) CFG.speed = getInterpolatedValue('speed', plTime);
         
-        kfPan = timelineData.pan.length > 0 ? getInterpolatedValue('pan', plTime) : 0;
-        kfTilt = timelineData.tilt.length > 0 ? getInterpolatedValue('tilt', plTime) : 0;
+        kfPan = timelineData.pan.length > 0 ? kfAngleToRad(getInterpolatedValue('pan', plTime)) : 0;
+        // Higher on the track = beams up (a positive shader tilt aims down).
+        kfTilt = timelineData.tilt.length > 0 ? -kfAngleToRad(getInterpolatedValue('tilt', plTime)) : 0;
     }
+    setKeyframeAngleUniforms(kfPan, kfTilt);
     
     // Process Mapped Points (from SVG/PNG)
     if (isMappingMode && projectedPoints.length > 0) {
@@ -8981,20 +9052,23 @@ function animateFrame() {
                  const simIndex = Math.floor((t * 60 * traceSpeed + pathOffset) % projectedPoints.length);
                  pt = projectedPoints[simIndex];
              }
-             l.rot.x = kfTilt + pt.y * 0.8;
-             l.rot.y = 0;
-             l.rot.z = -(kfPan + pt.x * 1.5);
+             // Every laser aims at its point of the shape on one shared virtual
+             // screen over the crowd, so the beams converge into the outline.
+             const dx = pt.x * MAPPING_SCREEN.size - l.pos.x;
+             const dy = MAPPING_SCREEN.y + pt.y * MAPPING_SCREEN.size - l.pos.y;
+             const dz = MAPPING_SCREEN.z - l.pos.z;
+             let pan = Math.atan2(dx, dz) - (l.baseYaw || 0);
+             pan = Math.atan2(Math.sin(pan), Math.cos(pan)); // wrap to [-π, π]
+             l.mappedPan = pan;
+             l.mappedTilt = -Math.atan2(dy, Math.hypot(dx, dz)); // positive tilt aims down
+             l.rot.x = l.mappedTilt + kfTilt;
+             l.rot.y = (l.baseYaw || 0) + l.mappedPan + kfPan;
+             l.rot.z = 0;
         });
+        syncMappedPoints(true);
         updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, true);
-    } else if (currentMode === 'studio') {
-        laserObjects.forEach((l) => {
-            if (selectedLaser !== l) {
-                l.rot.x = THREE.MathUtils.lerp(l.rot.x, kfTilt, fLerp(0.1));
-                l.rot.y = 0;
-                l.rot.z = THREE.MathUtils.lerp(l.rot.z, -kfPan, fLerp(0.1));
-            }
-        });
-        updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, true);
+    } else {
+        syncMappedPoints(false);
     }
 
     // ── Haze: tint particles to active section hue + beat flicker ───
@@ -9340,7 +9414,17 @@ document.getElementById('svg-upload').addEventListener('change', async (e) => {
         }));
         isMappingMode = true;
         console.log("Mapped shape points:", projectedPoints.length);
+        const clearBtn = document.getElementById('btn-clear-projection');
+        if (clearBtn) clearBtn.style.display = '';
     }
+    e.target.value = ''; // allow re-loading the same file
+});
+
+// There was no way back from projection mode short of reloading the page.
+document.getElementById('btn-clear-projection')?.addEventListener('click', (e) => {
+    isMappingMode = false;
+    projectedPoints = [];
+    e.currentTarget.style.display = 'none';
 });
 
 // ─────────────────────────────────────────────
