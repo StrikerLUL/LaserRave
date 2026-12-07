@@ -70,6 +70,7 @@ import {
     CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
 import { loadSettings, saveSettings } from './Settings.js';
+import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
 import {
     analyzeAudioData,
@@ -77,6 +78,11 @@ import {
     makeGridBeats,
     makeFallbackSongMap,
     getDropStartTimes,
+    shiftBeatGrid,
+    rotateDownbeat,
+    scaleBeatGrid,
+    toggleDropAt,
+    beatsBpm,
 } from './MusicAnalysis.js';
 import {
     findBeatIndex,
@@ -91,6 +97,7 @@ import {
     pickMotionRate,
     rephase,
     preDropBlackout,
+    LiveTempoTracker,
 } from './BeatSync.js';
 
 import {
@@ -301,9 +308,12 @@ let lastSectionId     = -1; // detect section changes
 let phraseHueShift    = 0;  // extra palette rotation, +45° per loud 8-bar phrase
 let snapHuesToTargets = false; // cut colours instead of fading (section/phrase on the "1")
 
+let currentChord = null; // chord under the playhead (from the analysis)
 function setSectionHueTargets(section) {
   const n = laserObjects.length;
-  const base = (section.baseHue + phraseHueShift) % 360;
+  // Key mood (minor = cooler, major = warmer) + a small shift per chord
+  const harmonyShift = songMap ? keyMoodShift(songMap.key) + chordHueOffset(currentChord, songMap.key) : 0;
+  const base = (((section.baseHue + phraseHueShift + harmonyShift) % 360) + 360) % 360;
   for (let i = 0; i < n; i++) {
     if (CFG.theme === 'dynamic') {
       // Roles: 0=Bass, 1=Mid, 2=High
@@ -5142,7 +5152,7 @@ const _lpd = {
 };
 
 function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
-                            hasGrid = false, gridCross = null, dt = 1 / 60) {
+                            hasGrid = false, gridCross = null, dt = 1 / 60, vocal = 0) {
   // ── 1. Determine what pattern is WANTED right now ───────────────────
   let wanted;
 
@@ -5209,6 +5219,11 @@ function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drum
     // Salvo converges beams toward a focal point, creating growing tension.
     // If buildUp is extreme (>0.85) switch to tunnel for max claustrophobia.
     wanted = buildUp > 0.85 ? 'tunnel' : 'salvo';
+
+  } else if (vocal > 0.65 && energy < 0.75) {
+    // ── SINGING  ───────────────────────────────────────────────────────
+    // Calm, flowing patterns while the voice carries the song
+    wanted = energy > 0.45 ? 'wave' : 'sine';
 
   } else if (energy < 0.12) {
     // ── NEAR-SILENCE / BREAKDOWN  ──────────────────────────────────────
@@ -5337,6 +5352,7 @@ async function analyzeSong(audioBuf, fileName) {
 
     // Optional non-blocking Whisper lyrics. The lyrics are attached to THIS
     // song's map, so switching songs meanwhile cannot mix them up.
+    result.cacheKey = cacheKey;
     putCachedAnalysis(cacheKey, result).catch(() => {});
     if (lyricSamples && !(result.songLyrics && result.songLyrics.length)) {
         startLyricsTranscription(result, lyricSamples, sr, () => putCachedAnalysis(cacheKey, result));
@@ -5446,6 +5462,7 @@ function getSongFrame() {
       drums: songMap.highMap[f], 
       melody: songMap.melodyMap ? songMap.melodyMap[f] : songMap.midMap[f],
       kick: songMap.kickMap ? songMap.kickMap[f] : songMap.bassMap[f],
+      vocal: songMap.vocalMap ? songMap.vocalMap[f] : 0,
       energy: songMap.energyMap[f] 
   };
 }
@@ -5656,6 +5673,7 @@ async function startLiveInput() {
   Object.values(rtBands).forEach(b => b.reset());
   liveKickDetector.reset();
   liveHatDetector.reset();
+  liveTempo.reset();
   liveBeatCounter = 0;
   liveInputActive = true;
   playing = true;
@@ -6463,6 +6481,25 @@ document.addEventListener('keydown', (e) => {
 document.getElementById('btn-play-pause').addEventListener('click', togglePlay);
 const btnTapBpm = document.getElementById('btn-tap-bpm');
 if (btnTapBpm) btnTapBpm.addEventListener('click', handleBpmTap);
+// ── Beat editor: fix the detected grid by hand ─────────────────
+function applyGridEdit(fn) {
+  if (!songMap || !songMap.beats || !audioBuffer) return;
+  fn();
+  songMap.bpm = beatsBpm(songMap.beats);
+  beatCrossing.reset();
+  _dropTimesCache = { map: null, times: [] };
+  waveformValid = false;
+  updateTimeline();
+  if (songMap.cacheKey) putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {});
+}
+const _gridBtn = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', () => applyGridEdit(fn)); };
+_gridBtn('btn-grid-earlier', () => { songMap.beats = shiftBeatGrid(songMap.beats, -0.01, audioBuffer.duration, songMap.hopSec); });
+_gridBtn('btn-grid-later',   () => { songMap.beats = shiftBeatGrid(songMap.beats, 0.01, audioBuffer.duration, songMap.hopSec); });
+_gridBtn('btn-grid-rotate',  () => { songMap.beats = rotateDownbeat(songMap.beats, 1, songMap.hopSec); });
+_gridBtn('btn-grid-half',    () => { songMap.beats = scaleBeatGrid(songMap.beats, 0.5, songMap.hopSec); });
+_gridBtn('btn-grid-double',  () => { songMap.beats = scaleBeatGrid(songMap.beats, 2, songMap.hopSec); });
+_gridBtn('btn-grid-drop',    () => { toggleDropAt(songMap.sections, playing ? getSyncTime() : playbackStartOffset); });
+
 const btnLiveInput = document.getElementById('btn-live-input');
 if (btnLiveInput) btnLiveInput.addEventListener('click', () => {
   if (liveInputActive) stopLiveInput(); else startLiveInput().catch(console.error);
@@ -7009,6 +7046,7 @@ const beatState = { isBeat: false, isDownbeat: false, isPhraseStart: false, isTr
 const beatCrossing     = new BeatCrossingTracker();
 const liveKickDetector = new LiveOnsetDetector({ sensitivity: 1.5, minIntervalSec: 0.22 });
 const liveHatDetector  = new LiveOnsetDetector({ sensitivity: 1.8, minIntervalSec: 0.08 });
+const liveTempo        = new LiveTempoTracker();
 let liveBeatCounter = 0;
 
 // Real-time bands: fast attack / slower release + per-band auto gain.
@@ -7128,6 +7166,27 @@ function updateTimeline() {
     ctx.strokeRect(x0 + 0.5, 0.5, x1 - x0 - 2, H - 1);
   });
 
+  // Beat grid markers: bar lines, phrase starts, drops (beat editor)
+  if (songMap.beats && songMap.beats.length && dur > 0) {
+    const pxPerSec = W / dur;
+    const period = songMap.bpm ? 60 / songMap.bpm : 0.5;
+    const showBeats = period * pxPerSec >= 4;
+    const showBars = period * 4 * pxPerSec >= 4;
+    for (const b of songMap.beats) {
+      if (!(b.isPhraseStart || (b.isDownbeat && showBars) || showBeats)) continue;
+      const x = Math.round(b.time * pxPerSec) + 0.5;
+      const h = b.isPhraseStart ? H : b.isDownbeat ? H * 0.45 : H * 0.18;
+      ctx.strokeStyle = b.isPhraseStart ? 'rgba(255,255,255,0.45)' : b.isDownbeat ? 'rgba(0,255,204,0.45)' : 'rgba(255,255,255,0.15)';
+      ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x, H - h); ctx.stroke();
+    }
+    for (const sec of songMap.sections) {
+      if (!sec.isDropStart) continue;
+      const x = Math.round(sec.startTime * pxPerSec);
+      ctx.fillStyle = 'rgba(255,40,80,0.9)';
+      ctx.beginPath(); ctx.moveTo(x - 5, 0); ctx.lineTo(x + 5, 0); ctx.lineTo(x, 8); ctx.closePath(); ctx.fill();
+    }
+  }
+
   // Playhead update
   const px = Math.round(nowT / dur * W);
   const ph = document.getElementById('timeline-playhead');
@@ -7138,12 +7197,14 @@ function updateTimeline() {
   // Meta labels
   const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   document.getElementById('tl-time').textContent = `${fmt(nowT)} / ${fmt(dur)}`;
-  document.getElementById('tl-bpm').textContent  = `${songMap.bpm || 128} BPM`;
+  const keyLabel = songMap.key ? ` · ${songMap.key.name}` : '';
+  document.getElementById('tl-bpm').textContent  = `${songMap.bpm || 128} BPM${keyLabel}`;
+  const nowChord = chordAt(songMap.chords, nowT);
   // Show the LIVE active pattern (from livePatternDecider) next to the section baseline
   const livePatLabel = _lpd.currentPattern !== (activeSec ? activeSec.pattern : '') 
     ? ` → ${_lpd.currentPattern}` : '';
   document.getElementById('tl-section').textContent = activeSec 
-    ? `Sec ${activeSec.id+1} · ${activeSec.pattern}${livePatLabel}` : '—';
+    ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
   
   // Render SVG Keyframe Curves
   const tracks = ['intensity', 'speed', 'pan', 'tilt'];
@@ -8183,6 +8244,7 @@ function animateFrame() {
   const kick   = hasRt ? rtKick : (frame ? frame.kick : 0);
   const energy = frame ? (hasRt ? frame.energy * 0.4  + rtEnergy * 0.6  : frame.energy) : rtEnergy;
   const subBass = hasRt ? rtSubBass : (frame ? frame.kick : 0);
+  const vocal   = frame ? frame.vocal : 0;
   const sigEnergy = hasRt ? rtEnergy : energy;
   
   // Aliases to prevent crash in legacy pattern logic
@@ -8214,7 +8276,7 @@ function animateFrame() {
   // secPat is now determined by the LIVE intelligent pattern decider,
   // not just frozen at analysis time. Section baseline still feeds in.
   const secPat    = livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
-                                       hasGrid, gridCross, frameDelta);
+                                       hasGrid, gridCross, frameDelta, vocal);
   const liss      = section ? section.liss       : makeLissajous(0);
   const secSpeed  = section ? section.speedScale : 1.0;
   const secSpread = section ? section.spreadMod  : 1.0;
@@ -8261,6 +8323,15 @@ function animateFrame() {
       // Section borders sit on bar lines now, so the new colours cut in hard
       // on the "1" instead of drifting over a few seconds.
       if (hasGrid) snapHuesToTargets = true;
+    }
+
+    // ── Chord changes nudge the colours (they glide, no hard cut) ──
+    if (hasGrid && section && songMap.chords && songMap.chords.length) {
+      const ch = chordAt(songMap.chords, syncT);
+      if (ch !== currentChord) {
+        currentChord = ch;
+        setSectionHueTargets(section);
+      }
     }
 
     // ── Colour hits on the music ──────────────────────────────────
@@ -8403,15 +8474,31 @@ function animateFrame() {
         // In breaks the grid keeps ticking, but without a kick there is no flash
         if (isBeat && Math.max(kick, bass) < 0.15) beatStrength *= 0.3;
       } else {
-        isBeat = liveKickDetector.process(hasRt ? rtKick : kick, frameDelta);
-        // Free-running beat phase from the live tempo, pulled onto each kick
-        const liveBpm = liveKickDetector.estimateBpm() || 120;
-        liveBeatPhase += frameDelta * liveBpm / 60;
-        if (isBeat) {
-          liveBeatCounter++;
-          isDownbeat = liveBeatCounter % 4 === 0;
-          beatStrength = Math.min(1, 0.5 + kick);
-          liveBeatPhase += (Math.round(liveBeatPhase) - liveBeatPhase) * 0.5;
+        const onsetBeat = liveKickDetector.process(hasRt ? rtKick : kick, frameDelta);
+        // Live beat grid: tempo, phase, bar "1" and drops from the last ~10 s
+        const lt = liveTempo.update(hasRt ? rtKick : kick, hasRt ? rtHigh : drums, bass, energy, frameDelta);
+        if (lt.confident && lt.bpm) {
+          isBeat = lt.beat;
+          isDownbeat = lt.downbeat;
+          liveBeatPhase = lt.phase;
+          if (isBeat) beatStrength = Math.min(1, 0.4 + kick);
+          if (lt.drop && peakModeEnabled) {
+            // Kick back after a break: treat it like a drop for two bars
+            manualDropUntil = performance.now() + (60000 / lt.bpm) * 8;
+            beatState.flashDecay = 1.0;
+            console.log('🔥 [Live Input] drop detected');
+          }
+        } else {
+          // Not locked yet: fall back to single kick hits
+          isBeat = onsetBeat;
+          const liveBpm = liveKickDetector.estimateBpm() || 120;
+          liveBeatPhase += frameDelta * liveBpm / 60;
+          if (isBeat) {
+            liveBeatCounter++;
+            isDownbeat = liveBeatCounter % 4 === 0;
+            beatStrength = Math.min(1, 0.5 + kick);
+            liveBeatPhase += (Math.round(liveBeatPhase) - liveBeatPhase) * 0.5;
+          }
         }
       }
       beatState.isBeat = isBeat;
@@ -8441,7 +8528,8 @@ function animateFrame() {
       } else if (hasGrid) {
         // Strobe locked to the tempo: 1/8 notes, 1/16 when the energy is high
         // or a build-up is peaking, 1/32 right before the drop.
-        const sub = buildUp > 0.85 ? 8 : (buildUp > 0.6 || energy > 0.7) ? 4 : 2;
+        let sub = buildUp > 0.85 ? 8 : (buildUp > 0.6 || energy > 0.7) ? 4 : 2;
+        if (vocal > 0.65 && !isPeakDrop) sub = Math.max(1, sub / 2); // calmer while singing
         beatState.strobeOn = Math.floor(rawBeatPhase * sub) % 2 === 0;
       } else {
         // Strobe toggles every `sRate` 60fps-frames — accumulate in those units so

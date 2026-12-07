@@ -255,3 +255,157 @@ export function preDropBlackout(dropTimes, t, lengthSec) {
     }
     return 0;
 }
+
+// ── Live tempo / bar tracker (live input) ──────────────────────────
+
+/**
+ * Builds a beat grid on the fly from the live signal: the onset strength of
+ * the last ~10 s is resampled to 100 Hz, autocorrelated for the tempo and
+ * comb-matched for the phase. A phase-locked loop keeps the beat phase
+ * smooth, the bar "1" is the beat position with the most low end, and a
+ * drop is reported when the kick comes back hard after a break.
+ */
+export class LiveTempoTracker {
+    constructor({ historySec = 10, rate = 100 } = {}) {
+        this.rate = rate;
+        this.len = Math.round(historySec * rate);
+        this.buf = new Float32Array(this.len);
+        this.bassBuf = new Float32Array(this.len);
+        this.reset();
+    }
+    reset() {
+        this.buf.fill(0); this.bassBuf.fill(0);
+        this.write = 0; this.filled = 0; this.acc = 0;
+        this.time = 0; this.prevKick = 0; this.prevHat = 0;
+        this.bpm = 0; this.period = 0.5; this.phase = 0; this.confident = false;
+        this.sinceEstimate = 0; this.bpmHistory = [];
+        this.lastBeatIndex = Math.floor(this.phase);
+        this.barScores = new Float32Array(4); this.downbeatOffset = 0; this.barMeasure = null; this.pendingOnset = 0;
+        this.energySlow = 0; this.energyLong = 0; this.quietTime = 0; this.dropCooldown = 0;
+    }
+    _push(onset, bass) {
+        this.buf[this.write] = onset; this.bassBuf[this.write] = bass;
+        this.write = (this.write + 1) % this.len;
+        this.filled = Math.min(this.len, this.filled + 1);
+    }
+    _at(arr, i) { // i = 0 oldest … filled-1 newest
+        return arr[(this.write - this.filled + i + this.len * 2) % this.len];
+    }
+    _estimate() {
+        const n = this.filled;
+        if (n < this.rate * 5) return;
+        const series = new Float32Array(n);
+        let mean = 0;
+        for (let i = 0; i < n; i++) { series[i] = this._at(this.buf, i); mean += series[i]; }
+        mean /= n;
+        for (let i = 0; i < n; i++) series[i] = Math.max(0, series[i] - mean);
+        const ac = (lag) => {
+            let s = 0; const l0 = Math.floor(lag), fr = lag - l0;
+            for (let i = 0; i + l0 + 1 < n; i++) s += series[i] * (series[i + l0] * (1 - fr) + series[i + l0 + 1] * fr);
+            return s / (n - l0);
+        };
+        let best = 0, bestS = 0, total = 0, cnt = 0;
+        for (let bpm = 70; bpm <= 185; bpm += 0.5) {
+            const lag = 60 / bpm * this.rate;
+            const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 125) / 0.8, 2));
+            const sc = (ac(lag) + 0.5 * ac(lag * 2) + 0.25 * ac(lag / 2)) * prior;
+            total += sc; cnt++;
+            if (sc > bestS) { bestS = sc; best = bpm; }
+        }
+        if (!best || bestS <= 0) return;
+        for (let bpm = best - 0.5; bpm <= best + 0.5; bpm += 0.05) {
+            const lag = 60 / bpm * this.rate;
+            const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 125) / 0.8, 2));
+            const sc = (ac(lag) + 0.5 * ac(lag * 2) + 0.25 * ac(lag / 2)) * prior;
+            if (sc > bestS) { bestS = sc; best = bpm; }
+        }
+        this.confident = bestS > (total / cnt) * 1.8;
+        this.bpmHistory.push(best);
+        if (this.bpmHistory.length > 5) this.bpmHistory.shift();
+        const sorted = [...this.bpmHistory].sort((a, b) => a - b);
+        const bpm = sorted[sorted.length >> 1];
+        // Phase: where in the period the onsets line up best
+        const P = 60 / bpm * this.rate;
+        let bestPh = 0, bestPs = -1;
+        for (let ph = 0; ph < P; ph += 1) {
+            let s = 0;
+            for (let pos = n - 1 - ph; pos >= 0; pos -= P) s += series[Math.round(pos)] || 0;
+            if (s > bestPs) { bestPs = s; bestPh = ph; }
+        }
+        // newest sample is "now"; the last beat was bestPh samples ago
+        // Tempo from the estimate unless it barely changed: then keep the
+        // PLL-tuned period, which is finer than the estimate's resolution.
+        if (!this.bpm || Math.abs(bpm - this.bpm) > 1) { this.bpm = bpm; this.period = 60 / bpm; }
+        if (this.confident) {
+            // phase error in beats, wrapped to [-0.5, 0.5)
+            let err = (bestPh / P) - (this.phase - Math.floor(this.phase));
+            err -= Math.round(err);
+            this.phase += err * 0.5; // PLL: pull half-way each estimate
+            // second-order loop: steady phase errors tune the tempo
+            const beatsPerEstimate = 1 / this.period;
+            this.period /= 1 + Math.max(-0.02, Math.min(0.02, err * 0.2 / Math.max(1, beatsPerEstimate)));
+            this.bpm = 60 / this.period;
+        }
+    }
+    /**
+     * @param {number} kick   kick band level 0..1
+     * @param {number} hat    high band level 0..1
+     * @param {number} bass   bass level 0..1 (for the bar "1")
+     * @param {number} energy overall level 0..1 (for drops)
+     * @param {number} dt     seconds since last call
+     */
+    update(kick, hat, bass, energy, dt) {
+        this.time += dt;
+        const onset = Math.max(0, kick - this.prevKick) + 0.3 * Math.max(0, hat - this.prevHat);
+        this.prevKick = kick; this.prevHat = hat;
+        // resample to the fixed rate
+        // (keep the strongest onset between samples so fast frame rates lose none)
+        this.pendingOnset = Math.max(this.pendingOnset || 0, onset);
+        this.acc += dt * this.rate;
+        while (this.acc >= 1) { this._push(this.pendingOnset, bass); this.pendingOnset = 0; this.acc -= 1; }
+        this.sinceEstimate += dt;
+        if (this.sinceEstimate >= 1) { this.sinceEstimate = 0; this._estimate(); }
+
+        const res = { beat: false, downbeat: false, drop: false, phase: this.phase, bpm: this.bpm, confident: this.confident, beatInBar: 0 };
+        if (!this.bpm) return res;
+        this.phase += dt / this.period;
+        const idx = Math.floor(this.phase);
+        if (idx !== this.lastBeatIndex) {
+            this.lastBeatIndex = idx;
+            if (this.confident) {
+                res.beat = true;
+                // bar "1": beat position with the most bass (measured over the
+                // ±¼ beat around it), with a decaying memory
+                this.barMeasure = { pos: ((idx % 4) + 4) % 4, max: 0, left: this.period * 0.25 };
+                res.downbeat = ((idx - this.downbeatOffset) % 4 + 4) % 4 === 0;
+                if (this.dropCooldown > 0) this.dropCooldown--;
+            }
+        }
+        if (this.barMeasure) {
+            this.barMeasure.max = Math.max(this.barMeasure.max, bass);
+            this.barMeasure.left -= dt;
+            if (this.barMeasure.left <= 0) {
+                for (let k = 0; k < 4; k++) this.barScores[k] *= 0.97;
+                this.barScores[this.barMeasure.pos] += this.barMeasure.max;
+                let bestK = 0;
+                for (let k = 1; k < 4; k++) if (this.barScores[k] > this.barScores[bestK]) bestK = k;
+                this.downbeatOffset = bestK;
+                this.barMeasure = null;
+            }
+        }
+        res.beatInBar = ((idx - this.downbeatOffset) % 4 + 4) % 4;
+        res.phase = this.phase;
+
+        // Drop: after ≥ 2 bars of quiet low end the energy jumps back up
+        const a = 1 - Math.exp(-dt / 0.6), b = 1 - Math.exp(-dt / 12);
+        this.energySlow += (energy - this.energySlow) * a;
+        this.energyLong += (energy - this.energyLong) * b;
+        if (kick < 0.25 && this.energySlow < this.energyLong * 0.85) this.quietTime += dt;
+        else if (this.energySlow > this.energyLong * 1.25 && kick > 0.5 && this.quietTime > this.period * 8 && this.dropCooldown === 0) {
+            res.drop = true;
+            this.quietTime = 0;
+            this.dropCooldown = 32;
+        } else if (kick > 0.5) this.quietTime = Math.max(0, this.quietTime - dt * 2);
+        return res;
+    }
+}
