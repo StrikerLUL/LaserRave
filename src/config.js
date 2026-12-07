@@ -26,6 +26,8 @@ export const CFG = {
   hazeDensity:   0.65,     // 0–1
   screenBrightness: 1.0,
   screenReactivity: 1.0,
+  syncOffsetMs:  0,        // manual laser delay vs. audio (+ = lasers later)
+  preDropBlackout: true,   // darken the lasers for the last beat before a drop
   themes: {
     dynamic:  [0xffffff], // Will be overridden in animation loop
     rgb:      [0xff2222, 0x22ff44, 0x2244ff, 0xffff00, 0xff00ff, 0x00ffff],
