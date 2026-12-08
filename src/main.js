@@ -70,6 +70,7 @@ import {
     CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
 import { loadSettings, saveSettings } from './Settings.js';
+import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
 import {
     analyzeAudioData,
@@ -77,6 +78,11 @@ import {
     makeGridBeats,
     makeFallbackSongMap,
     getDropStartTimes,
+    shiftBeatGrid,
+    rotateDownbeat,
+    scaleBeatGrid,
+    toggleDropAt,
+    beatsBpm,
 } from './MusicAnalysis.js';
 import {
     findBeatIndex,
@@ -91,7 +97,10 @@ import {
     pickMotionRate,
     rephase,
     preDropBlackout,
+    LiveTempoTracker,
+    computeCrossfadeStart,
 } from './BeatSync.js';
+import { CUE_COLORS, makeCue, addCue, removeCue, cueStateAt, cuesCrossed, sanitizeCues } from './Cues.js';
 
 import {
     POV_CONFIG,
@@ -301,11 +310,18 @@ let lastSectionId     = -1; // detect section changes
 let phraseHueShift    = 0;  // extra palette rotation, +45° per loud 8-bar phrase
 let snapHuesToTargets = false; // cut colours instead of fading (section/phrase on the "1")
 
+let currentChord = null; // chord under the playhead (from the analysis)
 function setSectionHueTargets(section) {
   const n = laserObjects.length;
-  const base = (section.baseHue + phraseHueShift) % 360;
+  // Key mood (minor = cooler, major = warmer) + a small shift per chord
+  const harmonyShift = songMap ? keyMoodShift(songMap.key) + chordHueOffset(currentChord, songMap.key) : 0;
+  const base = (((section.baseHue + phraseHueShift + harmonyShift) % 360) + 360) % 360;
+  const forcedHue = (showOverride.hue !== null) ? showOverride.hue : cueState.hue;
   for (let i = 0; i < n; i++) {
-    if (CFG.theme === 'dynamic') {
+    if (forcedHue !== null && forcedHue !== undefined) {
+      // One colour from the remote / a cue, with a slight spread per laser role
+      targetSectionHues[i] = ((forcedHue + (i % 3 - 1) * 12) % 360 + 360) % 360;
+    } else if (CFG.theme === 'dynamic') {
       // Roles: 0=Bass, 1=Mid, 2=High
       const role = i % 3;
       targetSectionHues[i] = (base + (role === 0 ? 0 : role === 1 ? 120 : 240)) % 360;
@@ -5068,6 +5084,103 @@ async function clearPlaylist() {
   document.getElementById('song-timeline').classList.add('hidden');
 }
 
+// ── Beat-matched crossfade between playlist songs ─────────────
+let sourceGain = null;
+let crossfadeBusy = false;
+let crossfadePreloading = false;
+let pendingCrossfadeSource = null; // next song already scheduled but not swapped in yet
+
+/** Decodes and analyses a playlist item in the background (no UI switch). */
+function preparePlaylistItem(item) {
+  if (!item || !audioCtx) return Promise.resolve(false);
+  if (!item._preparing) {
+    item._preparing = _preparePlaylistItem(item).finally(() => { item._preparing = null; });
+  }
+  return item._preparing;
+}
+async function _preparePlaylistItem(item) {
+  if (!item.audioBuffer) {
+    const ab = await item.file.arrayBuffer();
+    item.audioBuffer = await audioCtx.decodeAudioData(ab);
+  }
+  if (!item.songMap || item.songMap.isPlaceholder) {
+    item.songMap = makeFallbackSongMap(item.audioBuffer.duration);
+    const label = document.getElementById('track-name')?.textContent;
+    item.songMap = await analyzeSong(item.audioBuffer, item.name);
+    const tn = document.getElementById('track-name');
+    if (tn && label) tn.textContent = label; // keep showing the current song
+  }
+  return true;
+}
+
+async function crossfadeToNext() {
+  if (crossfadeBusy || !audioCtx || !source || playlist.length <= 1 || liveInputActive) return;
+  crossfadeBusy = true;
+  try {
+    const nextIdx = (playlistIndex + 1) % playlist.length;
+    const item = playlist[nextIdx];
+    const startSource = source;
+    // If the song changed while the next one was loading, give up quietly
+    if (!(await preparePlaylistItem(item)) || !playing || source !== startSource) { crossfadeBusy = false; return; }
+
+    const fade = Math.max(0.5, CFG.crossfadeSec || 6);
+    const ctxNow = audioCtx.currentTime;
+    const { startAt, offset } = computeCrossfadeStart(songMap && songMap.beats, getPlaybackTime(), ctxNow, item.songMap.beats);
+
+    // Old song: fade out from startAt and stop afterwards (no auto-advance)
+    const oldSource = source, oldGain = sourceGain;
+    oldSource.onended = null;
+    if (oldGain) {
+      oldGain.gain.setValueAtTime(1, startAt);
+      oldGain.gain.linearRampToValueAtTime(0, startAt + fade);
+    }
+    try { oldSource.stop(startAt + fade + 0.05); } catch (_) {}
+
+    // New song: starts on the old song's bar "1", fades in
+    const newSource = audioCtx.createBufferSource();
+    newSource.buffer = item.audioBuffer;
+    newSource.loop = false;
+    const newGain = audioCtx.createGain();
+    newGain.gain.setValueAtTime(0.0001, ctxNow);
+    newGain.gain.setValueAtTime(0.0001, startAt);
+    newGain.gain.linearRampToValueAtTime(1, startAt + fade);
+    newSource.connect(newGain);
+    newGain.connect(analyser);
+    newSource.start(startAt, offset);
+    pendingCrossfadeSource = newSource;
+    newSource.onended = () => {
+      if (playing && source === newSource) playNextSong().catch(console.error);
+    };
+
+    // Visuals follow the new song once it actually starts
+    const swapIn = Math.max(0, (startAt - audioCtx.currentTime) * 1000);
+    setTimeout(() => {
+      if (!playing) { crossfadeBusy = false; try { newSource.stop(); } catch (_) {} return; }
+      source = newSource;
+      sourceGain = newGain;
+      pendingCrossfadeSource = null;
+      audioBuffer = item.audioBuffer;
+      songMap = item.songMap;
+      playlistIndex = nextIdx;
+      playbackStartCtxTime = startAt;
+      playbackStartOffset = offset;
+      beatCrossing.reset();
+      lastSectionId = -1;
+      waveformValid = false;
+      updatePlaylistUI();
+      const tn = document.getElementById('track-name');
+      if (tn) tn.textContent = item.name;
+      updateTimeline();
+      crossfadeBusy = false;
+      console.log(`[Crossfade] → ${item.name}`);
+    }, swapIn);
+  } catch (e) {
+    console.warn('[Crossfade] failed, falling back to a hard switch:', e);
+    crossfadeBusy = false;
+  }
+  // crossfadeBusy is released once the new song has taken over
+}
+
 async function playNextSong() {
   if (playlist.length <= 1) return;
   let nextIdx = playlistIndex + 1;
@@ -5142,9 +5255,20 @@ const _lpd = {
 };
 
 function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
-                            hasGrid = false, gridCross = null, dt = 1 / 60) {
+                            hasGrid = false, gridCross = null, dt = 1 / 60, vocal = 0) {
   // ── 1. Determine what pattern is WANTED right now ───────────────────
   let wanted;
+
+  // Remote strobe / programmed cue patterns win over everything
+  if (forcedPatternNow && playing) {
+    if (_lpd.currentPattern !== forcedPatternNow) {
+      _lpd.currentPattern = forcedPatternNow;
+      _lpd.candidatePattern = null;
+      _lpd.candidateTime = 0;
+      _lpd.holdTimer = 0;
+    }
+    return _lpd.currentPattern;
+  }
 
   // Themes with two signature patterns alternate them per song section.
   const secAlt = section && section.id !== undefined ? section.id % 2 : 0;
@@ -5209,6 +5333,11 @@ function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drum
     // Salvo converges beams toward a focal point, creating growing tension.
     // If buildUp is extreme (>0.85) switch to tunnel for max claustrophobia.
     wanted = buildUp > 0.85 ? 'tunnel' : 'salvo';
+
+  } else if (vocal > 0.65 && energy < 0.75) {
+    // ── SINGING  ───────────────────────────────────────────────────────
+    // Calm, flowing patterns while the voice carries the song
+    wanted = energy > 0.45 ? 'wave' : 'sine';
 
   } else if (energy < 0.12) {
     // ── NEAR-SILENCE / BREAKDOWN  ──────────────────────────────────────
@@ -5337,6 +5466,7 @@ async function analyzeSong(audioBuf, fileName) {
 
     // Optional non-blocking Whisper lyrics. The lyrics are attached to THIS
     // song's map, so switching songs meanwhile cannot mix them up.
+    result.cacheKey = cacheKey;
     putCachedAnalysis(cacheKey, result).catch(() => {});
     if (lyricSamples && !(result.songLyrics && result.songLyrics.length)) {
         startLyricsTranscription(result, lyricSamples, sr, () => putCachedAnalysis(cacheKey, result));
@@ -5446,6 +5576,7 @@ function getSongFrame() {
       drums: songMap.highMap[f], 
       melody: songMap.melodyMap ? songMap.melodyMap[f] : songMap.midMap[f],
       kick: songMap.kickMap ? songMap.kickMap[f] : songMap.bassMap[f],
+      vocal: songMap.vocalMap ? songMap.vocalMap[f] : 0,
       energy: songMap.energyMap[f] 
   };
 }
@@ -5656,6 +5787,7 @@ async function startLiveInput() {
   Object.values(rtBands).forEach(b => b.reset());
   liveKickDetector.reset();
   liveHatDetector.reset();
+  liveTempo.reset();
   liveBeatCounter = 0;
   liveInputActive = true;
   playing = true;
@@ -5723,6 +5855,7 @@ async function togglePlay() {
   if (playing) {
     playbackStartOffset = getPlaybackTime(); // save position
     if (source) source.stop();
+    if (pendingCrossfadeSource) { try { pendingCrossfadeSource.stop(); } catch (_) {} pendingCrossfadeSource = null; crossfadeBusy = false; }
     playing = false;
     document.getElementById('btn-play-pause').textContent = 'Play';
     if (videoObj) videoObj.pause();
@@ -5737,7 +5870,16 @@ async function togglePlay() {
           source.playbackRate.value = 1.03; // +3% Speed/Pitch shift to pass Content-ID
         }
         
-        source.connect(analyser);
+        // Each song gets its own gain so songs can be crossfaded
+        if (typeof audioCtx.createGain === 'function') {
+          sourceGain = audioCtx.createGain();
+          sourceGain.gain.value = 1;
+          source.connect(sourceGain);
+          sourceGain.connect(analyser);
+        } else {
+          sourceGain = null;
+          source.connect(analyser);
+        }
 
         try { analyser.disconnect(); } catch(e){}
         if (mediaStreamDest) analyser.connect(mediaStreamDest);
@@ -6463,6 +6605,25 @@ document.addEventListener('keydown', (e) => {
 document.getElementById('btn-play-pause').addEventListener('click', togglePlay);
 const btnTapBpm = document.getElementById('btn-tap-bpm');
 if (btnTapBpm) btnTapBpm.addEventListener('click', handleBpmTap);
+// ── Beat editor: fix the detected grid by hand ─────────────────
+function applyGridEdit(fn) {
+  if (!songMap || !songMap.beats || !audioBuffer) return;
+  fn();
+  songMap.bpm = beatsBpm(songMap.beats);
+  beatCrossing.reset();
+  _dropTimesCache = { map: null, times: [] };
+  waveformValid = false;
+  updateTimeline();
+  if (songMap.cacheKey) putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {});
+}
+const _gridBtn = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', () => applyGridEdit(fn)); };
+_gridBtn('btn-grid-earlier', () => { songMap.beats = shiftBeatGrid(songMap.beats, -0.01, audioBuffer.duration, songMap.hopSec); });
+_gridBtn('btn-grid-later',   () => { songMap.beats = shiftBeatGrid(songMap.beats, 0.01, audioBuffer.duration, songMap.hopSec); });
+_gridBtn('btn-grid-rotate',  () => { songMap.beats = rotateDownbeat(songMap.beats, 1, songMap.hopSec); });
+_gridBtn('btn-grid-half',    () => { songMap.beats = scaleBeatGrid(songMap.beats, 0.5, songMap.hopSec); });
+_gridBtn('btn-grid-double',  () => { songMap.beats = scaleBeatGrid(songMap.beats, 2, songMap.hopSec); });
+_gridBtn('btn-grid-drop',    () => { toggleDropAt(songMap.sections, playing ? getSyncTime() : playbackStartOffset); });
+
 const btnLiveInput = document.getElementById('btn-live-input');
 if (btnLiveInput) btnLiveInput.addEventListener('click', () => {
   if (liveInputActive) stopLiveInput(); else startLiveInput().catch(console.error);
@@ -6476,6 +6637,10 @@ function syncSettingsUI() {
   const lbl = document.getElementById('val-sync-offset');
   if (lbl) lbl.textContent = `${CFG.syncOffsetMs > 0 ? '+' : ''}${CFG.syncOffsetMs || 0} ms`;
   if (preDropToggle) preDropToggle.checked = CFG.preDropBlackout !== false;
+  const cf = document.getElementById('param-crossfade');
+  if (cf) cf.checked = CFG.crossfade !== false;
+  const cfs = document.getElementById('param-crossfade-sec');
+  if (cfs) cfs.value = String(CFG.crossfadeSec || 6);
   if (typeof syncPerformanceUI === 'function') syncPerformanceUI();
 }
 loadSettings(_settingsStorage, CFG);
@@ -6488,6 +6653,106 @@ if (syncOffsetSlider) syncOffsetSlider.addEventListener('input', e => {
 if (preDropToggle) preDropToggle.addEventListener('change', e => {
   CFG.preDropBlackout = e.target.checked;
   saveSettings(_settingsStorage, CFG);
+});
+document.getElementById('param-crossfade')?.addEventListener('change', e => { CFG.crossfade = e.target.checked; saveSettings(_settingsStorage, CFG); });
+document.getElementById('param-crossfade-sec')?.addEventListener('change', e => { CFG.crossfadeSec = +e.target.value; saveSettings(_settingsStorage, CFG); });
+
+// ── Cue list UI (Studio tab) ───────────────────────────────────
+const cueActionSel = document.getElementById('cue-action');
+const cueValueSel = document.getElementById('cue-value');
+const cueBeatsInput = document.getElementById('cue-beats');
+const CUE_LABELS = { pattern: 'Muster', color: 'Farbe', blackout: 'Blackout', strobe: 'Strobo', drop: 'Drop' };
+function fillCueValues() {
+  if (!cueActionSel || !cueValueSel) return;
+  const a = cueActionSel.value;
+  cueValueSel.innerHTML = '';
+  let opts = [];
+  if (a === 'pattern') opts = [['auto', 'Auto'], ...Object.keys(PATTERN_IDS).map(k => [k, k])];
+  else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
+  for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; cueValueSel.appendChild(o); }
+  cueValueSel.style.display = opts.length ? '' : 'none';
+  if (cueBeatsInput) cueBeatsInput.style.display = (a === 'blackout' || a === 'strobe') ? '' : 'none';
+}
+function cueTimeLabel(t) { return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`; }
+function saveCues() {
+  if (songMap && songMap.cacheKey) putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {});
+  renderCueList();
+  waveformValid = false;
+  updateTimeline();
+}
+function renderCueList() {
+  const list = document.getElementById('cue-list');
+  if (!list) return;
+  list.innerHTML = '';
+  const cues = (songMap && songMap.cues) || [];
+  if (!cues.length) { list.textContent = 'Noch keine Cues. Song abspielen, Aktion wählen, „Cue am Abspielkopf“.'; list.style.color = '#777'; return; }
+  list.style.color = '';
+  for (const c of cues) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; gap:6px; align-items:center; background:rgba(255,255,255,0.04); padding:2px 6px; border-radius:4px;';
+    const colorName = c.action === 'color' ? (Object.entries(CUE_COLORS).find(([, h]) => String(h) === String(c.value))?.[0] || c.value) : c.value;
+    const extra = (c.action === 'blackout' || c.action === 'strobe') ? ` · ${c.beats} Beats` : (c.value != null ? ` · ${colorName}` : '');
+    const txt = document.createElement('span');
+    txt.style.flex = '1';
+    txt.textContent = `${cueTimeLabel(c.time)}  ${CUE_LABELS[c.action] || c.action}${extra}`;
+    txt.style.cursor = 'pointer';
+    txt.title = 'Zum Cue springen';
+    txt.addEventListener('click', () => seekTo(Math.max(0, c.time - 2)));
+    const del = document.createElement('button');
+    del.textContent = '✕'; del.className = 'tl-btn'; del.style.padding = '0 6px';
+    del.addEventListener('click', () => { songMap.cues = removeCue(songMap.cues, c.id); saveCues(); });
+    row.append(txt, del);
+    list.appendChild(row);
+  }
+}
+function seekTo(time) {
+  if (!audioBuffer) return;
+  const wasPlaying = playing;
+  if (wasPlaying) togglePlay();
+  playbackStartOffset = Math.max(0, Math.min(time, audioBuffer.duration - 0.1));
+  if (wasPlaying) togglePlay();
+  updateTimeline();
+}
+if (cueActionSel) { cueActionSel.addEventListener('change', fillCueValues); fillCueValues(); }
+document.getElementById('btn-cue-add')?.addEventListener('click', () => {
+  if (!songMap || !audioBuffer) return;
+  let t = playing ? getSyncTime() : playbackStartOffset;
+  // snap to the nearest beat so cues land in time
+  if (songMap.beats && songMap.beats.length) {
+    const i = Math.max(0, findBeatIndex(songMap.beats, t));
+    const cand = [songMap.beats[i], songMap.beats[i + 1]].filter(Boolean);
+    t = cand.reduce((a, b) => Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a).time;
+  }
+  const action = cueActionSel.value;
+  const value = (action === 'pattern' || action === 'color') ? cueValueSel.value : null;
+  const beats = Math.max(1, Math.min(64, +cueBeatsInput.value || 4));
+  songMap.cues = addCue(songMap.cues || [], makeCue(t, action, value, beats));
+  saveCues();
+});
+document.getElementById('btn-cue-clear')?.addEventListener('click', () => {
+  if (!songMap || !songMap.cues || !songMap.cues.length) return;
+  if (!confirm('Alle Cues dieses Songs löschen?')) return;
+  songMap.cues = [];
+  saveCues();
+});
+document.getElementById('btn-cue-export')?.addEventListener('click', () => {
+  if (!songMap) return;
+  const data = JSON.stringify({ cues: songMap.cues || [] }, null, 2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = 'laserrave_cues.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+document.getElementById('btn-cue-import')?.addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file || !songMap) return;
+  file.text().then(txt => {
+    const parsed = JSON.parse(txt);
+    songMap.cues = sanitizeCues(Array.isArray(parsed) ? parsed : parsed.cues);
+    saveCues();
+  }).catch(err => alert('Cue-Datei konnte nicht gelesen werden: ' + err.message));
+  e.target.value = '';
 });
 document.getElementById('btn-record').addEventListener('click', toggleRecording);
 const btnFullscreen = document.getElementById('btn-fullscreen');
@@ -7009,6 +7274,16 @@ const beatState = { isBeat: false, isDownbeat: false, isPhraseStart: false, isTr
 const beatCrossing     = new BeatCrossingTracker();
 const liveKickDetector = new LiveOnsetDetector({ sensitivity: 1.5, minIntervalSec: 0.22 });
 const liveHatDetector  = new LiveOnsetDetector({ sensitivity: 1.8, minIntervalSec: 0.08 });
+const liveTempo        = new LiveTempoTracker();
+
+// Manual show control: the phone remote and the cue list can force a
+// pattern, a colour, a blackout or the strobe on top of the automatic show.
+const showOverride = { blackout: false, strobe: false, hue: null };
+let cueState = { pattern: null, hue: null, blackout: false, strobe: false };
+let lastCueT = -1;
+let forcedPatternNow = null;
+let lastOverrideHue = null;
+let lastClockBeat = -1;
 let liveBeatCounter = 0;
 
 // Real-time bands: fast attack / slower release + per-band auto gain.
@@ -7034,6 +7309,7 @@ function quantizeMotionRate(raw) {
 
 let preDropBlackoutAmt = 0;
 let _dropTimesCache = { map: null, times: [] };
+let _cueListFor = null; // songMap the cue list panel currently shows
 function getDropTimes() {
     if (_dropTimesCache.map !== songMap) _dropTimesCache = { map: songMap, times: getDropStartTimes(songMap) };
     return _dropTimesCache.times;
@@ -7128,6 +7404,34 @@ function updateTimeline() {
     ctx.strokeRect(x0 + 0.5, 0.5, x1 - x0 - 2, H - 1);
   });
 
+  if (songMap !== _cueListFor) { _cueListFor = songMap; renderCueList(); }
+
+  // Beat grid markers: bar lines, phrase starts, drops (beat editor)
+  if (songMap.beats && songMap.beats.length && dur > 0) {
+    const pxPerSec = W / dur;
+    const period = songMap.bpm ? 60 / songMap.bpm : 0.5;
+    const showBeats = period * pxPerSec >= 4;
+    const showBars = period * 4 * pxPerSec >= 4;
+    for (const b of songMap.beats) {
+      if (!(b.isPhraseStart || (b.isDownbeat && showBars) || showBeats)) continue;
+      const x = Math.round(b.time * pxPerSec) + 0.5;
+      const h = b.isPhraseStart ? H : b.isDownbeat ? H * 0.45 : H * 0.18;
+      ctx.strokeStyle = b.isPhraseStart ? 'rgba(255,255,255,0.45)' : b.isDownbeat ? 'rgba(0,255,204,0.45)' : 'rgba(255,255,255,0.15)';
+      ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x, H - h); ctx.stroke();
+    }
+    for (const c of (songMap.cues || [])) {
+      const x = Math.round(c.time * pxPerSec) + 0.5;
+      ctx.strokeStyle = 'rgba(255,220,0,0.9)';
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H * 0.6); ctx.stroke();
+    }
+    for (const sec of songMap.sections) {
+      if (!sec.isDropStart) continue;
+      const x = Math.round(sec.startTime * pxPerSec);
+      ctx.fillStyle = 'rgba(255,40,80,0.9)';
+      ctx.beginPath(); ctx.moveTo(x - 5, 0); ctx.lineTo(x + 5, 0); ctx.lineTo(x, 8); ctx.closePath(); ctx.fill();
+    }
+  }
+
   // Playhead update
   const px = Math.round(nowT / dur * W);
   const ph = document.getElementById('timeline-playhead');
@@ -7138,12 +7442,14 @@ function updateTimeline() {
   // Meta labels
   const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
   document.getElementById('tl-time').textContent = `${fmt(nowT)} / ${fmt(dur)}`;
-  document.getElementById('tl-bpm').textContent  = `${songMap.bpm || 128} BPM`;
+  const keyLabel = songMap.key ? ` · ${songMap.key.name}` : '';
+  document.getElementById('tl-bpm').textContent  = `${songMap.bpm || 128} BPM${keyLabel}`;
+  const nowChord = chordAt(songMap.chords, nowT);
   // Show the LIVE active pattern (from livePatternDecider) next to the section baseline
   const livePatLabel = _lpd.currentPattern !== (activeSec ? activeSec.pattern : '') 
     ? ` → ${_lpd.currentPattern}` : '';
   document.getElementById('tl-section').textContent = activeSec 
-    ? `Sec ${activeSec.id+1} · ${activeSec.pattern}${livePatLabel}` : '—';
+    ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
   
   // Render SVG Keyframe Curves
   const tracks = ['intensity', 'speed', 'pan', 'tilt'];
@@ -8119,6 +8425,21 @@ function animateFrame() {
                             : { beat: false, downbeat: false, phraseStart: false, strength: 0, index: -1 };
   if (!hasGrid) beatCrossing.reset();
 
+  // ── Cue list (per song, programmed in the Studio tab) ───────────
+  if (hasGrid && songMap.cues && songMap.cues.length) {
+    const beatSec = 60 / (songMap.bpm || 120);
+    cueState = cueStateAt(songMap.cues, syncT, beatSec);
+    for (const c of cuesCrossed(songMap.cues, lastCueT, syncT)) {
+      if (c.action === 'drop') { manualDropUntil = performance.now() + beatSec * 8000; beatState.flashDecay = 1.0; }
+    }
+    lastCueT = syncT;
+  } else {
+    cueState = { pattern: null, hue: null, blackout: false, strobe: false };
+    lastCueT = syncT;
+  }
+  forcedPatternNow = (showOverride.strobe || cueState.strobe) ? 'strobe' : (cueState.pattern || null);
+  const overrideHue = showOverride.hue !== null ? showOverride.hue : cueState.hue;
+
   // Silence: from the real signal when we have one, else from the song map
   const isSilent = !playing ? true
                  : hasRt ? (rtRawEnergy < 0.04)
@@ -8183,6 +8504,7 @@ function animateFrame() {
   const kick   = hasRt ? rtKick : (frame ? frame.kick : 0);
   const energy = frame ? (hasRt ? frame.energy * 0.4  + rtEnergy * 0.6  : frame.energy) : rtEnergy;
   const subBass = hasRt ? rtSubBass : (frame ? frame.kick : 0);
+  const vocal   = frame ? frame.vocal : 0;
   const sigEnergy = hasRt ? rtEnergy : energy;
   
   // Aliases to prevent crash in legacy pattern logic
@@ -8209,12 +8531,13 @@ function animateFrame() {
   // ── Pre-drop blackout: lasers fade out over the last beat before a drop ──
   preDropBlackoutAmt = (hasGrid && CFG.preDropBlackout && peakModeEnabled)
       ? preDropBlackout(getDropTimes(), syncT, dropBeatSec) : 0;
+  if (showOverride.blackout || cueState.blackout) preDropBlackoutAmt = 1;
 
   // ── Section-driven parameters ─────────────────────────────────
   // secPat is now determined by the LIVE intelligent pattern decider,
   // not just frozen at analysis time. Section baseline still feeds in.
   const secPat    = livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
-                                       hasGrid, gridCross, frameDelta);
+                                       hasGrid, gridCross, frameDelta, vocal);
   const liss      = section ? section.liss       : makeLissajous(0);
   const secSpeed  = section ? section.speedScale : 1.0;
   const secSpread = section ? section.spreadMod  : 1.0;
@@ -8261,6 +8584,22 @@ function animateFrame() {
       // Section borders sit on bar lines now, so the new colours cut in hard
       // on the "1" instead of drifting over a few seconds.
       if (hasGrid) snapHuesToTargets = true;
+    }
+
+    // ── Remote / cue colour: cut in at once ──
+    if (section && overrideHue !== lastOverrideHue) {
+      lastOverrideHue = overrideHue;
+      setSectionHueTargets(section);
+      snapHuesToTargets = true;
+    }
+
+    // ── Chord changes nudge the colours (they glide, no hard cut) ──
+    if (hasGrid && section && songMap.chords && songMap.chords.length) {
+      const ch = chordAt(songMap.chords, syncT);
+      if (ch !== currentChord) {
+        currentChord = ch;
+        setSectionHueTargets(section);
+      }
     }
 
     // ── Colour hits on the music ──────────────────────────────────
@@ -8403,16 +8742,48 @@ function animateFrame() {
         // In breaks the grid keeps ticking, but without a kick there is no flash
         if (isBeat && Math.max(kick, bass) < 0.15) beatStrength *= 0.3;
       } else {
-        isBeat = liveKickDetector.process(hasRt ? rtKick : kick, frameDelta);
-        // Free-running beat phase from the live tempo, pulled onto each kick
-        const liveBpm = liveKickDetector.estimateBpm() || 120;
-        liveBeatPhase += frameDelta * liveBpm / 60;
-        if (isBeat) {
-          liveBeatCounter++;
-          isDownbeat = liveBeatCounter % 4 === 0;
-          beatStrength = Math.min(1, 0.5 + kick);
-          liveBeatPhase += (Math.round(liveBeatPhase) - liveBeatPhase) * 0.5;
+        const onsetBeat = liveKickDetector.process(hasRt ? rtKick : kick, frameDelta);
+        const nowMs = performance.now();
+        const clk = midiManager && midiManager.clock;
+        if (clk && clk.isActive(nowMs)) {
+          // MIDI clock from a DJ controller / DAW sets tempo and bar exactly
+          const ph = clk.getPhase(nowMs);
+          liveBeatPhase = ph;
+          const bi = Math.floor(ph);
+          if (bi !== lastClockBeat) {
+            isBeat = lastClockBeat !== -1;
+            isDownbeat = isBeat && bi % 4 === 0;
+            beatStrength = Math.min(1, 0.5 + kick);
+            lastClockBeat = bi;
+          }
+        } else {
+        lastClockBeat = -1;
+        // Live beat grid: tempo, phase, bar "1" and drops from the last ~10 s
+        const lt = liveTempo.update(hasRt ? rtKick : kick, hasRt ? rtHigh : drums, bass, energy, frameDelta);
+        if (lt.confident && lt.bpm) {
+          isBeat = lt.beat;
+          isDownbeat = lt.downbeat;
+          liveBeatPhase = lt.phase;
+          if (isBeat) beatStrength = Math.min(1, 0.4 + kick);
+          if (lt.drop && peakModeEnabled) {
+            // Kick back after a break: treat it like a drop for two bars
+            manualDropUntil = performance.now() + (60000 / lt.bpm) * 8;
+            beatState.flashDecay = 1.0;
+            console.log('🔥 [Live Input] drop detected');
+          }
+        } else {
+          // Not locked yet: fall back to single kick hits
+          isBeat = onsetBeat;
+          const liveBpm = liveKickDetector.estimateBpm() || 120;
+          liveBeatPhase += frameDelta * liveBpm / 60;
+          if (isBeat) {
+            liveBeatCounter++;
+            isDownbeat = liveBeatCounter % 4 === 0;
+            beatStrength = Math.min(1, 0.5 + kick);
+            liveBeatPhase += (Math.round(liveBeatPhase) - liveBeatPhase) * 0.5;
+          }
         }
+        } // end: no MIDI clock
       }
       beatState.isBeat = isBeat;
       beatState.isDownbeat = isDownbeat;
@@ -8441,7 +8812,8 @@ function animateFrame() {
       } else if (hasGrid) {
         // Strobe locked to the tempo: 1/8 notes, 1/16 when the energy is high
         // or a build-up is peaking, 1/32 right before the drop.
-        const sub = buildUp > 0.85 ? 8 : (buildUp > 0.6 || energy > 0.7) ? 4 : 2;
+        let sub = buildUp > 0.85 ? 8 : (buildUp > 0.6 || energy > 0.7) ? 4 : 2;
+        if (vocal > 0.65 && !isPeakDrop) sub = Math.max(1, sub / 2); // calmer while singing
         beatState.strobeOn = Math.floor(rawBeatPhase * sub) % 2 === 0;
       } else {
         // Strobe toggles every `sRate` 60fps-frames — accumulate in those units so
@@ -8455,6 +8827,21 @@ function animateFrame() {
     } else {
       beatState.speedMult = 1.0; beatState.flashDecay = 0; beatState.strobeOn = true;
       beatState.isBeat = false; beatState.isDownbeat = false; beatState.isPhraseStart = false;
+    }
+
+    // ── Playlist: beat-matched crossfade into the next song ──────
+    if (playing && !liveInputActive && !isOfflineRendering && CFG.crossfade !== false && playlist.length > 1 && audioBuffer && !crossfadeBusy) {
+      const left = audioBuffer.duration - getPlaybackTime();
+      const fade = CFG.crossfadeSec || 6;
+      if (left < 30 && !crossfadePreloading) {
+        // decode + analyse the next song early so the crossfade starts on time
+        const nxt = playlist[(playlistIndex + 1) % playlist.length];
+        if (nxt && (!nxt.audioBuffer || !nxt.songMap || nxt.songMap.isPlaceholder)) {
+          crossfadePreloading = true;
+          preparePlaylistItem(nxt).catch(console.warn).finally(() => { crossfadePreloading = false; });
+        }
+      }
+      if (left < fade + 2.5 && left > 0.5) crossfadeToNext();
     }
 
     // ── Free-running t (used as fallback + opacity) ───────────────
@@ -9825,6 +10212,62 @@ function mpHandlePlaybackUpdate(time, isPlaying) {
     }
 }
 
+// ── Phone remote commands (remote.html) ───────────────────────
+function handleRemoteCommand(action, value) {
+    switch (action) {
+        case 'drop':
+            manualDropUntil = performance.now() + (songMap && songMap.bpm ? 60000 / songMap.bpm * 8 : 3500);
+            beatState.flashDecay = 1.0;
+            triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
+            triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
+            break;
+        case 'blackout': showOverride.blackout = !!value; break;
+        case 'strobe': showOverride.strobe = !!value; break;
+        case 'color': showOverride.hue = (value === null || value === 'auto') ? null : (((+value % 360) + 360) % 360); break;
+        case 'pyro': {
+            pyroEnabled = true;
+            const elPyro = document.getElementById('param-pyro');
+            if (elPyro) elPyro.checked = true;
+            triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4);
+            triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4);
+            break;
+        }
+        case 'playpause': togglePlay(); break;
+        default: break;
+    }
+}
+
+/** Share links for a hosted room: viewers (watch along) and the phone remote. */
+function showRoomLinks(id) {
+    const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+    const viewerUrl = `${location.origin}${location.pathname}?join=${encodeURIComponent(id)}`;
+    const remoteUrl = `${base}remote.html?room=${encodeURIComponent(id)}`;
+    let box = document.getElementById('mp-links');
+    if (!box && mpStatus) {
+        box = document.createElement('div');
+        box.id = 'mp-links';
+        box.style.cssText = 'display:flex; gap:6px; margin-top:6px;';
+        mpStatus.after(box);
+    }
+    if (!box) return;
+    box.innerHTML = '';
+    const mk = (label, url, title) => {
+        const b = document.createElement('button');
+        b.className = 'tl-btn';
+        b.textContent = label;
+        b.title = title + '\n' + url;
+        b.style.cssText = 'flex:1; padding:0.4rem; font-size:0.72rem; border-radius:6px; cursor:pointer;';
+        b.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(url); b.textContent = '✓ kopiert'; }
+            catch (_) { window.prompt('Link kopieren:', url); }
+            setTimeout(() => { b.textContent = label; }, 1500);
+        });
+        box.appendChild(b);
+    };
+    mk('🔗 Zuschauer-Link', viewerUrl, 'Andere sehen die Show synchron mit');
+    mk('📱 Fernbedienung', remoteUrl, 'Auf dem Handy öffnen: Drop, Blackout, Strobo, Farben');
+}
+
 if (btnMpHost) {
     btnMpHost.addEventListener('click', async () => {
         if (mpStatus) mpStatus.textContent = 'Starting Host...';
@@ -9837,6 +10280,8 @@ if (btnMpHost) {
             if (inputMpRoom) inputMpRoom.style.display = 'none';
             if (btnMpHost) btnMpHost.disabled = true;
             if (btnMpJoin) btnMpJoin.disabled = true;
+            window.mpSystem.onRemoteCommand = handleRemoteCommand;
+            showRoomLinks(id);
 
             // Share a song that was loaded before the room was opened.
             if (mpLastAudio) window.mpSystem.setAudioBuffer(mpLastAudio.buffer, mpLastAudio.name);
@@ -9921,6 +10366,22 @@ if (btnMpJoin) {
         }
     });
 }
+
+// Viewer link: ?join=<room> joins the room straight away. Browsers only
+// allow sound after a tap, so the first tap anywhere starts the audio.
+(() => {
+    const joinId = new URLSearchParams(location.search).get('join');
+    if (!joinId || !btnMpJoin || !inputMpRoom) return;
+    inputMpRoom.style.display = 'block';
+    inputMpRoom.value = joinId;
+    setTimeout(() => btnMpJoin.click(), 300);
+    const unlock = () => {
+        try { initAudioContext(); if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); } catch (_) {}
+        document.removeEventListener('pointerdown', unlock);
+    };
+    document.addEventListener('pointerdown', unlock);
+    if (mpStatus) mpStatus.title = 'Einmal irgendwo tippen, damit der Ton starten darf';
+})();
 
 // ─────────────────────────────────────────────
 //  STAGE BUILDER CONTROLLER (R1) & STAGE PRESETS (R2)

@@ -12,6 +12,8 @@
 //    • a build-up curve that also reacts to risers and snare rolls
 // ═══════════════════════════════════════════════════════════════════════
 
+import { analyzeHarmony, computeChroma, beatChangeScores } from './Harmony.js';
+
 export const ANALYSIS_HOP_SEC = 0.023;
 export const BEATS_PER_BAR = 4;
 export const BARS_PER_PHRASE = 8;
@@ -480,12 +482,30 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     }
     const noveltyNorm = robustNormalize(Float32Array.from(novelty), 0.99);
 
-    const downbeatOffset = findDownbeatOffset(beatTimes, hopSec, bassMap, noveltyNorm, hatOnset);
+    let downbeatOffset = findDownbeatOffset(beatTimes, hopSec, bassMap, noveltyNorm, hatOnset);
     let beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, 0);
-    const downbeatFrames = beats.filter(b => b.isDownbeat).map(b => Math.min(N - 1, b.frame));
+    let downbeatFrames = beats.filter(b => b.isDownbeat).map(b => Math.min(N - 1, b.frame));
     const phraseOffsetRaw = findPhraseOffset(downbeatFrames, noveltyNorm);
     // bar numbers start at 0 on the first downbeat, so the phrase offset is in bars
     beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, phraseOffsetRaw);
+
+    // Harmony: chords usually change on the "1". If the chroma clearly
+    // changes on another beat of the bar, move the downbeat there.
+    let chromaData = null;
+    if (opts.harmony !== false) {
+        try {
+            chromaData = computeChroma(mono, sr);
+            const hs = beatChangeScores(chromaData, sr, beats);
+            let bestK = 0;
+            for (let k = 1; k < BEATS_PER_BAR; k++) if (hs[k] > hs[bestK]) bestK = k;
+            if (bestK !== 0 && hs[bestK] > hs[0] * 1.5) {
+                downbeatOffset = (downbeatOffset + bestK) % BEATS_PER_BAR;
+                beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, 0);
+                downbeatFrames = beats.filter(b => b.isDownbeat).map(b => Math.min(N - 1, b.frame));
+                beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, findPhraseOffset(downbeatFrames, noveltyNorm));
+            }
+        } catch (e) { chromaData = null; }
+    }
     const phraseFrames = beats.filter(b => b.isPhraseStart).map(b => b.frame);
 
     // ── Build-up curve: energy rising + risers + snare rolls ─────────
@@ -562,10 +582,17 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     }
     classifySections(sections, buildUpMap, N * hopSec);
 
+    onProgress(80, 'Detecting key, chords & vocals');
+    let harmony = { key: null, chords: [], vocalMap: new Float32Array(N) };
+    if (opts.harmony !== false) {
+        try { harmony = analyzeHarmony(mono, sr, beats, N, hopSec, chromaData); } catch (e) { /* keep defaults */ }
+    }
+
     onProgress(90, 'Finalising');
     return {
         bassMap, midMap, highMap, melodyMap, energyMap, buildUpMap,
         kickMap, snareMap, hatMap, onsetMap, riserMap,
+        vocalMap: harmony.vocalMap, key: harmony.key, chords: harmony.chords,
         songLyrics: [],
         beats, sections, hopSec, hop, N,
         bpm: Math.round(bpmFloat * 10) / 10,
@@ -652,9 +679,74 @@ export function makeFallbackSongMap(duration = 10, type = 'strophe') {
         melodyMap: new Float32Array(N), energyMap: new Float32Array(N), buildUpMap: new Float32Array(N),
         kickMap: new Float32Array(N), snareMap: new Float32Array(N), hatMap: new Float32Array(N),
         onsetMap: new Float32Array(N), riserMap: new Float32Array(N),
+        vocalMap: new Float32Array(N), key: null, chords: [],
         songLyrics: [],
         hopSec, hop: 4410, N,
         beatsPerBar: BEATS_PER_BAR, barsPerPhrase: BARS_PER_PHRASE,
         isPlaceholder: true,
     };
+}
+
+// ── Manual grid corrections (beat editor on the timeline) ────────────
+
+function firstDownbeatIndex(beats) {
+    const i = beats.findIndex(b => b.isDownbeat);
+    return i < 0 ? 0 : i;
+}
+
+/** Moves the whole grid by `sec` (positive = later), refilling the ends. */
+export function shiftBeatGrid(beats, sec, duration, hopSec) {
+    if (!beats.length) return beats;
+    const d0 = firstDownbeatIndex(beats);
+    const period = beats.length > 1 ? (beats[beats.length - 1].time - beats[0].time) / (beats.length - 1) : 0.5;
+    let times = beats.map(b => b.time + sec);
+    let offset = d0;
+    while (times.length && times[0] - period >= 0) { times.unshift(times[0] - period); offset++; }
+    while (times.length && times[0] < 0) { times.shift(); offset--; }
+    while (times.length && times[times.length - 1] + period < duration) times.push(times[times.length - 1] + period);
+    times = times.filter(t => t < duration);
+    return buildBeatObjects(times, hopSec, null, ((offset % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR, 0);
+}
+
+/** Moves the bar "1" by `steps` beats. */
+export function rotateDownbeat(beats, steps, hopSec) {
+    const d0 = firstDownbeatIndex(beats);
+    const off = (((d0 + steps) % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
+    return buildBeatObjects(beats.map(b => b.time), hopSec, null, off, 0);
+}
+
+/** Doubles (factor 2) or halves (factor 0.5) the tempo, keeping the bar "1". */
+export function scaleBeatGrid(beats, factor, hopSec) {
+    if (beats.length < 2) return beats;
+    const d0 = firstDownbeatIndex(beats);
+    const times = beats.map(b => b.time);
+    let out, off;
+    if (factor >= 2) {
+        out = [];
+        for (let i = 0; i < times.length; i++) {
+            out.push(times[i]);
+            if (i + 1 < times.length) out.push((times[i] + times[i + 1]) / 2);
+        }
+        off = (d0 * 2) % BEATS_PER_BAR;
+    } else {
+        out = times.filter((_, i) => ((i - d0) % 2 + 2) % 2 === 0);
+        off = Math.floor(d0 / 2) % BEATS_PER_BAR;
+    }
+    return buildBeatObjects(out, hopSec, null, off, 0);
+}
+
+/** Turns the section at time t into a drop (or back), updating drop starts. */
+export function toggleDropAt(sections, t) {
+    const s = sections.find(x => x.startTime <= t && x.endTime > t);
+    if (!s) return null;
+    s.type = s.type === 'drop' ? 'strophe' : 'drop';
+    for (let i = 0; i < sections.length; i++) {
+        sections[i].isDropStart = sections[i].type === 'drop' && (i === 0 || sections[i - 1].type !== 'drop');
+    }
+    return s;
+}
+
+/** BPM from a beat list (median spacing). */
+export function beatsBpm(beats) {
+    return Math.round(gridBpm(beats.map(b => b.time), 120) * 10) / 10;
 }

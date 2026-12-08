@@ -24,6 +24,11 @@ export default defineConfig({
     // cache entry for the engine.
     // Vite 8 uses Rolldown, whose manualChunks only accepts the function form.
     rollupOptions: {
+      // Second page: the phone remote (remote.html)
+      input: {
+        main: 'index.html',
+        remote: 'remote.html',
+      },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three/')) return 'three';

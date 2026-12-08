@@ -2,7 +2,7 @@
 // once loads instantly next time. Bump ANALYSIS_VERSION whenever the
 // analysis output changes, so stale maps are not reused.
 
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
 const DB_NAME = 'laserrave-analysis';
 const STORE = 'songMaps';
 const MAX_ENTRIES = 40;

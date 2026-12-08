@@ -162,6 +162,8 @@ export class MIDIManager {
         // next statechange event.
         this.messageContext = { state: { triggers: {} }, cfg: {}, callbacks: {} };
         this._initPromise = null;
+        this.clock = new MidiClock();
+        this.onClockCallbacks = [];
     }
 
     /**
@@ -219,6 +221,12 @@ export class MIDIManager {
             });
 
             input.onmidimessage = (e) => {
+                // System real-time (clock/start/stop) goes to the clock follower
+                if (e.data && e.data[0] >= 0xF8) {
+                    const ev = this.clock.handle(e.data[0], (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+                    if (ev && ev !== 'tick') this.onClockCallbacks.forEach(cb => { try { cb(ev); } catch (_) {} });
+                    return;
+                }
                 const ctx = this.messageContext;
                 this.handleRawMessage(e.data, ctx.state, ctx.cfg, ctx.callbacks);
             };
@@ -321,5 +329,45 @@ export class MIDIManager {
         for (const cb of this.onMessageCallbacks) {
             try { cb(msg); } catch (e) { console.error(e); }
         }
+    }
+}
+
+// ── MIDI clock (24 pulses per quarter note) ─────────────────────────
+/**
+ * Follows MIDI Clock from a DJ controller, drum machine or DAW: tempo from
+ * the pulse spacing, beat count from the pulses, START resets to bar 1.
+ * (Ableton Link needs a native helper; most DJ software can send MIDI
+ * clock instead.)
+ */
+export class MidiClock {
+    constructor() { this.reset(); }
+    reset() {
+        this.ticks = 0; this.tickTimes = []; this.running = false;
+        this.lastTickAt = -Infinity; this.bpm = 0;
+    }
+    /** @param {number} status MIDI status byte  @param {number} now ms timestamp */
+    handle(status, now) {
+        if (status === 0xFA) { this.ticks = 0; this.tickTimes = []; this.running = true; return 'start'; }
+        if (status === 0xFB) { this.running = true; return 'continue'; }
+        if (status === 0xFC) { this.running = false; return 'stop'; }
+        if (status !== 0xF8) return null;
+        this.lastTickAt = now;
+        this.tickTimes.push(now);
+        if (this.tickTimes.length > 49) this.tickTimes.shift();
+        if (this.tickTimes.length >= 13) {
+            const span = this.tickTimes[this.tickTimes.length - 1] - this.tickTimes[0];
+            const per = span / (this.tickTimes.length - 1);
+            if (per > 0) this.bpm = 60000 / (per * 24);
+        }
+        if (this.running) this.ticks++;
+        return 'tick';
+    }
+    /** Clock counts as active if a pulse came in the last half second. */
+    isActive(now) { return this.running && now - this.lastTickAt < 500 && this.bpm > 0; }
+    /** Continuous beat phase (beats since START), interpolated between pulses. */
+    getPhase(now) {
+        if (!this.bpm) return 0;
+        const sinceTick = Math.max(0, Math.min(now - this.lastTickAt, 60000 / this.bpm / 24));
+        return Math.max(0, this.ticks - 1) / 24 + sinceTick / (60000 / this.bpm);
     }
 }

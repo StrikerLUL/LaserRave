@@ -133,6 +133,12 @@
           <div id="playlist-list" style="max-height: 120px; overflow-y: auto; font-size: 0.8rem; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin;">
             <!-- Playlist items will be dynamic -->
           </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color: var(--text-muted); margin-top: 0.5rem; cursor:pointer;">
+            <input type="checkbox" id="param-crossfade" checked style="accent-color: var(--accent);"> Takt-genauer Crossfade
+            <select id="param-crossfade-sec" style="margin-left:auto; font-size:0.72rem;">
+              <option value="4">4 s</option><option value="6" selected>6 s</option><option value="8">8 s</option><option value="12">12 s</option>
+            </select>
+          </label>
           <div style="display: flex; gap: 8px; margin-top: 0.6rem;">
             <button id="btn-prev-song" class="tl-btn" style="flex: 1; padding: 0.4rem; font-size: 0.75rem; margin: 0; background: rgba(255,255,255,0.05);">⏮ Vorheriger</button>
             <button id="btn-next-song" class="tl-btn" style="flex: 1; padding: 0.4rem; font-size: 0.75rem; margin: 0; background: rgba(255,255,255,0.05);">Next ⏭</button>
@@ -568,6 +574,30 @@
           </div>
         </div>
 
+        <div class="controls-section-label">🎬 Cue-Liste (Show programmieren)</div>
+        <div class="controls-grid">
+          <div class="control-group">
+            <div style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
+              <select id="cue-action" title="Was soll passieren?">
+                <option value="pattern">Muster</option>
+                <option value="color">Farbe</option>
+                <option value="blackout">Blackout</option>
+                <option value="strobe">Strobo</option>
+                <option value="drop">Drop</option>
+              </select>
+              <select id="cue-value" title="Wert"></select>
+              <input id="cue-beats" type="number" min="1" max="64" value="4" title="Länge in Beats (Blackout/Strobo)" style="width: 56px;">
+              <button id="btn-cue-add" class="tl-btn" title="Setzt den Cue am Abspielkopf (auf den nächsten Beat gerundet)">➕ Cue am Abspielkopf</button>
+            </div>
+            <div id="cue-list" style="max-height: 140px; overflow-y: auto; font-size: 0.75rem; margin-top: 6px; display: flex; flex-direction: column; gap: 3px;"></div>
+            <div style="display: flex; gap: 5px; margin-top: 6px;">
+              <button id="btn-cue-export" class="tl-btn" style="flex: 1;">⬇ Export</button>
+              <label class="tl-btn" style="flex: 1; text-align: center; cursor: pointer; margin: 0;">⬆ Import<input type="file" id="btn-cue-import" accept=".json" style="display: none;"></label>
+              <button id="btn-cue-clear" class="tl-btn btn-danger" style="flex: 1;">Alle löschen</button>
+            </div>
+          </div>
+        </div>
+
         <div class="controls-section-label">Selection Tools</div>
         <div class="controls-grid">
           <div class="control-group">
@@ -680,6 +710,14 @@
         <div>
            <button class="tl-btn" id="btn-add-kf">➕ Add Keyframe</button>
            <button class="tl-btn" id="btn-del-kf">🗑️ Del Selected</button>
+           <span id="beat-editor" title="Beat-Raster korrigieren" style="margin-left: 0.8rem; display: inline-flex; gap: 3px; align-items: center;">
+             <button class="tl-btn" id="btn-grid-earlier" title="Raster 10 ms früher">◀</button>
+             <button class="tl-btn" id="btn-grid-later" title="Raster 10 ms später">▶</button>
+             <button class="tl-btn" id="btn-grid-rotate" title="Die &quot;1&quot; um einen Schlag verschieben">1→</button>
+             <button class="tl-btn" id="btn-grid-half" title="Halbes Tempo">÷2</button>
+             <button class="tl-btn" id="btn-grid-double" title="Doppeltes Tempo">×2</button>
+             <button class="tl-btn" id="btn-grid-drop" title="Abschnitt unter dem Abspielkopf als Drop markieren / entfernen">Drop ±</button>
+           </span>
            <span id="tl-bpm" style="margin-left: 1rem;">— BPM</span>
         </div>
       </div>
