@@ -1,6 +1,12 @@
-import { pipeline, env } from '@huggingface/transformers';
-
-env.allowLocalModels = false;
+// transformers.js (and its ONNX runtime) is loaded only when the lyrics model
+// is actually needed (message 'init'), not when the worker file is parsed.
+// Its WASM runtime and the Whisper model both come from the network
+// (jsDelivr / Hugging Face) on first use and are cached by the browser.
+async function loadTransformers() {
+    const { pipeline, env } = await import('@huggingface/transformers');
+    env.allowLocalModels = false;
+    return pipeline;
+}
 
 class BiquadFilter {
     constructor(type, freq, Q, sampleRate) {
@@ -159,6 +165,7 @@ if (typeof self !== 'undefined') self.onmessage = async (e) => {
         try {
             self.postMessage({ type: 'progress', message: 'Loading AI Lyrics Model (Whisper)...', percent: 10 });
             // The tiny model is used for speed and reliability in the browser
+            const pipeline = await loadTransformers();
             transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny');
             self.postMessage({ type: 'progress', message: 'AI Models Ready', percent: 100 });
             self.postMessage({ type: 'ready' });

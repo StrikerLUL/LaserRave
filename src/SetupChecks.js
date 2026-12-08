@@ -48,10 +48,16 @@ export function evaluateChecks(env = {}) {
     if (env.dmxEnabled) {
         add('dmx', 'DMX-Ausgabe', bridge.state === 'ok' ? 'ok' : 'todo',
             bridge.state === 'ok' ? 'Eingeschaltet, die Brücke sendet Art-Net.' : 'Eingeschaltet, aber die Brücke läuft nicht.',
-            bridge.state === 'ok' ? '' : 'Brücke starten (siehe oben). Für ein bestimmtes Interface: npm run bridge -- --host 192.168.1.50');
+            bridge.state === 'ok' ? '' : 'Brücke starten (siehe oben). Für ein bestimmtes Interface: npm run bridge -- --host 192.168.1.50 · für sACN statt Art-Net: npm run bridge -- --sacn');
     } else {
         add('dmx', 'DMX-Ausgabe', 'optional', 'Aus. Nur für echte Laser und Lampen.',
             'Live-Tab → „DMX / Art-Net“ → „DMX-Ausgabe an“, Profil und Startadresse wählen.');
+    }
+
+    if (env.dmxEnabled) {
+        add('safety', 'Publikums-Schutz', env.safetyEnabled === false ? 'todo' : 'ok',
+            env.safetyEnabled === false ? 'Aus: echte Laser können ins Publikum strahlen.' : 'An: Strahlen unter der sicheren Höhe bleiben für DMX dunkel.',
+            env.safetyEnabled === false ? 'Live-Tab → „DMX / Art-Net“ → „🛡️ Publikums-Schutz an“ und die sichere Höhe einstellen. Not-Aus: Taste X.' : '');
     }
 
     if (env.linkEnabled) {

@@ -13,12 +13,62 @@ export const DMX_CHANNELS = 512;
  * address and channel count are what has to match the fixture's DMX mode.
  */
 export const FIXTURE_PROFILES = {
-    laser7: { label: 'Laser 7 Kanäle (Dimmer, R, G, B, Pan, Tilt, Strobo)', channels: ['dimmer', 'red', 'green', 'blue', 'pan', 'tilt', 'strobe'] },
-    rgb3: { label: 'RGB 3 Kanäle', channels: ['red', 'green', 'blue'] },
-    drgb4: { label: 'Dimmer + RGB 4 Kanäle', channels: ['dimmer', 'red', 'green', 'blue'] },
-    mh9: { label: 'Moving Head 9 Kanäle (Pan, Pan fein, Tilt, Tilt fein, Dimmer, R, G, B, Strobo)', channels: ['pan', 'panFine', 'tilt', 'tiltFine', 'dimmer', 'red', 'green', 'blue', 'strobe'] },
-    dimmer1: { label: 'Nur Dimmer (1 Kanal)', channels: ['dimmer'] },
+    laser7: { kind: 'laser', label: 'Laser 7 Kanäle (Dimmer, R, G, B, Pan, Tilt, Strobo)', channels: ['dimmer', 'red', 'green', 'blue', 'pan', 'tilt', 'strobe'] },
+    rgb3: { kind: 'any', label: 'RGB 3 Kanäle', channels: ['red', 'green', 'blue'] },
+    drgb4: { kind: 'any', label: 'Dimmer + RGB 4 Kanäle', channels: ['dimmer', 'red', 'green', 'blue'] },
+    mh9: { kind: 'head', label: 'Moving Head 9 Kanäle (Pan, Pan fein, Tilt, Tilt fein, Dimmer, R, G, B, Strobo)', channels: ['pan', 'panFine', 'tilt', 'tiltFine', 'dimmer', 'red', 'green', 'blue', 'strobe'] },
+    dimmer1: { kind: 'any', label: 'Nur Dimmer (1 Kanal)', channels: ['dimmer'] },
+    // ── Geräte-Bibliothek: typische DMX-Modi gängiger Gerätearten ──
+    laser8m: { kind: 'laser', label: 'Laser 8 Kanäle mit Modus-Kanal (Modus=DMX, Dimmer, R, G, B, Pan, Tilt, Strobo)', channels: ['const:255', 'dimmer', 'red', 'green', 'blue', 'pan', 'tilt', 'strobe'] },
+    laser11: { kind: 'laser', label: 'Laser 11 Kanäle (Modus, Muster, Zoom, Pan, Tilt, Drehen, R, G, B, Dimmer, Strobo)', channels: ['const:255', 'zero', 'const:128', 'pan', 'tilt', 'zero', 'red', 'green', 'blue', 'dimmer', 'strobe'] },
+    mh11spot: { kind: 'head', label: 'Moving Head Spot 11 Kanäle (Pan, fein, Tilt, fein, Tempo, Dimmer, Shutter, R, G, B, W)', channels: ['pan', 'panFine', 'tilt', 'tiltFine', 'zero', 'dimmer', 'shutter', 'red', 'green', 'blue', 'white'] },
+    mh14wash: { kind: 'head', label: 'Moving Head Wash 14 Kanäle (Pan, fein, Tilt, fein, Tempo, Dimmer, Shutter, R, G, B, W, Amber, UV, Zoom)', channels: ['pan', 'panFine', 'tilt', 'tiltFine', 'zero', 'dimmer', 'shutter', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'const:128'] },
+    mh6: { kind: 'head', label: 'Mini Moving Head 6 Kanäle (Pan, Tilt, Dimmer, R, G, B)', channels: ['pan', 'tilt', 'dimmer', 'red', 'green', 'blue'] },
+    par7: { kind: 'any', label: 'LED-Par 7 Kanäle (Dimmer, R, G, B, W, Strobo, Modus)', channels: ['dimmer', 'red', 'green', 'blue', 'white', 'strobe', 'zero'] },
+    par6: { kind: 'any', label: 'LED-Par 6 Kanäle (R, G, B, W, Amber, UV)', channels: ['red', 'green', 'blue', 'white', 'amber', 'uv'] },
+    rgbw4: { kind: 'any', label: 'RGBW 4 Kanäle', channels: ['red', 'green', 'blue', 'white'] },
+    strobe2: { kind: 'any', label: 'Stroboskop 2 Kanäle (Dimmer, Tempo)', channels: ['dimmer', 'strobe'] },
 };
+
+/** Channel names a profile may use (const:N = fixed value 0..255). */
+export const CHANNEL_TYPES = ['dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'panFine', 'tilt', 'tiltFine', 'strobe', 'shutter', 'zero', 'full'];
+const BUILTIN_PROFILE_IDS = new Set(Object.keys(FIXTURE_PROFILES));
+
+export function isValidChannel(ch) {
+    if (CHANNEL_TYPES.includes(ch)) return true;
+    const m = /^const:(\d{1,3})$/.exec(ch);
+    return !!m && +m[1] <= 255;
+}
+
+/**
+ * Checks a user profile {id, label, kind, channels}. Returns a clean copy or
+ * throws an Error with a German message.
+ */
+export function validateProfile(p) {
+    if (!p || typeof p !== 'object') throw new Error('Kein Geräteprofil');
+    const id = String(p.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!id) throw new Error('Profil braucht eine Kennung (Buchstaben/Zahlen)');
+    if (BUILTIN_PROFILE_IDS.has(id)) throw new Error(`"${id}" ist schon ein eingebautes Profil`);
+    const channels = Array.isArray(p.channels) ? p.channels.map(c => String(c).trim()).filter(Boolean)
+        : String(p.channels || '').split(/[,\s]+/).map(c => c.trim()).filter(Boolean);
+    if (!channels.length) throw new Error('Profil braucht mindestens einen Kanal');
+    if (channels.length > 64) throw new Error('Höchstens 64 Kanäle pro Gerät');
+    const bad = channels.find(c => !isValidChannel(c));
+    if (bad) throw new Error(`Unbekannter Kanal "${bad}"`);
+    const kind = ['laser', 'head', 'any'].includes(p.kind) ? p.kind : 'any';
+    const label = String(p.label || id).slice(0, 120);
+    return { id, label, kind, channels, custom: true };
+}
+
+/** Adds user profiles to FIXTURE_PROFILES (replacing earlier user profiles). */
+export function registerCustomProfiles(list) {
+    for (const k of Object.keys(FIXTURE_PROFILES)) if (FIXTURE_PROFILES[k].custom) delete FIXTURE_PROFILES[k];
+    const ok = [];
+    for (const p of list || []) {
+        try { const v = validateProfile(p); FIXTURE_PROFILES[v.id] = v; ok.push(v); } catch (_) { /* skip broken entries */ }
+    }
+    return ok;
+}
 
 const clamp01 = v => (v > 1 ? 1 : v < 0 ? 0 : (v || 0));
 
@@ -56,6 +106,12 @@ export function writeFixtures(universe, fixtures, cfg) {
                 case 'panFine': universe[addr - 1 + k] = Math.round(pan * 65535) & 0xff; return;
                 case 'tiltFine': universe[addr - 1 + k] = Math.round(tilt * 65535) & 0xff; return;
                 case 'strobe': v = f.strobe ? 0.9 : 0; break;
+                case 'shutter': v = f.strobe ? 0.5 : (clamp01(f.intensity) > 0 ? 1 : 0); break;
+                case 'white': v = Math.min(clamp01(f.r), clamp01(f.g), clamp01(f.b)); break;
+                case 'full': v = 1; break;
+                case 'amber': case 'uv': case 'zero': v = 0; break;
+                default:
+                    if (ch.startsWith('const:')) { universe[addr - 1 + k] = Math.max(0, Math.min(255, +ch.slice(6) | 0)); return; }
             }
             universe[addr - 1 + k] = (ch === 'pan' || ch === 'tilt')
                 ? (Math.round(v * 65535) >> 8) & 0xff

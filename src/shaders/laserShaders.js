@@ -52,7 +52,38 @@ export const laserVertexShader = `
   uniform float uLissYp;
   uniform float uLissZp;
 
+  // Beam occlusion (src/BeamOcclusion.js): stage boxes, floor at y = 0
+  uniform vec3 uOccMin[24];
+  uniform vec3 uOccMax[24];
+  uniform int uOccCount;
+  uniform float uOccEnabled;
+
   varying vec4 vColor;
+  varying float vAlong;   // metres from the laser
+  varying float vEnd;     // where this beam ends (metres)
+
+  float occBox(vec3 o, vec3 d, vec3 bmin, vec3 bmax) {
+      vec3 inv = 1.0 / (d + vec3(equal(d, vec3(0.0))) * 1e-6);
+      vec3 ta = (bmin - o) * inv;
+      vec3 tb = (bmax - o) * inv;
+      vec3 tlo = min(ta, tb);
+      vec3 thi = max(ta, tb);
+      float t0 = max(max(tlo.x, tlo.y), tlo.z);
+      float t1 = min(min(thi.x, thi.y), thi.z);
+      if (t1 < t0 || t0 <= 0.05) return 1e6; // miss, or the laser sits inside the box
+      return t0;
+  }
+
+  float beamEnd(vec3 o, vec3 d, float maxLen) {
+      float len = maxLen;
+      if (uOccEnabled < 0.5) return len;
+      if (d.y < -1e-4) len = min(len, o.y / -d.y);
+      for (int i = 0; i < 24; i++) {
+          if (i >= uOccCount) break;
+          len = min(len, occBox(o, d, uOccMin[i], uOccMax[i]));
+      }
+      return max(len, 0.0);
+  }
 
   vec3 rotateYXZ(vec3 v, float pitchX, float yawY) {
       float cp = cos(pitchX);
@@ -269,7 +300,15 @@ export const laserVertexShader = `
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
       
-      vec3 localPos = rotateYXZ(position, pitchX, yaw);
+      // Shorten the beam to where it first hits the stage or the floor.
+      vec3 worldOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+      vec3 worldDir = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(0.0, 0.0, 1.0), pitchX, yaw), 0.0)).xyz);
+      float endLen = beamEnd(worldOrigin, worldDir, 65.0);
+      vec3 beamPos = position;
+      beamPos.z = min(beamPos.z, endLen);
+      vAlong = beamPos.z;
+      vEnd = endLen;
+      vec3 localPos = rotateYXZ(beamPos, pitchX, yaw);
       
       float patternOpMod = 1.0;
       if (uIsSilent < 0.5) {
@@ -333,11 +372,17 @@ export const laserVertexShader = `
 
 export const laserFragmentShader = `
   varying vec4 vColor;
+  varying float vAlong;
+  varying float vEnd;
   uniform float opacity;
   uniform float uOpacityMultiplier;
 
   void main() {
-      gl_FragColor = vec4(vColor.rgb, vColor.a * opacity * uOpacityMultiplier);
+      // Soft ends: a free beam fades out into the haze over its last third,
+      // a blocked one over its last half metre (no hard cut at the truss).
+      float k = vAlong / max(vEnd, 0.001);
+      float soft = vEnd >= 64.0 ? (1.0 - smoothstep(0.6, 1.0, k)) : (1.0 - smoothstep(max(0.0, 1.0 - 0.5 / max(vEnd, 0.5)), 1.0, k));
+      gl_FragColor = vec4(vColor.rgb, vColor.a * opacity * uOpacityMultiplier * soft);
   }
 `;
 

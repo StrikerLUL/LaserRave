@@ -46,11 +46,10 @@ import {
     STAGE_BUILDER_CONFIG
 } from './StageBuilder.js';
 
+import { CrowdInstances, createCrowdLayout, makeCrowdMember, CROWD_AMBIENT } from './Crowd.js';
 import {
     STAGE_PRESETS,
     getStagePreset,
-    generateConcentricCrowd,
-    generateCompactDancefloor,
     applyStagePreset,
     createProceduralStarfield,
     createProceduralGrassTexture,
@@ -75,11 +74,14 @@ import {
 import { DMXOutput, DMX_DEFAULTS, describePatch } from './DMXOutput.js';
 import { FIXTURE_PROFILES } from './ArtNet.js';
 import { tierSettings, PERFORMANCE_TIERS } from './Performance.js';
+import { UndoStack, undoKey } from './UndoStack.js';
+import { createStageBuilderController } from './StageBuilderController.js';
 import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey, keyLabel } from './Shortcuts.js';
 import { startTour, shouldShowTour, markTourDone, loadUiLevel, saveUiLevel, tagProSections, applyUiLevel } from './Tour.js';
 import { laserPatternPose, laserPatternOpacity } from './LaserPatterns.js';
 import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
 import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
+import { collectOccluderBoxes, fillOccluderUniforms, makeOccluderUniforms } from './BeamOcclusion.js';
 import { headFrameParams, headSectionIntensity, stepHead, headOpacity, headHue } from './MovingHeads.js';
 import { runVideoExport } from './VideoExport.js';
 import { runAnalysisWorker as runAnalysisWorkerJob, startLyricsTranscription, setLyricsUiHook } from './AnalysisJobs.js';
@@ -92,6 +94,7 @@ import {
     makeGridBeats,
     makeFallbackSongMap,
     suggestDoubleTempo,
+    applyAutoDoubleTempo,
     getDropStartTimes,
     shiftBeatGrid,
     rotateDownbeat,
@@ -1075,6 +1078,8 @@ const shadowCasters = [];
 let shadowsEnabled = true;
 let shadowMapSize = SHADOW_MAP_SIZES[0];
 let shadowCastersInUse = 0;
+let occludersDirty = true;  // beam occluder boxes (src/BeamOcclusion.js) need a refresh
+let _occFrame = 0;
 let shadowFlagsDirty = true; // re-apply cast/receive flags after a stage or crowd rebuild
 
 for (let i = 0; i < SHADOW_CASTER_COUNT; i++) {
@@ -1109,13 +1114,8 @@ function applyShadowFlags() {
         obj.castShadow = !isScreen; // LED panels are flat emitters, not blockers
     });
 
-    // The crowd is billboarded planes on MeshBasicMaterial, and that material
-    // ignores lighting entirely — receiveShadow is a no-op there until the
-    // material changes. The flag is set anyway so the crowd starts receiving the
-    // moment it moves to a lit material.
-    for (let i = 0; i < crowdObjects.length; i++) {
-        if (crowdObjects[i].mesh) crowdObjects[i].mesh.receiveShadow = true;
-    }
+    // The crowd (src/Crowd.js) is a lit Lambert InstancedMesh that casts and
+    // receives shadows; its flags are set where it is created.
 
     // createDJAvatarMesh() returns a rig descriptor, not an Object3D — the actual
     // scene node hangs off .root.
@@ -1244,7 +1244,7 @@ function getShadowStats() {
 let compiledCustomLayout = null;
 
 function buildStageEnvironment() {
-    shadowFlagsDirty = true;
+    shadowFlagsDirty = true; occludersDirty = true;
     // Clear old stage
     while(stageGroup.children.length > 0){ 
         const child = stageGroup.children[0];
@@ -1890,8 +1890,6 @@ let fogTexture = null;
 
 let laserSpotsIM = null;
 
-let crowdMatUp = null;
-let crowdMatDown = null;
 let activeBeams = [];
 // activeBeams is rebuilt from scratch every frame and read by the rain-reflection
 // and crowd-lighting passes. Allocating a Vector3 + Euler + Color per beam per
@@ -2166,8 +2164,16 @@ const laserUniforms = {
     uLissZp: { value: 0 },
     uLaserCount: { value: 180 },
     uKfPan: { value: 0 },
-    uKfTilt: { value: 0 }
+    uKfTilt: { value: 0 },
+    ...makeOccluderUniforms(),
 };
+// Stage boxes that stop the beams; refreshed when the stage changes.
+function refreshBeamOccluders() {
+    // LED screens block beams too; only shadows treat them as emitters
+    const boxes = collectOccluderBoxes(stageGroup);
+    laserUniforms.uOccCount.value = fillOccluderUniforms(boxes, laserUniforms.uOccMin.value, laserUniforms.uOccMax.value);
+    occludersDirty = false;
+}
 
 let laserCoreMaterial = null;
 let laserTubeMaterial = null;
@@ -2564,213 +2570,27 @@ function initLasers(count = CFG.laserCount) {
 initLasers();
 initMovingHeads();
 
-// Re-added safe handlers for crowd and uplights which were accidentally deleted
-function createCrowdMaterials() {
-    const canvasDown = document.createElement('canvas');
-    canvasDown.width = 128; canvasDown.height = 128;
-    const ctxDown = canvasDown.getContext('2d');
-    ctxDown.clearRect(0, 0, 128, 128);
-    ctxDown.fillStyle = '#ffffff';
-    
-    // Head
-    ctxDown.beginPath();
-    ctxDown.arc(64, 45, 18, 0, Math.PI * 2);
-    ctxDown.fill();
-    
-    // Shoulders
-    ctxDown.beginPath();
-    ctxDown.moveTo(20, 128);
-    ctxDown.quadraticCurveTo(64, 68, 108, 128);
-    ctxDown.fill();
-    
-    // Arms down/sides
-    ctxDown.beginPath();
-    ctxDown.arc(28, 92, 8, 0, Math.PI * 2);
-    ctxDown.arc(100, 92, 8, 0, Math.PI * 2);
-    ctxDown.fill();
-    
-    const canvasUp = document.createElement('canvas');
-    canvasUp.width = 128; canvasUp.height = 128;
-    const ctxUp = canvasUp.getContext('2d');
-    ctxUp.clearRect(0, 0, 128, 128);
-    ctxUp.fillStyle = '#ffffff';
-    
-    // Head
-    ctxUp.beginPath();
-    ctxUp.arc(64, 52, 18, 0, Math.PI * 2);
-    ctxUp.fill();
-    
-    // Shoulders
-    ctxUp.beginPath();
-    ctxUp.moveTo(20, 128);
-    ctxUp.quadraticCurveTo(64, 75, 108, 128);
-    ctxUp.fill();
-    
-    // Arms raised V-shape
-    ctxUp.beginPath();
-    ctxUp.lineWidth = 12;
-    ctxUp.strokeStyle = '#ffffff';
-    ctxUp.lineCap = 'round';
-    ctxUp.moveTo(32, 98);
-    ctxUp.lineTo(12, 22);
-    ctxUp.moveTo(96, 98);
-    ctxUp.lineTo(116, 22);
-    ctxUp.stroke();
-    
-    const texDown = new THREE.CanvasTexture(canvasDown);
-    const texUp = new THREE.CanvasTexture(canvasUp);
-    
-    crowdMatDown = new THREE.MeshBasicMaterial({
-        map: texDown,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthWrite: false
-    });
-    
-    crowdMatUp = new THREE.MeshBasicMaterial({
-        map: texUp,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthWrite: false
-    });
-}
+let crowdInstances = null; // two InstancedMeshes for the whole crowd, see src/Crowd.js
 
 function initCrowd() {
-    shadowFlagsDirty = true;
-    crowdObjects.forEach(c => {
-        if (c.mesh) scene.remove(c.mesh);
-    });
+    shadowFlagsDirty = true; occludersDirty = true;
     crowdObjects.length = 0;
-    
-    if (!liveCrowdEnabled) return;
-    
-    if (!crowdMatDown || !crowdMatUp) {
-        createCrowdMaterials();
+    if (!crowdInstances) crowdInstances = new CrowdInstances(scene);
+    if (!liveCrowdEnabled) { crowdInstances.sync(crowdObjects); return; }
+    const baseColor = dynamicCrowdEnabled ? CROWD_AMBIENT : 0xffffff;
+    for (const spot of createCrowdLayout(CFG.stagePreset || 'openair')) {
+        crowdObjects.push(makeCrowdMember(spot, baseColor));
     }
-    
-    const crowdGeo = new THREE.PlaneGeometry(1.9, 1.9);
-    const baseColor = new THREE.Color(dynamicCrowdEnabled ? 0x1a1824 : 0xffffff);
-    const presetKey = CFG.stagePreset || 'openair';
-
-    if (presetKey === 'arena') {
-        const members = generateConcentricCrowd(200, 8.0, 28.0, 6);
-        for (let i = 0; i < members.length; i++) {
-            const m = members[i];
-            const myMatDown = crowdMatDown.clone();
-            const myMatUp = crowdMatUp.clone();
-            myMatDown.color.copy(baseColor);
-            myMatUp.color.copy(baseColor);
-            
-            const mesh = new THREE.Mesh(crowdGeo, myMatDown);
-            mesh.position.set(m.x, 0.95, m.z);
-            mesh.rotation.y = m.lookAtStageAngle;
-            scene.add(mesh);
-
-            crowdObjects.push({
-                mesh: mesh,
-                matDown: myMatDown,
-                matUp: myMatUp,
-                baseY: 0.95,
-                phase: Math.random() * Math.PI * 2,
-                jumpHeight: 0.35 + Math.random() * 0.45,
-                armsUpPossible: Math.random() > 0.18,
-                isUp: false
-            });
-        }
-    } else if (presetKey === 'basement') {
-        const members = generateCompactDancefloor(30, 8.0, 8.0, 0.4);
-        for (let i = 0; i < members.length; i++) {
-            const m = members[i];
-            const myMatDown = crowdMatDown.clone();
-            const myMatUp = crowdMatUp.clone();
-            myMatDown.color.copy(baseColor);
-            myMatUp.color.copy(baseColor);
-            
-            const mesh = new THREE.Mesh(crowdGeo, myMatDown);
-            mesh.position.set(m.x, 0.95, m.z);
-            mesh.rotation.y = (Math.random() - 0.5) * 0.5;
-            scene.add(mesh);
-
-            crowdObjects.push({
-                mesh: mesh,
-                matDown: myMatDown,
-                matUp: myMatUp,
-                baseY: 0.95,
-                phase: Math.random() * Math.PI * 2,
-                jumpHeight: 0.2 + Math.random() * 0.3,
-                armsUpPossible: Math.random() > 0.18,
-                isUp: false
-            });
-        }
-    } else if (presetKey === 'berghain') {
-        const count = 60;
-        for (let i = 0; i < count; i++) {
-            const x = (Math.random() - 0.5) * 20;
-            const z = -5 + Math.random() * 20;
-            const myMatDown = crowdMatDown.clone();
-            const myMatUp = crowdMatUp.clone();
-            myMatDown.color.copy(baseColor);
-            myMatUp.color.copy(baseColor);
-            
-            const mesh = new THREE.Mesh(crowdGeo, myMatDown);
-            mesh.position.set(x, 0.95, z);
-            mesh.rotation.y = (Math.random() - 0.5) * 0.5;
-            scene.add(mesh);
-
-            crowdObjects.push({
-                mesh: mesh,
-                matDown: myMatDown,
-                matUp: myMatUp,
-                baseY: 0.95,
-                phase: Math.random() * Math.PI * 2,
-                jumpHeight: 0.3 + Math.random() * 0.4,
-                armsUpPossible: Math.random() > 0.18,
-                isUp: false
-            });
-        }
-    } else {
-        const count = 180;
-        for (let i = 0; i < count; i++) {
-            const row = Math.floor(i / 30);
-            const col = i % 30;
-            
-            const xNoise = (Math.random() - 0.5) * 1.6;
-            const zNoise = (Math.random() - 0.5) * 1.6;
-            
-            const x = -48 + (col / 29) * 96 + xNoise;
-            const z = 16 + row * 4.8 + zNoise;
-            const y = 0.95;
-            
-            const myMatDown = crowdMatDown.clone();
-            const myMatUp = crowdMatUp.clone();
-            myMatDown.color.copy(baseColor);
-            myMatUp.color.copy(baseColor);
-            
-            const mesh = new THREE.Mesh(crowdGeo, myMatDown);
-            mesh.position.set(x, y, z);
-            mesh.rotation.y = (Math.random() - 0.5) * 0.25;
-            scene.add(mesh);
-            
-            crowdObjects.push({
-                mesh: mesh,
-                matDown: myMatDown,
-                matUp: myMatUp,
-                baseY: y,
-                phase: Math.random() * Math.PI * 2,
-                jumpHeight: 0.35 + Math.random() * 0.45,
-                armsUpPossible: Math.random() > 0.18,
-                isUp: false
-            });
-        }
-    }
+    crowdInstances.sync(crowdObjects);
 }
 
+const _crowdAmbient = new THREE.Color(CROWD_AMBIENT);
 function updateCrowdLighting(dt) {
     if (!liveCrowdEnabled || crowdObjects.length === 0 || !dynamicCrowdEnabled) return;
 
     // Fast time-decay to fade out illuminated crowd members back to ambient near-black
     const decay = Math.exp(-6.0 * dt);
-    const ambientColor = new THREE.Color(0x1a1824);
+    const ambientColor = _crowdAmbient;
 
     for (let i = 0; i < crowdObjects.length; i++) {
         const c = crowdObjects[i];
@@ -4656,6 +4476,10 @@ async function analyzeSong(audioBuf, fileName) {
         });
     }
 
+    // Drum & bass found at half tempo (87 instead of 174): fix it right away.
+    const _dbl = applyAutoDoubleTempo(result);
+    if (_dbl.double) console.log(`[Audio Analysis] tempo doubled automatically → ${result.bpm} BPM (${_dbl.reason})`);
+
     // Optional non-blocking Whisper lyrics. The lyrics are attached to THIS
     // song's map, so switching songs meanwhile cannot mix them up.
     result.cacheKey = cacheKey;
@@ -4682,7 +4506,7 @@ async function analyzeSong(audioBuf, fileName) {
     waveformValid = false;
     updateTimeline();
 
-    result.tempoHint = result.gridEdited ? null : suggestDoubleTempo(result);
+    result.tempoHint = (result.gridEdited || result.tempoAuto) ? null : suggestDoubleTempo(result);
     const drops = result.sections.filter(s => s.isDropStart).length;
     console.log(`[Audio Analysis] ${result.beats.length} beats @ ${result.bpm} BPM, ${result.sections.length} sections, ${drops} drops`);
     return result;
@@ -4900,27 +4724,55 @@ let liveInputStream = null;
 let liveInputNode = null;
 let liveBeatPhase = 0;
 
+let liveInputKind = 'mic'; // 'mic' | 'tab'
 function setLiveInputButton() {
   const btn = document.getElementById('btn-live-input');
-  if (btn) btn.textContent = liveInputActive ? '⏹ Live-Eingang stoppen' : '🎤 Live-Eingang';
+  if (btn) btn.textContent = liveInputActive && liveInputKind === 'mic' ? '⏹ Live-Eingang stoppen' : '🎤 Live-Eingang';
+  const tab = document.getElementById('btn-tab-audio');
+  if (tab) tab.textContent = liveInputActive && liveInputKind === 'tab' ? '⏹ Tab-Ton stoppen' : '🔊 Ton aus Tab';
 }
 
-async function startLiveInput() {
+/** Sound of another browser tab or the whole screen (YouTube, Spotify Web …) via screen sharing. */
+async function getTabAudioStream() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    throw new Error('Dieser Browser kann keinen Ton aus anderen Tabs holen. Chrome oder Edge verwenden.');
+  }
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: true, // browsers only share audio together with a picture
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    systemAudio: 'include',
+    selfBrowserSurface: 'exclude',
+  });
+  if (!stream.getAudioTracks().length) {
+    stream.getTracks().forEach(tr => tr.stop());
+    throw new Error('Es kam kein Ton mit. Beim Teilen einen Tab wählen und „Tab-Audio teilen“ anhaken.');
+  }
+  // the picture is not needed; keep the track but stop decoding it
+  stream.getVideoTracks().forEach(tr => { tr.enabled = false; });
+  return stream;
+}
+
+async function startLiveInput(kind = 'mic') {
   initAudioContext();
-  if (!audioCtx || typeof audioCtx.createMediaStreamSource !== 'function'
-      || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+  if (liveInputActive) stopLiveInput();
+  if (!audioCtx || typeof audioCtx.createMediaStreamSource !== 'function' || !navigator.mediaDevices
+      || (kind === 'mic' && !navigator.mediaDevices.getUserMedia)) {
     alert('Der Live-Eingang wird von diesem Browser nicht unterstützt.');
     return;
   }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    stream = kind === 'tab' ? await getTabAudioStream() : await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
   } catch (e) {
-    alert('Kein Zugriff auf Mikrofon / Line-In: ' + (e && e.message ? e.message : e));
+    if (e && e.name === 'NotAllowedError' && kind === 'tab') return; // user cancelled the share dialog
+    alert((kind === 'tab' ? 'Kein Ton aus dem Tab: ' : 'Kein Zugriff auf Mikrofon / Line-In: ') + (e && e.message ? e.message : e));
     return;
   }
+  liveInputKind = kind;
+  // sharing ended from the browser's own "Stop sharing" bar
+  stream.getAudioTracks().forEach(tr => tr.addEventListener('ended', () => { if (liveInputStream === stream) stopLiveInput(); }));
   if (playing) await togglePlay(); // pause the loaded song
   try { if (audioCtx.state === 'suspended') await audioCtx.resume(); } catch (_) {}
   liveInputStream = stream;
@@ -5643,7 +5495,7 @@ document.getElementById('param-livecrowd').addEventListener('change', e => {
 });
 document.getElementById('param-dynamiccrowd').addEventListener('change', e => {
   dynamicCrowdEnabled = e.target.checked;
-  const baseColor = new THREE.Color(dynamicCrowdEnabled ? 0x1a1824 : 0xffffff);
+  const baseColor = new THREE.Color(dynamicCrowdEnabled ? CROWD_AMBIENT : 0xffffff);
   crowdObjects.forEach(c => {
       if (c.matDown) c.matDown.color.copy(baseColor);
       if (c.matUp) c.matUp.color.copy(baseColor);
@@ -5772,12 +5624,20 @@ _gridBtn('btn-grid-later',   () => { songMap.beats = shiftBeatGrid(songMap.beats
 _gridBtn('btn-grid-rotate',  () => { songMap.beats = rotateDownbeat(songMap.beats, 1, songMap.hopSec); });
 _gridBtn('btn-grid-half',    () => { songMap.beats = scaleBeatGrid(songMap.beats, 0.5, songMap.hopSec); });
 _gridBtn('btn-grid-double',  () => { songMap.beats = scaleBeatGrid(songMap.beats, 2, songMap.hopSec); });
-_gridBtn('btn-tempo-hint',   () => { songMap.beats = scaleBeatGrid(songMap.beats, 2, songMap.hopSec); songMap.tempoHint = null; });
+_gridBtn('btn-tempo-hint',   () => {
+  // automatically doubled → this button takes it back; otherwise it doubles
+  songMap.beats = scaleBeatGrid(songMap.beats, songMap.tempoAuto ? 0.5 : 2, songMap.hopSec);
+  songMap.tempoHint = null; songMap.tempoAuto = null;
+});
 _gridBtn('btn-grid-drop',    () => { toggleDropAt(songMap.sections, playing ? getSyncTime() : playbackStartOffset); });
 
 const btnLiveInput = document.getElementById('btn-live-input');
 if (btnLiveInput) btnLiveInput.addEventListener('click', () => {
-  if (liveInputActive) stopLiveInput(); else startLiveInput().catch(console.error);
+  if (liveInputActive && liveInputKind === 'mic') stopLiveInput(); else startLiveInput('mic').catch(console.error);
+});
+const btnTabAudio = document.getElementById('btn-tab-audio');
+if (btnTabAudio) btnTabAudio.addEventListener('click', () => {
+  if (liveInputActive && liveInputKind === 'tab') stopLiveInput(); else startLiveInput('tab').catch(console.error);
 });
 const syncOffsetSlider = document.getElementById('param-sync-offset');
 const preDropToggle = document.getElementById('param-predrop-blackout');
@@ -5936,6 +5796,7 @@ function runShortcut(action, down = true) {
       showOverride.pattern = all[(all.indexOf(cur) + 1) % all.length];
     } break;
     case 'autopattern': if (down) showOverride.pattern = null; break;
+    case 'panic': if (down) { const p = features.get('panic'); if (p && p.toggle) p.toggle(); } break;
     case 'nextcue': case 'prevcue': if (down) jumpToCue(action === 'nextcue' ? 1 : -1); break;
     case 'help': if (down) toggleShortcutOverlay(); break;
   }
@@ -6377,7 +6238,7 @@ document.getElementById('insp-pattern').addEventListener('change', (e) => {
 });
 
 // Quick intensity buttons and selection helpers. These were only wired up in
-// UIManager.js, which is never imported, so the buttons did nothing.
+// an old UI module that was never imported, so the buttons did nothing.
 function setInspectorIntensity(val) {
     const inp = document.getElementById('insp-intensity');
     inp.value = val;
@@ -6678,8 +6539,14 @@ function updateTimeline() {
   const tempoHintBtn = document.getElementById('btn-tempo-hint');
   if (tempoHintBtn) {
     const h = songMap && !songMap.gridEdited && songMap.tempoHint;
-    tempoHintBtn.style.display = h && h.suggest ? '' : 'none';
-    if (h && h.suggest) tempoHintBtn.textContent = `${Math.round(songMap.bpm)} BPM → ${Math.round(songMap.bpm * 2)}?`;
+    const auto = songMap && !songMap.gridEdited && songMap.tempoAuto;
+    tempoHintBtn.style.display = (h && h.suggest) || auto ? '' : 'none';
+    if (auto) {
+      tempoHintBtn.textContent = `${Math.round(songMap.bpm)} BPM (auto ×2) ↩ ${Math.round(songMap.bpm / 2)}?`;
+      tempoHintBtn.title = 'Als Drum & Bass erkannt und das Tempo automatisch verdoppelt. Klicken, um das halbe Tempo zu nehmen.';
+    } else if (h && h.suggest) {
+      tempoHintBtn.textContent = `${Math.round(songMap.bpm)} BPM → ${Math.round(songMap.bpm * 2)}?`;
+    }
   }
   document.getElementById('tl-section').textContent = activeSec 
     ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
@@ -6949,6 +6816,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     laserUniforms.uLissZp.value = liss.zp;
     laserUniforms.uLaserCount.value = count;
 
+    if (occludersDirty || (++_occFrame % 180) === 0) refreshBeamOccluders();
     // Sync the cloned uniforms to the actual materials so the shaders get them
     [laserCoreMaterial, laserTubeMaterial, laserSpotsMaterial].forEach(mat => {
         if (mat && mat.uniforms) {
@@ -7252,7 +7120,7 @@ function animate() {
         reportFrameError(e);
         // Keep something on screen even if the full frame path is broken.
         try {
-            const cam = isStageBuilderMode ? builderCamera : camera;
+            const cam = stageBuilder.active ? builderCamera : camera;
             renderer.render(scene, cam);
         } catch (_) { /* renderer itself is gone; nothing more we can do */ }
     }
@@ -7309,7 +7177,7 @@ function animateFrame() {
           const action = stageBuildQueue.shift();
           if (action) action();
       }
-      shadowFlagsDirty = true;
+      shadowFlagsDirty = true; occludersDirty = true;
   } else if (shadowFlagsDirty) {
       // The stage is built in chunks across several frames, so the cast/receive
       // flags are applied once the queue has actually drained.
@@ -7530,7 +7398,7 @@ function animateFrame() {
   // ── Pre-drop blackout: lasers fade out over the last beat before a drop ──
   preDropBlackoutAmt = (hasGrid && CFG.preDropBlackout && peakModeEnabled)
       ? preDropBlackout(getDropTimes(), syncT, dropBeatSec) : 0;
-  if (showOverride.blackout || cueState.blackout) preDropBlackoutAmt = 1;
+  if (showOverride.blackout || cueState.blackout || features.first('forceBlackout')) preDropBlackoutAmt = 1;
 
   // ── Section-driven parameters ─────────────────────────────────
   // secPat is now determined by the LIVE intelligent pattern decider,
@@ -8464,13 +8332,15 @@ function animateFrame() {
 
   // Update Volumetric Dynamic Lighting on the Crowd
   updateCrowdLighting(frameDelta);
+  if (crowdInstances) crowdInstances.sync(crowdObjects);
 
   camera.position.add(_camShake);
 
-  const activeCam = isStageBuilderMode ? builderCamera : camera;
+  const activeCam = stageBuilder.active ? builderCamera : camera;
 
-  // Render pipeline — EffectComposer (bloom + FX) with a plain render as fallback
-  if (glComposer) {
+  // Render pipeline — EffectComposer (bloom + FX) with a plain render as fallback.
+  // In VR the headset needs a direct stereo render (the composer is mono).
+  if (glComposer && !(renderer.xr && renderer.xr.isPresenting)) {
       try {
           // The builder uses an orthographic camera; keep the pass in sync with it.
           if (glRenderPass && glRenderPass.camera !== activeCam) glRenderPass.camera = activeCam;
@@ -8806,7 +8676,7 @@ function renderPhotoSnapshot() {
     camera.updateProjectionMatrix();
 
     // Render clean frame
-    const activeCam = (typeof isStageBuilderMode !== 'undefined' && isStageBuilderMode && typeof builderCamera !== 'undefined') ? builderCamera : camera;
+    const activeCam = stageBuilder.active ? builderCamera : camera;
     renderer.render(scene, activeCam);
 
     // Copy to snapshot canvas
@@ -8987,13 +8857,8 @@ window.addEventListener('resize', () => {
   camera.aspect = renderW / renderH;
   camera.updateProjectionMatrix();
 
-  if (typeof builderCamera !== 'undefined' && builderCamera) {
-      const builderAspect = renderW / renderH;
-      builderCamera.left = -builderFrustumSize * builderAspect / 2;
-      builderCamera.right = builderFrustumSize * builderAspect / 2;
-      builderCamera.top = builderFrustumSize / 2;
-      builderCamera.bottom = -builderFrustumSize / 2;
-      builderCamera.updateProjectionMatrix();
+  if (typeof stageBuilder !== 'undefined' && stageBuilder) {
+      stageBuilder.resize(renderW / renderH);
   }
 
   renderer.setSize(renderW, renderH);
@@ -9124,6 +8989,7 @@ function handleRemoteCommand(action, value) {
             triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
             break;
         case 'blackout': showOverride.blackout = !!value; break;
+        case 'panic': { const p = features.get('panic'); if (p && p.toggle) p.toggle(); break; }
         case 'strobe': showOverride.strobe = !!value; break;
         case 'color': showOverride.hue = (value === null || value === 'auto') ? null : (((+value % 360) + 360) % 360); break;
         case 'pyro': {
@@ -9293,397 +9159,22 @@ if (btnMpJoin) {
 //  STAGE BUILDER CONTROLLER (R1) & STAGE PRESETS (R2)
 // ─────────────────────────────────────────────
 
-let isStageBuilderMode = false;
-const builderFrustumSize = 70;
-const builderAspect = window.innerWidth / window.innerHeight;
-const builderCamera = new THREE.OrthographicCamera(
-    -builderFrustumSize * builderAspect / 2,
-    builderFrustumSize * builderAspect / 2,
-    builderFrustumSize / 2,
-    -builderFrustumSize / 2,
-    0.1,
-    500
-);
-builderCamera.position.set(0, 50, 0);
-builderCamera.up.set(0, 0, -1);
-builderCamera.lookAt(0, 0, 0);
-
-const builderGrid = new THREE.GridHelper(100, 200, 0x00ffcc, 0x1a333a);
-builderGrid.position.y = 0.01;
-builderGrid.visible = false;
-scene.add(builderGrid);
-
-const builderGroup = new THREE.Group();
-builderGroup.visible = false;
-scene.add(builderGroup);
-
-let builderActiveType = 'select';
-let builderGhostMesh = null;
-let builderGhostHeight = 0.0;
-let builderGhostRotY = 0;
-let builderFixtures = [];
-let builderSelectedFixture = null;
-let builderSelectionBox = null;
-const builderRaycaster = new THREE.Raycaster();
-const builderMouse = new THREE.Vector2();
-const builderGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const builderPlaneIntersect = new THREE.Vector3();
-let isBuilderDragging = false;
-
-function createFixtureMesh(fixture, isGhost = false) {
-    const group = new THREE.Group();
-    const type = fixture.type;
-    const opacity = isGhost ? 0.5 : 0.95;
-    const transparent = true;
-
-    if (type === 'truss') {
-        const mat = new THREE.MeshStandardMaterial({ color: 0x888899, metalness: 0.5, roughness: 0.5, opacity, transparent });
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(4, 0.4, 0.4), mat);
-        group.add(mesh);
-    } else if (type === 'screen') {
-        const mat = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: isGhost, opacity, transparent });
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(6, 3.5, 0.2), mat);
-        group.add(mesh);
-    } else if (type === 'laser') {
-        const mat = new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff88, emissiveIntensity: isGhost ? 0.2 : 0.6, opacity, transparent });
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.8), mat);
-        group.add(mesh);
-    } else if (type === 'movinghead') {
-        const mat = new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0x888800, emissiveIntensity: isGhost ? 0.2 : 0.5, opacity, transparent });
-        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.8, 16), mat);
-        group.add(mesh);
-    } else if (type === 'co2') {
-        const mat = new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0x882200, emissiveIntensity: isGhost ? 0.2 : 0.5, opacity, transparent });
-        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 0.6, 12), mat);
-        group.add(mesh);
-    } else if (type === 'uplight') {
-        const mat = new THREE.MeshStandardMaterial({ color: 0xff00ff, emissive: 0x880088, emissiveIntensity: isGhost ? 0.2 : 0.5, opacity, transparent });
-        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 0.3, 12), mat);
-        group.add(mesh);
-    }
-
-    group.position.set(fixture.position.x, fixture.position.y, fixture.position.z);
-    group.rotation.set(fixture.rotation?.x || 0, fixture.rotation?.y || 0, fixture.rotation?.z || 0);
-    group.userData.fixture = fixture;
-    return group;
-}
-
-function updateBuilderGhost() {
-    if (builderGhostMesh) {
-        scene.remove(builderGhostMesh);
-        builderGhostMesh = null;
-    }
-    if (isStageBuilderMode && builderActiveType !== 'select') {
-        const dummyFixture = {
-            type: builderActiveType,
-            position: { x: 0, y: builderGhostHeight, z: 0 },
-            rotation: { x: 0, y: builderGhostRotY, z: 0 }
-        };
-        builderGhostMesh = createFixtureMesh(dummyFixture, true);
-        scene.add(builderGhostMesh);
-    }
-}
-
-function syncBuilderVisuals() {
-    while (builderGroup.children.length > 0) {
-        builderGroup.remove(builderGroup.children[0]);
-    }
-    if (builderSelectionBox) {
-        scene.remove(builderSelectionBox);
-        builderSelectionBox = null;
-    }
-
-    builderFixtures.forEach(fix => {
-        const mesh = createFixtureMesh(fix, false);
-        builderGroup.add(mesh);
-    });
-
-    if (builderSelectedFixture) {
-        const selectedMesh = builderGroup.children.find(c => c.userData.fixture?.id === builderSelectedFixture.id);
-        if (selectedMesh) {
-            builderSelectionBox = new THREE.BoxHelper(selectedMesh, 0x00ffcc);
-            scene.add(builderSelectionBox);
-            updateBuilderInspectorUI();
-        }
-    }
-}
-
-function updateBuilderInspectorUI() {
-    const inspectorEl = document.getElementById('builder-inspector');
-    const inspectIdEl = document.getElementById('builder-inspect-id');
-    const heightEl = document.getElementById('builder-height');
-    const heightValEl = document.getElementById('builder-height-val');
-
-    if (!inspectorEl) return;
-
-    if (builderSelectedFixture) {
-        inspectorEl.style.display = 'block';
-        if (inspectIdEl) inspectIdEl.textContent = `${builderSelectedFixture.type} (${builderSelectedFixture.id})`;
-        if (heightEl) heightEl.value = builderSelectedFixture.position.y;
-        if (heightValEl) heightValEl.textContent = `${builderSelectedFixture.position.y.toFixed(1)}m`;
-    } else {
-        inspectorEl.style.display = 'none';
-    }
-}
-
-function selectBuilderFixture(fixture) {
-    builderSelectedFixture = fixture;
-    if (builderSelectionBox) {
-        scene.remove(builderSelectionBox);
-        builderSelectionBox = null;
-    }
-    if (fixture) {
-        const selectedMesh = builderGroup.children.find(c => c.userData.fixture?.id === fixture.id);
-        if (selectedMesh) {
-            builderSelectionBox = new THREE.BoxHelper(selectedMesh, 0x00ffcc);
-            scene.add(builderSelectionBox);
-        }
-    }
-    updateBuilderInspectorUI();
-}
-
-function setStageBuilderMode(active) {
-    isStageBuilderMode = active;
-    const palette = document.getElementById('stage-builder-palette');
-
-    if (active) {
-        builderGrid.visible = true;
-        builderGroup.visible = true;
-        if (palette) palette.classList.remove('hidden');
-
-        const loaded = loadLayoutFromStorage();
-        builderFixtures = loaded && Array.isArray(loaded.fixtures) ? loaded.fixtures : [];
-        syncBuilderVisuals();
-        updateBuilderGhost();
-    } else {
-        builderGrid.visible = false;
-        builderGroup.visible = false;
-        if (builderGhostMesh) {
-            scene.remove(builderGhostMesh);
-            builderGhostMesh = null;
-        }
-        if (builderSelectionBox) {
-            scene.remove(builderSelectionBox);
-            builderSelectionBox = null;
-        }
-        if (palette) palette.classList.add('hidden');
-    }
-}
-
-// Stage Builder Pointer & Keyboard Interactions
-window.addEventListener('pointermove', e => {
-    if (!isStageBuilderMode) return;
-    builderMouse.x = (e.clientX / window.innerWidth) * 2 - 1;
-    builderMouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
-
-    builderRaycaster.setFromCamera(builderMouse, builderCamera);
-    if (builderRaycaster.ray.intersectPlane(builderGroundPlane, builderPlaneIntersect)) {
-        const snappedX = snapToGrid(builderPlaneIntersect.x, 0.5);
-        const snappedZ = snapToGrid(builderPlaneIntersect.z, 0.5);
-
-        if (builderGhostMesh) {
-            builderGhostMesh.position.set(snappedX, builderGhostHeight, snappedZ);
-            builderGhostMesh.rotation.y = builderGhostRotY;
-        }
-
-        if (isBuilderDragging && builderSelectedFixture) {
-            builderSelectedFixture.position.x = snappedX;
-            builderSelectedFixture.position.z = snappedZ;
-            const mesh = builderGroup.children.find(c => c.userData.fixture?.id === builderSelectedFixture.id);
-            if (mesh) {
-                mesh.position.set(snappedX, builderSelectedFixture.position.y, snappedZ);
-                if (builderSelectionBox) builderSelectionBox.update();
-            }
-        }
-    }
-});
-
-window.addEventListener('pointerdown', e => {
-    if (!isStageBuilderMode) return;
-    if (e.target.closest('#stage-builder-palette') || e.target.closest('#ui-container')) return;
-
-    builderMouse.x = (e.clientX / window.innerWidth) * 2 - 1;
-    builderMouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
-    builderRaycaster.setFromCamera(builderMouse, builderCamera);
-
-    if (builderActiveType === 'select') {
-        const intersects = builderRaycaster.intersectObjects(builderGroup.children, true);
-        if (intersects.length > 0) {
-            let root = intersects[0].object;
-            while (root.parent && root.parent !== builderGroup) root = root.parent;
-            if (root.userData.fixture) {
-                selectBuilderFixture(root.userData.fixture);
-                isBuilderDragging = true;
-            }
-        } else {
-            selectBuilderFixture(null);
-        }
-    } else {
-        if (builderRaycaster.ray.intersectPlane(builderGroundPlane, builderPlaneIntersect)) {
-            const snappedX = snapToGrid(builderPlaneIntersect.x, 0.5);
-            const snappedZ = snapToGrid(builderPlaneIntersect.z, 0.5);
-            const newFixture = {
-                id: `fix-${builderActiveType}-${Date.now().toString(36)}-${Math.floor(Math.random()*1000)}`,
-                type: builderActiveType,
-                position: { x: snappedX, y: builderGhostHeight, z: snappedZ },
-                rotation: { x: 0, y: builderGhostRotY, z: 0 },
-                scale: { x: 1, y: 1, z: 1 },
-                properties: {}
-            };
-            builderFixtures.push(newFixture);
-            syncBuilderVisuals();
-            selectBuilderFixture(newFixture);
-        }
-    }
-});
-
-window.addEventListener('pointerup', () => {
-    isBuilderDragging = false;
-});
-
-window.addEventListener('keydown', e => {
-    if (!isStageBuilderMode) return;
-    if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (builderSelectedFixture && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
-            builderFixtures = builderFixtures.filter(f => f.id !== builderSelectedFixture.id);
-            selectBuilderFixture(null);
-            syncBuilderVisuals();
-        }
-    }
-});
-
-// Stage Builder UI Bindings
-const btnStageBuilder = document.getElementById('btn-stage-builder');
-if (btnStageBuilder) {
-    btnStageBuilder.addEventListener('click', () => {
-        setStageBuilderMode(!isStageBuilderMode);
-    });
-}
-
-const btnBuilderClose = document.getElementById('btn-builder-close');
-if (btnBuilderClose) {
-    btnBuilderClose.addEventListener('click', () => {
-        setStageBuilderMode(false);
-    });
-}
-
-const btnBuilderSave = document.getElementById('btn-builder-save');
-if (btnBuilderSave) {
-    btnBuilderSave.addEventListener('click', () => {
-        saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
-        alert('Eigener Aufbau gespeichert!');
-    });
-}
-
-const btnBuilderLoad = document.getElementById('btn-builder-load');
-if (btnBuilderLoad) {
-    btnBuilderLoad.addEventListener('click', () => {
-        const loaded = loadLayoutFromStorage();
-        builderFixtures = loaded.fixtures || [];
-        syncBuilderVisuals();
-    });
-}
-
-const btnBuilderClear = document.getElementById('btn-builder-clear');
-if (btnBuilderClear) {
-    btnBuilderClear.addEventListener('click', () => {
-        builderFixtures = [];
-        selectBuilderFixture(null);
-        syncBuilderVisuals();
-    });
-}
-
-const btnTemplateFestival = document.getElementById('btn-template-festival');
-if (btnTemplateFestival) {
-    btnTemplateFestival.addEventListener('click', () => {
-        const t = getTemplateLayout('Large Festival');
-        builderFixtures = t.fixtures;
-        syncBuilderVisuals();
-    });
-}
-
-const btnTemplateClub = document.getElementById('btn-template-club');
-if (btnTemplateClub) {
-    btnTemplateClub.addEventListener('click', () => {
-        const t = getTemplateLayout('Small Club');
-        builderFixtures = t.fixtures;
-        syncBuilderVisuals();
-    });
-}
-
-const btnBuilderLaunch = document.getElementById('btn-builder-launch');
-if (btnBuilderLaunch) {
-    btnBuilderLaunch.addEventListener('click', () => {
-        saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
-        compiledCustomLayout = compileCustomStageLayout({ fixtures: builderFixtures });
+// The editor itself lives in src/StageBuilderController.js.
+const stageBuilder = createStageBuilderController({
+    scene,
+    onLaunch: compiled => {
+        compiledCustomLayout = compiled;
         CFG.stagePreset = 'custom';
-        const sel = document.getElementById('param-stage-preset');
-        if (sel) sel.value = 'custom';
-        setStageBuilderMode(false);
         buildStageEnvironment();
         initLasers();
         initMovingHeads();
         initPyroSystems();
         initUpLights();
         initCrowd();
-    });
-}
-
-document.querySelectorAll('.palette-btn[data-type]').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.palette-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        builderActiveType = btn.dataset.type;
-        updateBuilderGhost();
-    });
+    },
+    onHistoryChange: () => updateUndoButtons(),
 });
-
-const builderHeightSlider = document.getElementById('builder-height');
-if (builderHeightSlider) {
-    builderHeightSlider.addEventListener('input', e => {
-        const val = snapToGrid(+e.target.value, 0.5);
-        builderGhostHeight = val;
-        if (builderSelectedFixture) {
-            builderSelectedFixture.position.y = val;
-            const mesh = builderGroup.children.find(c => c.userData.fixture?.id === builderSelectedFixture.id);
-            if (mesh) mesh.position.y = val;
-            if (builderSelectionBox) builderSelectionBox.update();
-            const valEl = document.getElementById('builder-height-val');
-            if (valEl) valEl.textContent = `${val.toFixed(1)}m`;
-        }
-        if (builderGhostMesh) builderGhostMesh.position.y = val;
-    });
-}
-
-['15', '45', '90'].forEach(degStr => {
-    const rotBtn = document.getElementById(`btn-builder-rot-${degStr}`);
-    if (rotBtn) {
-        rotBtn.addEventListener('click', () => {
-            const rad = (+degStr * Math.PI) / 180;
-            builderGhostRotY = normalizeYaw(builderGhostRotY + rad);
-            if (builderSelectedFixture) {
-                const currentRot = builderSelectedFixture.rotation?.y || 0;
-                builderSelectedFixture.rotation = builderSelectedFixture.rotation || { x: 0, y: 0, z: 0 };
-                builderSelectedFixture.rotation.y = normalizeYaw(currentRot + rad);
-                const mesh = builderGroup.children.find(c => c.userData.fixture?.id === builderSelectedFixture.id);
-                if (mesh) mesh.rotation.y = builderSelectedFixture.rotation.y;
-                if (builderSelectionBox) builderSelectionBox.update();
-            }
-            if (builderGhostMesh) builderGhostMesh.rotation.y = builderGhostRotY;
-        });
-    }
-});
-
-const btnBuilderDeleteFixture = document.getElementById('btn-builder-delete-fixture');
-if (btnBuilderDeleteFixture) {
-    btnBuilderDeleteFixture.addEventListener('click', () => {
-        if (builderSelectedFixture) {
-            builderFixtures = builderFixtures.filter(f => f.id !== builderSelectedFixture.id);
-            selectBuilderFixture(null);
-            syncBuilderVisuals();
-        }
-    });
-}
+const builderCamera = stageBuilder.camera;
 
 // Stage Preset Dropdown Listener
 const stagePresetSelect = document.getElementById('param-stage-preset');
@@ -10013,6 +9504,7 @@ function collectDmxFixtures() {
     intensity: l.dmxOp ?? 0, r: l.dmxR ?? 0, g: l.dmxG ?? 0, b: l.dmxB ?? 0,
     pan: Math.atan2(Math.sin(l.rot.y - (l.baseYaw || 0)), Math.cos(l.rot.y - (l.baseYaw || 0))),
     tilt: l.rot.x,
+    height: l.pos ? l.pos.y : undefined,
     strobe: showOverride.strobe || cueState.strobe,
   }));
   const heads = movingHeadObjects.map(mh => ({
@@ -10021,7 +9513,9 @@ function collectDmxFixtures() {
     tilt: mh.headState.tilt - Math.PI * 0.28, // rest position = centre of the tilt range
     strobe: false,
   }));
-  if (showOverride.blackout || cueState.blackout) { lasers.forEach(f => { f.intensity = 0; }); heads.forEach(f => { f.intensity = 0; }); }
+  if (showOverride.blackout || cueState.blackout || features.first('forceBlackout')) { lasers.forEach(f => { f.intensity = 0; f.strobe = false; }); heads.forEach(f => { f.intensity = 0; }); }
+  // safety zones, panic … (src/features/*: dmxFixtures hook)
+  features.call('dmxFixtures', { lasers, heads });
   return { lasers, heads };
 }
 function fillSelect(sel, entries, value) {
@@ -10048,9 +9542,11 @@ function syncDmxUI() {
   if ($('param-dmx-mh-start')) $('param-dmx-mh-start').value = String(d.mhStart);
   if ($('param-dmx-max-lasers')) $('param-dmx-max-lasers').value = String(d.maxLasers || 0);
   if ($('param-dmx-max-heads')) $('param-dmx-max-heads').value = String(d.maxHeads || 0);
-  const profiles = Object.entries(FIXTURE_PROFILES).map(([k, p]) => [k, p.label]);
-  fillSelect($('param-dmx-laser-profile'), profiles, d.laserProfile);
-  fillSelect($('param-dmx-mh-profile'), profiles, d.mhProfile);
+  const profiles = kinds => Object.entries(FIXTURE_PROFILES)
+    .filter(([k, p]) => kinds.includes(p.kind || 'any') || k === d.laserProfile || k === d.mhProfile)
+    .map(([k, p]) => [k, (p.custom ? '★ ' : '') + p.label]);
+  fillSelect($('param-dmx-laser-profile'), profiles(['laser', 'any']), d.laserProfile);
+  fillSelect($('param-dmx-mh-profile'), profiles(['head', 'any']), d.mhProfile);
   dmxPatchInfo();
 }
 function bindDmxInput(id, key, parse, evt = 'change') {
@@ -10112,6 +9608,27 @@ const PE_SLIDERS = [
 ];
 let peCurrent = makePattern();
 let peLive = false;
+const peHistory = new UndoStack({ limit: 100 });
+let peCommitTimer = 0;
+// sliders fire many input events: record one step when they pause
+function peCommit(debounce = false) {
+  clearTimeout(peCommitTimer);
+  const go = () => { peHistory.commit({ cur: peCurrent, list: customPatterns.filter(p => p.id !== '__live__') }); updateUndoButtons(); };
+  if (debounce) peCommitTimer = setTimeout(go, 400); else go();
+}
+function peUndoRedo(which) {
+  clearTimeout(peCommitTimer);
+  const st = which === 'redo' ? peHistory.redo() : peHistory.undo();
+  if (st === undefined) return false;
+  peCurrent = st.cur;
+  customPatterns = [...st.list, ...customPatterns.filter(p => p.id === '__live__')];
+  savePatterns(_settingsStorage, st.list);
+  fillCueValues();
+  peFillControls();
+  peApplyLive();
+  updateUndoButtons();
+  return true;
+}
 function peFillControls() {
   const $ = id => document.getElementById(id);
   fillSelect($('pe-list'), [['', '— neues Muster —'], ...customPatterns.map(p => [p.id, p.name])],
@@ -10134,6 +9651,7 @@ function peFillControls() {
         peCurrent = sanitizePattern({ ...peCurrent, [key]: +inp.value });
         txt.textContent = `${label}: ${peCurrent[key]}`;
         peApplyLive();
+        peCommit(true);
       });
       wrap.append(txt, inp);
       box.appendChild(wrap);
@@ -10166,21 +9684,24 @@ function peStorePatterns() {
   savePatterns(_settingsStorage, customPatterns.filter(p => p.id !== '__live__'));
   fillCueValues();
   peFillControls();
+  peCommit();
 }
 {
   const $ = id => document.getElementById(id);
   peFillControls();
+  peHistory.reset({ cur: peCurrent, list: customPatterns.filter(p => p.id !== '__live__') });
   ['pe-name', 'pe-shape', 'pe-gate', 'pe-beat'].forEach(id => {
     const el = $(id);
-    if (el) el.addEventListener(id === 'pe-name' ? 'input' : 'change', () => { peReadControls(); peApplyLive(); });
+    if (el) el.addEventListener(id === 'pe-name' ? 'input' : 'change', () => { peReadControls(); peApplyLive(); peCommit(id === 'pe-name'); });
   });
   if ($('pe-list')) $('pe-list').addEventListener('change', e => {
     const found = customPatterns.find(p => p.id === e.target.value && p.id !== '__live__');
     peCurrent = found ? { ...found } : makePattern();
     peFillControls();
     peApplyLive();
+    peCommit();
   });
-  if ($('pe-new')) $('pe-new').addEventListener('click', () => { peCurrent = makePattern(); peFillControls(); peApplyLive(); });
+  if ($('pe-new')) $('pe-new').addEventListener('click', () => { peCurrent = makePattern(); peFillControls(); peApplyLive(); peCommit(); });
   if ($('pe-save')) $('pe-save').addEventListener('click', () => {
     peReadControls();
     const saved = customPatterns.filter(p => p.id !== '__live__');
@@ -10255,6 +9776,43 @@ function peStorePatterns() {
   }
 }
 
+
+// ── Undo / redo (Strg+Z / Strg+Y) for the stage builder and the pattern editor ──
+function updateUndoButtons() {
+  const set = (id, on) => { const b = document.getElementById(id); if (b) b.disabled = !on; };
+  set('btn-builder-undo', stageBuilder.history.canUndo); set('btn-builder-redo', stageBuilder.history.canRedo);
+  set('pe-undo', peHistory.canUndo); set('pe-redo', peHistory.canRedo);
+}
+{
+  const mkBtn = (id, text, title, fn) => {
+    const b = document.createElement('button');
+    b.id = id; b.className = 'tl-btn'; b.textContent = text; b.title = title;
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const clear = document.getElementById('btn-builder-clear');
+  if (clear) {
+    clear.textContent = '🗑️ Leeren';
+    clear.before(mkBtn('btn-builder-undo', '↶', 'Rückgängig (Strg+Z)', () => stageBuilder.undoRedo('undo')),
+      mkBtn('btn-builder-redo', '↷', 'Wiederholen (Strg+Y)', () => stageBuilder.undoRedo('redo')));
+  }
+  const peNew = document.getElementById('pe-new');
+  if (peNew) {
+    peNew.after(mkBtn('pe-undo', '↶', 'Rückgängig (Strg+Z)', () => peUndoRedo('undo')),
+      mkBtn('pe-redo', '↷', 'Wiederholen (Strg+Y)', () => peUndoRedo('redo')));
+  }
+  updateUndoButtons();
+  window.addEventListener('keydown', e => {
+    const which = undoKey(e);
+    if (!which) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' && document.activeElement.type === 'text' || tag === 'TEXTAREA') return; // native text undo
+    let done = false;
+    if (stageBuilder.active) done = stageBuilder.undoRedo(which);
+    else if (currentMode === 'studio') done = peUndoRedo(which);
+    if (done || stageBuilder.active || currentMode === 'studio') e.preventDefault();
+  });
+}
 
 // ── Help bar: tour, simple/pro panels, shortcut overview ──────────────
 {
@@ -10429,7 +9987,16 @@ function localBpm() {
 }
 
 const appHost = {
-  CFG, midiManager,
+  CFG, midiManager, scene, renderer,
+  dmx: {
+    fixtures: collectDmxFixtures,
+    refreshProfiles: syncDmxUI,
+    output: dmxOut,
+  },
+  stopEffects: () => {
+    showOverride.strobe = false;
+    cueState.strobe = false;
+  },
   outputLatency: () => (audioCtx ? getOutputLatency(audioCtx) : 0),
   remoteCount: () => (window.mpSystem && window.mpSystem.remotes ? window.mpSystem.remotes.length : 0),
   ensureMidi: connectMIDI,
@@ -10442,6 +10009,7 @@ const appHost = {
     setIndex: i => { playlistIndex = i; },
     refresh: updatePlaylistUI,
     next: playNextSong,
+    play: i => playPlaylistItem(i),
     set: async (items, play) => {
       if (play) await clearPlaylist();
       const cur = playlist[playlistIndex];
@@ -10494,6 +10062,8 @@ const appHost = {
       if (typeof fillCueValues === 'function') fillCueValues();
     },
     applyCfg: applySceneCfg,
+    builderDraft: () => (stageBuilder.active ? stageBuilder.fixtures : null),
+    setBuilderDraft: list => { if (Array.isArray(list)) stageBuilder.setFixtures(list); },
   },
 };
 features.load(import.meta.glob('./features/*.js', { eager: true }), appHost);
