@@ -17,3 +17,20 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Smoke test in headless Chromium
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          npx --yes wait-on -t 60000 http://localhost:4173/
+          npm run test:e2e
