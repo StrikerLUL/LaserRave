@@ -67,10 +67,6 @@ import {
     createRainStreakTexture
 } from './WeatherEffects.js';
 import { ProceduralRainSynth } from './AudioProcessor.js';
-import {
-    Output, WebMOutputFormat, StreamTarget, BufferTarget,
-    CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
-} from 'mediabunny';
 import { loadSettings, saveSettings, PERSISTED_KEYS } from './Settings.js';
 import {
     CUSTOM_PREFIX, PATTERN_SHAPES, PATTERN_GATES, makePattern, sanitizePattern, patternPose,
@@ -79,9 +75,14 @@ import {
 import { DMXOutput, DMX_DEFAULTS, describePatch } from './DMXOutput.js';
 import { FIXTURE_PROFILES } from './ArtNet.js';
 import { tierSettings, PERFORMANCE_TIERS } from './Performance.js';
+import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey, keyLabel } from './Shortcuts.js';
+import { startTour, shouldShowTour, markTourDone, loadUiLevel, saveUiLevel, tagProSections, applyUiLevel } from './Tour.js';
 import { laserPatternPose, laserPatternOpacity } from './LaserPatterns.js';
 import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
 import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
+import { headFrameParams, headSectionIntensity, stepHead, headOpacity, headHue } from './MovingHeads.js';
+import { runVideoExport } from './VideoExport.js';
+import { runAnalysisWorker as runAnalysisWorkerJob, startLyricsTranscription, setLyricsUiHook } from './AnalysisJobs.js';
 import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
 import { showKey, extractShow, applyShow, getShow, putShow, getAllShows, buildProject, parseProject } from './ShowStore.js';
@@ -4692,71 +4693,15 @@ async function analyzeSong(audioBuf, fileName) {
   }
 }
 
-let _analysisJobId = 0;
-/** Runs analyzeAudioData in src/analysis-worker.js. Resolves null if workers fail. */
+// Analysis and lyrics workers live in src/AnalysisJobs.js
 function runAnalysisWorker(mono, sampleRate) {
-  return new Promise((resolve) => {
-    let worker;
-    try {
-      worker = new Worker(new URL('./analysis-worker.js', import.meta.url), { type: 'module' });
-    } catch (e) {
-      console.warn('[Audio Analysis] Worker unavailable, analysing on main thread:', e);
-      resolve(null);
-      return;
-    }
-    const id = ++_analysisJobId;
-    const finish = (val) => { try { worker.terminate(); } catch (_) {} resolve(val); };
-    worker.onerror = (e) => { console.warn('[Audio Analysis] Worker failed, analysing on main thread:', e.message || e); finish(null); };
-    worker.onmessage = (e) => {
-      const d = e.data || {};
-      if (d.id !== id) return;
-      if (d.type === 'progress') setProgress(d.percent, `⏳ ${d.message}… ${d.percent}%`);
-      else if (d.type === 'done') finish(d.result);
-      else if (d.type === 'error') { console.warn('[Audio Analysis] Worker error:', d.message); finish(null); }
-    };
-    const copy = mono.slice(); // keep the caller's samples for the fallback path
-    worker.postMessage({ type: 'analyze', id, mono: copy, sampleRate }, [copy.buffer]);
-  });
+  return runAnalysisWorkerJob(mono, sampleRate, (pct, msg) => setProgress(pct, `⏳ ${msg}… ${pct}%`));
 }
-
-// Whisper needs time to download/load the model; the old 4 s limit ended the
-// worker before it was ever ready. Loading may take a minute on first use
-// (cached afterwards); transcription gets time relative to the song length.
-const LYRICS_LOAD_TIMEOUT_MS = 90000;
-function startLyricsTranscription(targetMap, samples, sampleRate, onDone = null) {
-  let worker;
-  try {
-    worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
-  } catch (e) {
-    console.warn('[AI Lyrics] Worker unavailable:', e);
-    return;
-  }
-  const songSec = samples.length / sampleRate;
-  let timer = setTimeout(() => { console.warn('[AI Lyrics] Model load timed out'); worker.terminate(); }, LYRICS_LOAD_TIMEOUT_MS);
-  worker.onerror = () => { clearTimeout(timer); worker.terminate(); };
-  worker.onmessage = (e) => {
-    const d = e.data || {};
-    if (d.type === 'ready') {
-      clearTimeout(timer);
-      timer = setTimeout(() => { console.warn('[AI Lyrics] Transcription timed out'); worker.terminate(); },
-                         Math.max(60000, songSec * 3000));
-      worker.postMessage({ type: 'process', audioData: samples, sampleRate }, [samples.buffer]);
-    } else if (d.type === 'done') {
-      clearTimeout(timer);
-      worker.terminate();
-      const lyrics = d.stems?.lyrics || [];
-      if (!lyrics.length) return;
-      targetMap.songLyrics = lyrics;
-      if (onDone) onDone();
-      if (songMap === targetMap) {
-        const ta = document.getElementById('param-lyrics-json');
-        if (ta) ta.value = JSON.stringify(lyrics, null, 2);
-      }
-      console.log(`[AI Lyrics] ${lyrics.length} lyric lines ready`);
-    }
-  };
-  worker.postMessage({ type: 'init' });
-}
+setLyricsUiHook((map, lyrics) => {
+  if (songMap !== map) return;
+  const ta = document.getElementById('param-lyrics-json');
+  if (ta) ta.value = JSON.stringify(lyrics, null, 2);
+});
 
 // ── Live lookup helpers ───────────────────────────────────────
 function getSongFrame() {
@@ -5963,36 +5908,108 @@ if (btnFullscreen) btnFullscreen.addEventListener('click', toggleFullscreen);
 
 document.getElementById('canvas-container').addEventListener('dblclick', toggleFullscreen);
 
-window.addEventListener('keydown', (e) => {
-  // Ignore if user is typing in an input
-  if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-
-  switch(e.key.toLowerCase()) {
-    case ' ':
-      e.preventDefault(); // Prevent scrolling
-      togglePlay();
-      break;
-    case 'f':
-      toggleFullscreen();
-      break;
-    case 'c':
-      if (document.getElementById('param-autocam')) {
-        document.getElementById('param-autocam').click();
-      }
-      break;
-    case 't':
-      if (document.getElementById('param-tvmode')) {
-        document.getElementById('param-tvmode').click();
-      }
-      break;
-    case 'h':
+// Keyboard shortcuts: assignable in the "?" overview (src/Shortcuts.js)
+let shortcutBindings = loadBindings(typeof localStorage !== 'undefined' ? localStorage : null);
+let shortcutCapture = null; // action waiting for a new key in the overview
+function runShortcut(action, down = true) {
+  switch (action) {
+    case 'playpause': if (down) togglePlay(); break;
+    case 'fullscreen': if (down) toggleFullscreen(); break;
+    case 'autocam': if (down) document.getElementById('param-autocam')?.click(); break;
+    case 'tvmode': if (down) document.getElementById('param-tvmode')?.click(); break;
+    case 'hideui': if (down) {
       const ui = document.getElementById('ui-container');
-      if (ui) {
-        ui.style.display = ui.style.display === 'none' ? 'flex' : 'none';
-      }
-      break;
+      if (ui) ui.style.display = ui.style.display === 'none' ? 'flex' : 'none';
+    } break;
+    case 'drop': if (down) handleRemoteCommand('drop'); break;
+    case 'pyro': if (down) handleRemoteCommand('pyro'); break;
+    case 'blackout': handleRemoteCommand('blackout', down); break;
+    case 'strobe': handleRemoteCommand('strobe', down); break;
+    case 'nextpattern': if (down) {
+      const all = [...Object.keys(PATTERN_IDS), ...customPatterns.filter(p => p.id !== '__live__').map(p => CUSTOM_PREFIX + p.id)];
+      const cur = showOverride.pattern || livePatternNow;
+      showOverride.pattern = all[(all.indexOf(cur) + 1) % all.length];
+    } break;
+    case 'autopattern': if (down) showOverride.pattern = null; break;
+    case 'nextcue': case 'prevcue': if (down) jumpToCue(action === 'nextcue' ? 1 : -1); break;
+    case 'help': if (down) toggleShortcutOverlay(); break;
   }
+}
+function jumpToCue(dir) {
+  const cues = (songMap && songMap.cues) || [];
+  if (!cues.length) return;
+  const now = playing ? getSyncTime() : playbackStartOffset;
+  const sorted = cues.map(c => c.time).sort((a, b) => a - b);
+  const t = dir > 0 ? sorted.find(x => x > now + 0.05) : [...sorted].reverse().find(x => x < now - 0.5);
+  if (t !== undefined) seekTo(Math.max(0, t - 0.05));
+}
+window.addEventListener('keydown', (e) => {
+  if (shortcutCapture) {
+    e.preventDefault();
+    if (e.key !== 'Escape') {
+      shortcutBindings = assignKey(shortcutBindings, shortcutCapture, e.key);
+      saveBindings(localStorage, shortcutBindings);
+    }
+    shortcutCapture = null;
+    renderShortcutOverlay();
+    return;
+  }
+  // Ignore if user is typing in an input
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const action = actionForKey(shortcutBindings, e.key);
+  if (!action) return;
+  if (e.repeat && SHORTCUT_ACTIONS[action].hold) { e.preventDefault(); return; }
+  if (e.key === ' ') e.preventDefault(); // no page scroll
+  runShortcut(action, true);
 });
+window.addEventListener('keyup', (e) => {
+  if (shortcutCapture) return;
+  const action = actionForKey(shortcutBindings, e.key);
+  if (action && SHORTCUT_ACTIONS[action].hold) runShortcut(action, false);
+});
+window.addEventListener('blur', () => { showOverride.blackout = false; showOverride.strobe = false; });
+
+function renderShortcutOverlay() {
+  const box = document.getElementById('shortcut-overlay');
+  if (!box) return;
+  const list = box.querySelector('.sc-list');
+  list.innerHTML = '';
+  for (const [action, def] of Object.entries(SHORTCUT_ACTIONS)) {
+    const row = document.createElement('div');
+    row.className = 'sc-row';
+    const name = document.createElement('span');
+    name.textContent = def.label;
+    const key = document.createElement('button');
+    key.className = 'sc-key' + (shortcutCapture === action ? ' sc-wait' : '');
+    key.textContent = shortcutCapture === action ? 'Taste drücken …' : (shortcutBindings[action] ? keyLabel(shortcutBindings[action]) : '—');
+    key.title = 'Klicken und neue Taste drücken (Esc bricht ab)';
+    key.addEventListener('click', () => { shortcutCapture = action; renderShortcutOverlay(); });
+    row.append(name, key);
+    list.appendChild(row);
+  }
+}
+function toggleShortcutOverlay(force) {
+  let box = document.getElementById('shortcut-overlay');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'shortcut-overlay';
+    box.innerHTML = '<div class="sc-card"><h3>⌨️ Tastenkürzel</h3><div class="sc-list"></div>' +
+      '<div class="sc-foot"><button class="tl-btn" id="sc-reset">Standard</button><button class="tl-btn" id="sc-close">Schließen</button></div></div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', e => { if (e.target === box) toggleShortcutOverlay(false); });
+    box.querySelector('#sc-close').addEventListener('click', () => toggleShortcutOverlay(false));
+    box.querySelector('#sc-reset').addEventListener('click', () => {
+      shortcutBindings = defaultBindings(); saveBindings(localStorage, shortcutBindings); renderShortcutOverlay();
+    });
+    box.style.display = 'none';
+  }
+  const show = force !== undefined ? force : box.style.display === 'none';
+  box.style.display = show ? 'flex' : 'none';
+  shortcutCapture = null;
+  if (show) renderShortcutOverlay();
+}
 document.getElementById('param-intensity').addEventListener('input', e => { CFG.intensity = +e.target.value; });
 document.getElementById('param-speed').addEventListener('input', e => { CFG.speed = +e.target.value; });
 document.getElementById('param-mh-intensity').addEventListener('input', e => { CFG.mhIntensity = +e.target.value; });
@@ -6738,28 +6755,16 @@ function fLerp(k, dt = frameDelta) {
     return 1 - Math.pow(1 - k, dt / FIXED_STEP);
 }
 
+const _headOpCtx = {}; // reused input for headOpacity()
 function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPeakDrop, isSilent, buildUp, section) {
     if (!mhBaseIM) return;
     const count = movingHeadObjects.length;
-    const spring = 0.07 + energy * 0.07;
-    const damp   = 0.80;
     let colorDirty = false;
-    let activeMhIntensity = CFG.mhIntensity;
-    if (section && section.type === 'intro') {
-        activeMhIntensity = 0.01;
-    } else if (section && section.type === 'outro') {
-        activeMhIntensity = 0.05;
-    } else if (section && section.type === 'drop') {
-        activeMhIntensity = Math.max(activeMhIntensity, 1.5);
-    }
-
-    // Move calculations out of loop
-    const pTimeSpeedMult = isPeakDrop ? 2.8 : 1.0;
-    const pTime = tAnim * CFG.mhSpeed * pTimeSpeedMult;
-    const sweepAmp = 1.1 + energy * 0.9 + (buildUp > 0.5 ? 0.6 : 0) + (isPeakDrop ? 1.8 : 0);
-    const tiltBase = Math.PI * 0.38;
-    const tiltAmp = 0.25 + vocals * 0.35 + drums * 0.2;
-    const tiltBuildUpMod = buildUp * 0.3 + (isPeakDrop ? 0.25 : 0);
+    const activeMhIntensity = headSectionIntensity(section, CFG.mhIntensity);
+    const hp = headFrameParams({ tAnim, energy, vocals, drums, buildUp, isPeakDrop, mhSpeed: CFG.mhSpeed });
+    _headOpCtx.playing = playing; _headOpCtx.isSilent = isSilent; _headOpCtx.vocals = vocals;
+    _headOpCtx.drums = drums; _headOpCtx.flashDecay = beatState.flashDecay;
+    _headOpCtx.intensity = activeMhIntensity; _headOpCtx.studio = currentMode === 'studio';
 
     for (let i = 0; i < count; i++) {
         const mh  = movingHeadObjects[i];
@@ -6767,35 +6772,8 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
         
         dummy.scale.set(1, 1, 1);
 
-        // ── PAN spring (left/right sweep) ─────────────────────────────
-        const panStagger  = (i * 0.41 + (i % 7) * 0.27);
-        const panTarget = Math.sin(pTime * 0.55 + panStagger) * Math.PI * 0.7 * sweepAmp;
-        const panAcc = (panTarget - hs.pan) * spring;
-        hs.panVel = (hs.panVel + panAcc) * damp;
-        hs.pan   += hs.panVel;
-
-        // ── TILT spring (up/down) — positive tilt = beam aims downward ──
-        const tiltOsc  = Math.cos(pTime * 0.75 + i * 0.6 + panStagger * 0.5);
-        let tiltTarget = tiltBase + tiltOsc * tiltAmp - tiltBuildUpMod;
-        // Hard clamp: 0.05 rad (near-horizontal, toward audience) to 1.2 rad (steeply down)
-        tiltTarget = Math.max(0.05, Math.min(1.2, tiltTarget + kick * 0.15));
-
-        const tiltAcc = (tiltTarget - hs.tilt) * spring;
-        hs.tiltVel = (hs.tiltVel + tiltAcc) * damp;
-        hs.tilt   += hs.tiltVel;
-
-        // ── ADSR envelope ─────────────────────────────────────────────
-        if (beatState.isTransient) hs.adsrState = 1.0;
-        else hs.adsrState = Math.max(energy * 0.18, hs.adsrState * 0.87);
-
-        // ── Opacity ───────────────────────────────────────────────────
-        let mhOp = 0;
-        if (!playing || isSilent) {
-            mhOp = 0.60 * activeMhIntensity;
-        } else {
-            mhOp = Math.min(1.0, vocals * 1.1 + drums * 0.45 + beatState.flashDecay * 0.45 + hs.adsrState * 0.6) * activeMhIntensity;
-        }
-        if (currentMode === 'studio') mhOp = Math.max(mhOp, 0.60);
+        stepHead(hs, i, hp, kick, energy, beatState.isTransient);
+        const mhOp = headOpacity(hs, _headOpCtx);
 
         // ── Matrices (always absolute — no accumulation drift) ─────────
         // 1. Base housing (sits on truss)
@@ -6825,8 +6803,7 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
 
         // ── Colour (avoid new THREE.Color every frame) ────────────────
         if (CFG.theme === 'dynamic') {
-            const hBase = sectionLaserHues[i % Math.max(sectionLaserHues.length, 1)] || (200 + i * 40 + t * 12) % 360;
-            const h = (hBase + i * 3 + kick * 25) % 360;
+            const h = headHue(i, t, kick, sectionLaserHues);
             _col1.setHSL(h / 360, 0.95, 0.42 * mhOp + 0.04);
             _col2.copy(_col1).multiplyScalar(0.18);
         } else {
@@ -6840,8 +6817,7 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
         colorDirty = true;
         if (CFG.dmx && CFG.dmx.enabled) {
             if (CFG.theme === 'dynamic') {
-                const hBase = sectionLaserHues[i % Math.max(sectionLaserHues.length, 1)] || (200 + i * 40 + t * 12) % 360;
-                _dmxCol.setHSL(((hBase + i * 3 + kick * 25) % 360) / 360, 0.95, 0.5);
+                _dmxCol.setHSL(headHue(i, t, kick, sectionLaserHues) / 360, 0.95, 0.5);
             } else {
                 const cols = CFG.themes[CFG.theme];
                 _dmxCol.set(cols[i % cols.length]);
@@ -8937,158 +8913,42 @@ if (elPhotoSave) {
     });
 }
 
+// 4K video export (src/VideoExport.js). The exporter drives the show frame by
+// frame through these hooks, so it can live outside main.js.
 document.getElementById('btn-render').addEventListener('click', async () => {
     if (!audioBuffer) return;
-    
-    // Stop live
     if (playing) togglePlay();
-    isRecording = true;
-    isOfflineRendering = true;
-    
-    const ui = document.getElementById('render-overlay');
-    const prog = document.getElementById('render-progress-fill');
-    const stat = document.getElementById('render-status-text');
-    const eta = document.getElementById('render-eta');
-    ui.style.display = 'flex';
-    
-    // Setup 4K Offline Canvas
-    const R_WIDTH = 3840;
-    const R_HEIGHT = 2160;
-    const fps = 60;
-    const motionBlurSamples = 1;
-    const totalFrames = Math.floor(audioBuffer.duration * fps);
-    
-    stat.innerText = `Preparing 4K Engine... [0 / ${totalFrames} frames]`;
-    
-    // Real WebM file (Mediabunny muxer): the frames used to be written as
-    // raw VP8 chunks without a container or sound, which players could not open.
-    const abortExport = (msg) => {
-        if (msg) alert(msg);
-        ui.style.display = 'none';
-        playing = false;
-        isRecording = false;
-        isOfflineRendering = false;
-        animate();
-    };
-
-    let videoCodec = null;
-    try {
-        for (const c of ['vp9', 'vp8', 'av1']) {
-            if (await canEncodeVideo(c, { width: R_WIDTH, height: R_HEIGHT, frameRate: fps, bitrate: 40e6 })) { videoCodec = c; break; }
-        }
-    } catch (e) { console.warn('[4K Export] codec check failed', e); }
-    if (!videoCodec) {
-        abortExport("4K Export / WebCodecs is not supported in this browser.");
-        return;
-    }
-
-    let writableStream = null;
-    try {
-        if (window.showSaveFilePicker) {
-            const fileHandle = await window.showSaveFilePicker({
-                suggestedName: 'lasershow_4k_export.webm',
-                types: [{ description: 'WebM Video', accept: { 'video/webm': ['.webm'] } }],
-            });
-            writableStream = await fileHandle.createWritable();
-        } else {
-            console.warn("showSaveFilePicker not supported. Falling back to RAM. May cause Out of Memory.");
-            alert("Heads up: your browser cannot stream the recording straight to disk, so it is held in memory instead. Long recordings may run out of memory. Chrome or Edge is recommended.");
-        }
-    } catch (e) {
-        console.warn("User cancelled save prompt", e);
-        abortExport();
-        return;
-    }
-
-    // Resize renderer for 4K
-    renderer.setSize(R_WIDTH, R_HEIGHT);
-
-    const target = writableStream ? new StreamTarget(writableStream, { chunked: true }) : new BufferTarget();
-    const output = new Output({ format: new WebMOutputFormat(), target });
-    const canvasSource = new CanvasSource(renderer.domElement, { codec: videoCodec, bitrate: 40e6 });
-    output.addVideoTrack(canvasSource, { frameRate: fps });
-
-    // Sound track (skipped for "TikTok Mode (no audio)" or a placeholder buffer)
-    const silentExport = document.getElementById('param-tiktok-silent')?.checked;
-    let audioSource = null;
-    if (!silentExport && typeof AudioBuffer !== 'undefined' && audioBuffer instanceof AudioBuffer) {
-        try {
-            if (await canEncodeAudio('opus', { numberOfChannels: audioBuffer.numberOfChannels, sampleRate: audioBuffer.sampleRate, bitrate: 192e3 })) {
-                audioSource = new AudioBufferSource({ codec: 'opus', bitrate: 192e3 });
-                output.addAudioTrack(audioSource);
-            }
-        } catch (e) { console.warn('[4K Export] audio track skipped', e); }
-    }
-
-    const startRealTime = performance.now();
-    let exportOk = false;
-
-    try {
-        await output.start();
-        if (audioSource) {
-            await audioSource.add(audioBuffer);
-            audioSource.close();
-        }
-
-        for (let f = 0; f < totalFrames; f++) {
-            const frameTime = f / fps;
-
-            // Setup internal time variables to fake the playhead
+    await runVideoExport({
+        audioBuffer,
+        canvas: renderer.domElement,
+        width: 3840, height: 2160, fps: 60,
+        silent: !!document.getElementById('param-tiktok-silent')?.checked,
+        ui: {
+            overlay: document.getElementById('render-overlay'),
+            progress: document.getElementById('render-progress-fill'),
+            status: document.getElementById('render-status-text'),
+            eta: document.getElementById('render-eta'),
+        },
+        begin() {
+            isRecording = true;
+            isOfflineRendering = true;
+            renderer.setSize(3840, 2160);
+        },
+        renderFrame(frameTime) {
             playbackStartCtxTime = audioCtx.currentTime;
             playbackStartOffset = frameTime;
-            playing = true; // force simulate live behavior
-
-            for (let s = 0; s < motionBlurSamples; s++) {
-                playbackStartOffset = frameTime + (s / motionBlurSamples) * (1 / fps);
-                animate();
-            }
-
-            // Encodes the canvas; awaiting respects the encoder's backpressure
-            await canvasSource.add(frameTime, 1 / fps, { keyFrame: f % (fps * 2) === 0 });
-
-            if (f % 5 === 0) {
-                const pct = (f / totalFrames) * 100;
-                prog.style.width = pct + '%';
-                stat.innerText = `Rendering: ${f} / ${totalFrames} frames`;
-
-                const elapsed = (performance.now() - startRealTime) / 1000;
-                const tpf = elapsed / (f + 1);
-                eta.innerText = `ETA: ${Math.round((totalFrames - f) * tpf)} seconds`;
-
-                // Yield to browser to update UI
-                await new Promise(r => setTimeout(r, 0));
-            }
-        }
-
-        stat.innerText = `Finalizing video file...`;
-        canvasSource.close();
-        await output.finalize(); // also closes the file stream
-        exportOk = true;
-    } catch (e) {
-        console.error("4K render loop failed:", e);
-        try { await output.cancel(); } catch (_) {}
-        alert("Render failed. This browser does not fully support WebCodecs or canvas export.");
-    }
-
-    if (exportOk && !writableStream && target.buffer) {
-        const blob = new Blob([target.buffer], { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `lasershow_4k_export.webm`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-    }
-
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    if (glComposer) glComposer.setSize(window.innerWidth, window.innerHeight);
-    ui.style.display = 'none';
-    playing = false;
-    isRecording = false;
-    isOfflineRendering = false;
-    animate(); // Restart real-time loop
+            playing = true; // simulate live playback
+            animate();
+        },
+        end() {
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            if (glComposer) glComposer.setSize(window.innerWidth, window.innerHeight);
+            playing = false;
+            isRecording = false;
+            isOfflineRendering = false;
+            animate(); // restart the real-time loop
+        },
+    });
 });
 
 // ─────────────────────────────────────────────
@@ -9270,6 +9130,10 @@ function handleRemoteCommand(action, value) {
             break;
         }
         case 'playpause': togglePlay(); break;
+        case 'pattern': showOverride.pattern = (!value || value === 'auto') ? null : String(value); sendRemoteInfo(); break;
+        case 'cue-next': jumpToCue(1); break;
+        case 'cue-prev': jumpToCue(-1); break;
+        case 'hello': sendRemoteInfo(); break;
         default: break;
     }
 }
@@ -10498,6 +10362,79 @@ showTools = initShowTools({
   },
 });
 updatePlaylistUI();
+
+// ── Help bar: tour, simple/pro panels, shortcut overview ──────────────
+{
+  const store = typeof localStorage !== 'undefined' ? localStorage : null;
+  tagProSections(document);
+  let uiLevel = loadUiLevel(store);
+  applyUiLevel(document, uiLevel);
+  const header = document.querySelector('#ui-container header') || document.querySelector('header');
+  if (header) {
+    const bar = document.createElement('div');
+    bar.id = 'help-bar';
+    const mk = (id, text, title, fn) => {
+      const b = document.createElement('button');
+      b.id = id; b.className = 'tl-btn'; b.textContent = text; b.title = title;
+      b.addEventListener('click', fn);
+      bar.appendChild(b);
+      return b;
+    };
+    const lvl = mk('btn-ui-level', '', 'Profi-Einstellungen (DMX, Leistung, Bühnenlicht, Pyro, Pattern-Editor …) aus- oder einblenden', () => {
+      uiLevel = uiLevel === 'simple' ? 'pro' : 'simple';
+      saveUiLevel(store, uiLevel);
+      applyUiLevel(document, uiLevel);
+      lvl.textContent = uiLevel === 'simple' ? '🟢 Einfach' : '🛠 Profi';
+    });
+    lvl.textContent = uiLevel === 'simple' ? '🟢 Einfach' : '🛠 Profi';
+    mk('btn-help-keys', '⌨️ ?', 'Tastenkürzel anzeigen und ändern', () => toggleShortcutOverlay());
+    mk('btn-help-tour', '🧭 Tour', 'Kurze Einführung starten', () => runTour());
+    header.appendChild(bar);
+  }
+  function runTour() {
+    startTour(document, {
+      switchTab: name => { if (currentMode !== name) switchMode(name); },
+      onEnd: () => markTourDone(store),
+    });
+  }
+  if (shouldShowTour(store) && !new URLSearchParams(location.search).has('join')) setTimeout(runTour, 1200);
+}
+
+// ── Phone remote: send it the pattern list, handle pattern / cue commands ──
+function remotePatternList() {
+  return [
+    { value: 'auto', label: 'Auto' },
+    ...Object.keys(PATTERN_IDS).map(k => ({ value: k, label: k })),
+    ...customPatterns.filter(p => p.id !== '__live__').map(p => ({ value: CUSTOM_PREFIX + p.id, label: '★ ' + p.name })),
+  ];
+}
+function sendRemoteInfo() {
+  const mp = window.mpSystem;
+  if (!mp || !mp.remotes || !mp.remotes.length) return;
+  const cues = (songMap && songMap.cues) || [];
+  const info = { type: 'remote-info', patterns: remotePatternList(), cues: cues.length, pattern: showOverride.pattern || 'auto' };
+  for (const c of mp.remotes) { try { if (c.open) c.send(info); } catch (e) { /* closed */ } }
+}
+setInterval(sendRemoteInfo, 3000);
+
+// Remember which panel sections were folded in
+{
+  const KEY = 'laserrave.collapsed.v1';
+  let folded = [];
+  try { folded = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { folded = []; }
+  const labelKey = l => (l.textContent || '').trim().slice(0, 60);
+  document.querySelectorAll('.controls-section-label').forEach(label => {
+    const grid = label.nextElementSibling;
+    if (folded.includes(labelKey(label)) && grid && grid.classList.contains('controls-grid')) {
+      label.classList.add('collapsed');
+      grid.classList.add('collapsed');
+    }
+    label.addEventListener('click', () => setTimeout(() => {
+      const now = [...document.querySelectorAll('.controls-section-label.collapsed')].map(labelKey);
+      try { localStorage.setItem(KEY, JSON.stringify(now)); } catch (e) { /* private mode */ }
+    }, 0));
+  });
+}
 
 // ── Project export / import (all shows, custom patterns, settings) ─────
 function setProjectStatus(msg) {

@@ -31,7 +31,7 @@ function el(tag, props = {}, children = []) {
     for (const c of [].concat(children)) if (c != null) e.append(c);
     return e;
 }
-const sectionLabel = text => el('div', { className: 'controls-section-label', textContent: text });
+const sectionLabel = (text, pro = false) => el('div', { className: 'controls-section-label' + (pro ? ' pro-only' : ''), textContent: text });
 const small = (text, id) => el('small', { id: id || '', textContent: text, style: 'color:#aaa; font-size:0.7rem; display:block;' });
 function download(name, text, type = 'application/json') {
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
@@ -231,8 +231,8 @@ export function initShowTools(host) {
     const applyLink = () => { if (sync.link) linkClient.connect(sync.linkUrl); else linkClient.disconnect(); };
 
     const syncSection = [
-        sectionLabel('⏱️ Timecode & Sync (DJ-Software, DAW, Lichtpult)'),
-        el('div', { className: 'controls-grid', id: 'sync-section' }, [
+        sectionLabel('⏱️ Timecode & Sync (DJ-Software, DAW, Lichtpult)', true),
+        el('div', { className: 'controls-grid pro-only', id: 'sync-section' }, [
             el('div', { className: 'control-group' }, [
                 check('param-mtc-in', 'MIDI-Timecode (MTC) folgen', 'mtcIn', 'Der Song springt, startet und stoppt mit dem eingehenden Timecode', ensureMidi),
                 el('div', { style: 'display:flex; gap:6px; align-items:center; font-size:0.72rem;' }, ['Versatz (s)', offInp]),
@@ -358,8 +358,8 @@ export function initShowTools(host) {
         });
     }
     const camSection = [
-        sectionLabel('🎥 Kamerafahrt (Live & Video-Export)'),
-        el('div', { className: 'controls-grid', id: 'campath-section' }, [
+        sectionLabel('🎥 Kamerafahrt (Live & Video-Export)', true),
+        el('div', { className: 'controls-grid pro-only', id: 'campath-section' }, [
             el('div', { className: 'control-group' }, [
                 el('label', { style: 'cursor:pointer; display:flex; align-items:center; gap:0.4rem;' }, [camEnable, 'Kamerafahrt abspielen (auch im 4K-Export)']),
                 el('div', { style: 'display:flex; gap:5px; align-items:center; margin-top:4px;' }, [

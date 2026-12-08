@@ -14,11 +14,33 @@ function connect(roomId) {
     const peer = new Peer();
     peer.on('open', () => {
         conn = peer.connect(roomId, { reliable: true, metadata: { role: 'remote' } });
-        conn.on('open', () => { setStatus(`Verbunden mit ${roomId}`, '#00ffaa'); joinEl.style.display = 'none'; });
+        conn.on('open', () => { setStatus(`Verbunden mit ${roomId}`, '#00ffaa'); joinEl.style.display = 'none'; send('hello'); });
+        conn.on('data', data => { if (data && data.type === 'remote-info') renderInfo(data); });
         conn.on('close', () => { setStatus('Verbindung getrennt', '#ff5577'); joinEl.style.display = 'block'; });
         conn.on('error', () => setStatus('Fehler bei der Verbindung', '#ff5577'));
     });
     peer.on('error', (e) => { setStatus('Fehler: ' + (e.type || e.message), '#ff5577'); joinEl.style.display = 'block'; });
+}
+
+let lastPatternsKey = '';
+function renderInfo(info) {
+    const box = document.getElementById('patterns');
+    const cueCount = document.getElementById('cue-count');
+    if (cueCount) cueCount.textContent = info.cues ? `· ${info.cues} Cues im Song` : '';
+    if (!box || !Array.isArray(info.patterns)) return;
+    const key = info.patterns.map(p => p.value).join('|');
+    if (key !== lastPatternsKey) {
+        lastPatternsKey = key;
+        box.innerHTML = '';
+        for (const p of info.patterns.slice(0, 60)) {
+            const b = document.createElement('button');
+            b.textContent = String(p.label).slice(0, 24);
+            b.dataset.value = String(p.value);
+            b.addEventListener('click', () => send('pattern', b.dataset.value));
+            box.appendChild(b);
+        }
+    }
+    box.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.value === info.pattern));
 }
 
 function send(action, value = null) {
