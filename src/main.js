@@ -69,12 +69,12 @@ import {
     Output, WebMOutputFormat, StreamTarget, BufferTarget,
     CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
-import { loadSettings, saveSettings } from './Settings.js';
+import { loadSettings, saveSettings, PERSISTED_KEYS } from './Settings.js';
 import {
     CUSTOM_PREFIX, PATTERN_SHAPES, PATTERN_GATES, makePattern, sanitizePattern, patternPose,
     upsertPattern, uniqueId, loadPatterns, savePatterns, isCustomPattern, findCustomPattern,
 } from './PatternEditor.js';
-import { DMXOutput, DMX_DEFAULTS } from './DMXOutput.js';
+import { DMXOutput, DMX_DEFAULTS, describePatch } from './DMXOutput.js';
 import { FIXTURE_PROFILES } from './ArtNet.js';
 import { tierSettings, PERFORMANCE_TIERS } from './Performance.js';
 import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey, keyLabel } from './Shortcuts.js';
@@ -84,11 +84,13 @@ import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
 import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
 import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
+import { showKey, extractShow, applyShow, getShow, putShow, getAllShows, buildProject, parseProject } from './ShowStore.js';
 import {
     analyzeAudioData,
     makeLissajous,
     makeGridBeats,
     makeFallbackSongMap,
+    suggestDoubleTempo,
     getDropStartTimes,
     shiftBeatGrid,
     rotateDownbeat,
@@ -4419,10 +4421,10 @@ async function clearPlaylist() {
   songMap = null;
   waveformValid = false;
   
-  document.getElementById('track-name').textContent = 'No track loaded';
+  document.getElementById('track-name').textContent = 'Kein Song geladen';
   const btnPP = document.getElementById('btn-play-pause');
   if (btnPP) {
-    btnPP.textContent = 'Play';
+    btnPP.textContent = 'Abspielen';
     btnPP.disabled = true;
   }
   const btnR = document.getElementById('btn-render');
@@ -4638,7 +4640,14 @@ async function analyzeSong(audioBuf, fileName) {
     // Optional non-blocking Whisper lyrics. The lyrics are attached to THIS
     // song's map, so switching songs meanwhile cannot mix them up.
     result.cacheKey = cacheKey;
+    result.fileName = fileName || '';
     putCachedAnalysis(cacheKey, result).catch(() => {});
+    // Cues and grid corrections live in their own store and survive cache
+    // eviction and re-analysis.
+    try {
+        const show = await getShow(showKey(cacheKey));
+        if (show) { applyShow(result, show); console.log(`[Show] ${(show.cues || []).length} cues restored`); }
+    } catch (e) { /* no IndexedDB */ }
     if (lyricSamples && !(result.songLyrics && result.songLyrics.length)) {
         startLyricsTranscription(result, lyricSamples, sr, () => putCachedAnalysis(cacheKey, result));
     }
@@ -4654,6 +4663,7 @@ async function analyzeSong(audioBuf, fileName) {
     waveformValid = false;
     updateTimeline();
 
+    result.tempoHint = result.gridEdited ? null : suggestDoubleTempo(result);
     const drops = result.sections.filter(s => s.isDropStart).length;
     console.log(`[Audio Analysis] ${result.beats.length} beats @ ${result.bpm} BPM, ${result.sections.length} sections, ${drops} drops`);
     return result;
@@ -4964,7 +4974,7 @@ async function startLiveInput() {
   playing = true;
   setLiveInputButton();
   const pp = document.getElementById('btn-play-pause');
-  if (pp) pp.textContent = 'Play';
+  if (pp) pp.textContent = 'Abspielen';
   console.log('[Live Input] started');
 }
 
@@ -5028,7 +5038,7 @@ async function togglePlay() {
     if (source) source.stop();
     if (pendingCrossfadeSource) { try { pendingCrossfadeSource.stop(); } catch (_) {} pendingCrossfadeSource = null; crossfadeBusy = false; }
     playing = false;
-    document.getElementById('btn-play-pause').textContent = 'Play';
+    document.getElementById('btn-play-pause').textContent = 'Abspielen';
     if (videoObj) videoObj.pause();
   } else {
     if (audioCtx) {
@@ -5785,7 +5795,13 @@ function applyGridEdit(fn) {
   _dropTimesCache = { map: null, times: [] };
   waveformValid = false;
   updateTimeline();
+  songMap.gridEdited = true;
   if (songMap.cacheKey) putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {});
+  saveShowNow();
+}
+function saveShowNow() {
+  if (!songMap || !songMap.cacheKey) return;
+  putShow(showKey(songMap.cacheKey), extractShow(songMap, songMap.fileName)).catch(() => {});
 }
 const _gridBtn = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', () => applyGridEdit(fn)); };
 _gridBtn('btn-grid-earlier', () => { songMap.beats = shiftBeatGrid(songMap.beats, -0.01, audioBuffer.duration, songMap.hopSec); });
@@ -5793,6 +5809,7 @@ _gridBtn('btn-grid-later',   () => { songMap.beats = shiftBeatGrid(songMap.beats
 _gridBtn('btn-grid-rotate',  () => { songMap.beats = rotateDownbeat(songMap.beats, 1, songMap.hopSec); });
 _gridBtn('btn-grid-half',    () => { songMap.beats = scaleBeatGrid(songMap.beats, 0.5, songMap.hopSec); });
 _gridBtn('btn-grid-double',  () => { songMap.beats = scaleBeatGrid(songMap.beats, 2, songMap.hopSec); });
+_gridBtn('btn-tempo-hint',   () => { songMap.beats = scaleBeatGrid(songMap.beats, 2, songMap.hopSec); songMap.tempoHint = null; });
 _gridBtn('btn-grid-drop',    () => { toggleDropAt(songMap.sections, playing ? getSyncTime() : playbackStartOffset); });
 
 const btnLiveInput = document.getElementById('btn-live-input');
@@ -5848,6 +5865,7 @@ function fillCueValues() {
 function cueTimeLabel(t) { return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`; }
 function saveCues() {
   if (songMap && songMap.cacheKey) putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {});
+  saveShowNow();
   renderCueList();
   waveformValid = false;
   updateTimeline();
@@ -6257,7 +6275,7 @@ export function updateSelectionUI() {
       if (selectedLasers.length > 1) {
           document.getElementById('lbl-selected-laser').textContent = `${selectedLasers.length} Lasers selected`;
       } else {
-          document.getElementById('lbl-selected-laser').textContent = 'None';
+          document.getElementById('lbl-selected-laser').textContent = 'Keine';
       }
   }
   if (typeof updateInspectorUI === 'function') updateInspectorUI();
@@ -6462,7 +6480,7 @@ document.getElementById('btn-load-scene').addEventListener('change', (e) => {
             }
         } catch (err) {
             console.error('Failed to load scene', err);
-            alert('Failed to load scene file.');
+            alert('Szenen-Datei konnte nicht geladen werden.');
         }
     };
     reader.readAsText(file);
@@ -6694,6 +6712,12 @@ function updateTimeline() {
     ? ` → ${isCustomPattern(_lpd.currentPattern)
           ? '★ ' + ((findCustomPattern(customPatterns, _lpd.currentPattern) || {}).name || 'eigenes Muster')
           : _lpd.currentPattern}` : '';
+  const tempoHintBtn = document.getElementById('btn-tempo-hint');
+  if (tempoHintBtn) {
+    const h = songMap && !songMap.gridEdited && songMap.tempoHint;
+    tempoHintBtn.style.display = h && h.suggest ? '' : 'none';
+    if (h && h.suggest) tempoHintBtn.textContent = `${Math.round(songMap.bpm)} BPM → ${Math.round(songMap.bpm * 2)}?`;
+  }
   document.getElementById('tl-section').textContent = activeSec 
     ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
   
@@ -6759,6 +6783,7 @@ let lastFrameTs  = 0;          // performance.now() of the previous frame
 let frameDelta   = FIXED_STEP; // seconds since the previous frame
 let deltaScale   = 1;          // frameDelta / FIXED_STEP — multiplier for per-frame constants
 let smoothedFPS  = 60;
+let realFrameDelta = 0; // unclamped seconds since the previous frame (0 offline)
 
 /**
  * Frame-rate independent lerp factor.
@@ -7292,8 +7317,8 @@ function reportFrameError(e) {
         bar.id = 'render-error-bar';
         bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;' +
             'background:#7a1020;color:#fff;font:12px/1.5 system-ui,sans-serif;padding:8px 12px;';
-        bar.textContent = 'Rendering error: ' + (e && e.message ? e.message : String(e)) +
-            ' — the view keeps running in a reduced mode. See the browser console (F12) for details.';
+        bar.textContent = 'Darstellungsfehler: ' + (e && e.message ? e.message : String(e)) +
+            ' – die Ansicht läuft vereinfacht weiter. Details in der Browser-Konsole (F12).';
         document.body.appendChild(bar);
     }
 }
@@ -7328,13 +7353,22 @@ function animateFrame() {
       const nowTs = performance.now();
       if (lastFrameTs === 0) {
           frameDelta = FIXED_STEP;
+          realFrameDelta = 0;
       } else {
-          frameDelta = Math.min((nowTs - lastFrameTs) / 1000, MAX_STEP);
+          realFrameDelta = (nowTs - lastFrameTs) / 1000;
+          frameDelta = Math.min(realFrameDelta, MAX_STEP);
       }
       lastFrameTs = nowTs;
   }
   deltaScale = frameDelta / FIXED_STEP;
-  smoothedFPS += ((1 / Math.max(frameDelta, 1e-4)) - smoothedFPS) * 0.05;
+  // FPS from the real (unclamped) frame time; frameDelta is capped at 1/15 s
+  // for the animation, so it cannot show how slow a weak machine really is.
+  // Gaps over 1 s (tab in the background) are ignored. Time-based smoothing
+  // (~0.5 s) reacts the same at 10 and at 144 fps.
+  if (realFrameDelta > 0 && realFrameDelta < 1) {
+      const a = 1 - Math.exp(-realFrameDelta / 0.5);
+      smoothedFPS += (1 / Math.max(realFrameDelta, 1e-4) - smoothedFPS) * a;
+  }
 
   frameCount++;
   resetBeamPool();
@@ -8354,7 +8388,7 @@ function animateFrame() {
 
     if ((CFG.performanceTier || 'auto') === 'auto') {
         if (appliedTier !== 'auto') applyPerformanceTier(true);
-        updateDynamicLOD(frameDelta);
+        if (realFrameDelta > 0 && realFrameDelta < 1) updateDynamicLOD(realFrameDelta);
     } else if (appliedTier !== CFG.performanceTier) applyPerformanceTier(true);
     if (CFG.dmx && (CFG.dmx.enabled || dmxOut.state !== 'off')) dmxOut.update(performance.now(), CFG.dmx, collectDmxFixtures);
 
@@ -9180,10 +9214,10 @@ if (btnLoadPreset) {
         initMovingHeads(CFG.stageSize === 'large' ? 120 : 20);
         initPyroSystems();
         updateGoboCanvas(CFG.theme);
-        alert('Preset loaded!');
+        alert('Preset geladen!');
       } catch(err) {
         console.error('Error loading preset', err);
-        alert('Failed to load preset');
+        alert('Preset konnte nicht geladen werden.');
       }
     };
     reader.readAsText(file);
@@ -9220,7 +9254,7 @@ async function mpHandleReceivedAudio(file) {
         await loadAudio(file);
         const tn = document.getElementById('track-name');
         if (tn) tn.textContent = file.name;
-        if (mpStatus) mpStatus.textContent = 'Connected to VJ Host! Synced.';
+        if (mpStatus) mpStatus.textContent = 'Mit dem VJ-Host verbunden, synchron.';
     } finally {
         mpAudioLoading = false;
     }
@@ -9326,11 +9360,11 @@ function showRoomLinks(id) {
 
 if (btnMpHost) {
     btnMpHost.addEventListener('click', async () => {
-        if (mpStatus) mpStatus.textContent = 'Starting Host...';
+        if (mpStatus) mpStatus.textContent = 'Raum wird geöffnet …';
         window.mpSystem = new Multiplayer(true);
         window.mpSystem.onConnectedAsHost = (id) => {
             if (mpStatus) {
-                mpStatus.textContent = `Hosting Room: ${id} (Send to friends!)`;
+                mpStatus.textContent = `Raum offen: ${id} (an Freunde schicken!)`;
                 mpStatus.style.color = '#00ffaa';
             }
             if (inputMpRoom) inputMpRoom.style.display = 'none';
@@ -9367,7 +9401,7 @@ if (btnMpHost) {
         try {
             await window.mpSystem.init();
         } catch (err) {
-            if (mpStatus) mpStatus.textContent = 'Error hosting room.';
+            if (mpStatus) mpStatus.textContent = 'Raum konnte nicht geöffnet werden.';
             console.error(err);
         }
     });
@@ -9384,7 +9418,7 @@ if (btnMpJoin) {
         const roomId = inputMpRoom.value.trim();
         if (!roomId) return;
 
-        if (mpStatus) mpStatus.textContent = 'Joining Room...';
+        if (mpStatus) mpStatus.textContent = 'Trete dem Raum bei …';
         window.mpSystem = new Multiplayer(false, roomId);
         // These receive handlers were never assigned, so a client connected but
         // got no song, no settings and no playback sync from the host.
@@ -9394,7 +9428,7 @@ if (btnMpJoin) {
 
         window.mpSystem.onConnectedAsClient = () => {
             if (mpStatus) {
-                mpStatus.textContent = 'Connected to VJ Host! Waiting for Audio...';
+                mpStatus.textContent = 'Mit dem VJ-Host verbunden, warte auf Audio …';
                 mpStatus.style.color = '#00aaff';
             }
             inputMpRoom.style.display = 'none';
@@ -9417,7 +9451,7 @@ if (btnMpJoin) {
         try {
             await window.mpSystem.init();
         } catch (err) {
-            if (mpStatus) mpStatus.textContent = 'Error joining room.';
+            if (mpStatus) mpStatus.textContent = 'Beitritt fehlgeschlagen.';
             console.error(err);
         }
     });
@@ -9721,7 +9755,7 @@ const btnBuilderSave = document.getElementById('btn-builder-save');
 if (btnBuilderSave) {
     btnBuilderSave.addEventListener('click', () => {
         saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
-        alert('Custom layout saved to localStorage!');
+        alert('Eigener Aufbau gespeichert!');
     });
 }
 
@@ -9907,10 +9941,10 @@ function updateMidiStatusUI() {
     if (midiDeviceListEl) {
         if (midiManager.inputs.length > 0) {
             const names = midiManager.inputs.map(i => i.name).join(', ');
-            midiDeviceListEl.textContent = `Connected Inputs (${midiManager.inputs.length}): ${names}`;
+            midiDeviceListEl.textContent = `Verbundene Eingänge (${midiManager.inputs.length}): ${names}`;
             midiDeviceListEl.style.color = '#00ffcc';
         } else {
-            midiDeviceListEl.textContent = 'Detected Inputs: None (Connect a USB MIDI Controller)';
+            midiDeviceListEl.textContent = 'Erkannte Eingänge: keine (USB-MIDI-Controller anschließen)';
             midiDeviceListEl.style.color = '#888';
         }
     }
@@ -10183,12 +10217,10 @@ function fillSelect(sel, entries, value) {
 function dmxPatchInfo() {
   const el = document.getElementById('dmx-patch-info');
   if (!el) return;
-  const lp = FIXTURE_PROFILES[CFG.dmx.laserProfile], mp = FIXTURE_PROFILES[CFG.dmx.mhProfile];
-  const lEnd = CFG.dmx.laserStart + laserObjects.length * lp.channels.length - 1;
-  const mStart = CFG.dmx.mhStart > 0 ? CFG.dmx.mhStart : lEnd + 1;
-  const mEnd = mStart + movingHeadObjects.length * mp.channels.length - 1;
-  el.textContent = `${laserObjects.length} Laser: Kanal ${CFG.dmx.laserStart}–${lEnd} · ${movingHeadObjects.length} Moving Heads: ${movingHeadObjects.length ? `${mStart}–${mEnd}` : '–'}` +
-    (Math.max(lEnd, mEnd) > 512 ? ' · Achtung: passt nicht ganz in ein Universe' : '');
+  const d = describePatch(laserObjects.length, movingHeadObjects.length, CFG.dmx);
+  el.textContent = `${d.lasers} Laser: ${d.laserRange} · ${d.heads} Moving Heads: ${d.headRange} · ` +
+    `${d.universes} Universe${d.universes === 1 ? '' : 's'}` +
+    (d.universes > (CFG.dmx.maxUniverses || 8) ? ` (nur die ersten ${CFG.dmx.maxUniverses || 8} werden gesendet, Anzahl begrenzen)` : '');
 }
 function syncDmxUI() {
   const d = CFG.dmx;
@@ -10198,6 +10230,8 @@ function syncDmxUI() {
   if ($('param-dmx-universe')) $('param-dmx-universe').value = String(d.universe);
   if ($('param-dmx-laser-start')) $('param-dmx-laser-start').value = String(d.laserStart);
   if ($('param-dmx-mh-start')) $('param-dmx-mh-start').value = String(d.mhStart);
+  if ($('param-dmx-max-lasers')) $('param-dmx-max-lasers').value = String(d.maxLasers || 0);
+  if ($('param-dmx-max-heads')) $('param-dmx-max-heads').value = String(d.maxHeads || 0);
   const profiles = Object.entries(FIXTURE_PROFILES).map(([k, p]) => [k, p.label]);
   fillSelect($('param-dmx-laser-profile'), profiles, d.laserProfile);
   fillSelect($('param-dmx-mh-profile'), profiles, d.mhProfile);
@@ -10221,6 +10255,8 @@ bindDmxInput('param-dmx-url', 'url', el => el.value.trim() || DMX_DEFAULTS.url);
 bindDmxInput('param-dmx-universe', 'universe', intIn(0, 32767));
 bindDmxInput('param-dmx-laser-start', 'laserStart', intIn(1, 512));
 bindDmxInput('param-dmx-mh-start', 'mhStart', intIn(0, 512));
+bindDmxInput('param-dmx-max-lasers', 'maxLasers', intIn(0, 9999));
+bindDmxInput('param-dmx-max-heads', 'maxHeads', intIn(0, 9999));
 bindDmxInput('param-dmx-laser-profile', 'laserProfile', el => el.value);
 bindDmxInput('param-dmx-mh-profile', 'mhProfile', el => el.value);
 syncDmxUI();
@@ -10475,3 +10511,54 @@ setInterval(sendRemoteInfo, 3000);
     }, 0));
   });
 }
+
+// ── Project export / import (all shows, custom patterns, settings) ─────
+function setProjectStatus(msg) {
+  const el = document.getElementById('project-status');
+  if (el) el.textContent = msg;
+}
+document.getElementById('btn-project-export')?.addEventListener('click', async () => {
+  saveShowNow();
+  const shows = await getAllShows();
+  const settings = {};
+  for (const k of PERSISTED_KEYS) if (typeof CFG[k] !== 'undefined') settings[k] = CFG[k];
+  const project = buildProject({ shows, patterns: customPatterns.filter(p => p.id !== '__live__'), settings });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }));
+  a.download = `laserrave-projekt-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  setProjectStatus(`Gesichert: ${Object.keys(shows).length} Songs, ${project.patterns.length} Muster.`);
+});
+document.getElementById('btn-project-import')?.addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const proj = parseProject(JSON.parse(await file.text()));
+    if (!proj) { setProjectStatus('Das ist keine LaserRave-Projektdatei.'); return; }
+    for (const [k, show] of Object.entries(proj.shows)) await putShow(k, show);
+    for (const p of proj.patterns) {
+      const sp = sanitizePattern(p);
+      if (sp && sp.id !== '__live__') customPatterns = upsertPattern(customPatterns, sp);
+    }
+    peStorePatterns();
+    for (const k of PERSISTED_KEYS) {
+      if (!(k in proj.settings)) continue;
+      if (typeof CFG[k] !== 'undefined' && typeof proj.settings[k] !== typeof CFG[k]) continue;
+      CFG[k] = k === 'dmx' ? { ...DMX_DEFAULTS, ...proj.settings[k] } : proj.settings[k];
+    }
+    saveSettings(_settingsStorage, CFG);
+    syncSettingsUI();
+    syncDmxUI();
+    if (songMap && songMap.cacheKey && proj.shows[showKey(songMap.cacheKey)]) {
+      applyShow(songMap, proj.shows[showKey(songMap.cacheKey)]);
+      renderCueList();
+      waveformValid = false;
+      updateTimeline();
+    }
+    setProjectStatus(`Geladen: ${Object.keys(proj.shows).length} Songs, ${proj.patterns.length} Muster.`);
+  } catch (err) {
+    setProjectStatus('Projekt konnte nicht gelesen werden: ' + err.message);
+  }
+});
