@@ -77,6 +77,8 @@ import {
 import { DMXOutput, DMX_DEFAULTS, describePatch } from './DMXOutput.js';
 import { FIXTURE_PROFILES } from './ArtNet.js';
 import { tierSettings, PERFORMANCE_TIERS } from './Performance.js';
+import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey, keyLabel } from './Shortcuts.js';
+import { startTour, shouldShowTour, markTourDone, loadUiLevel, saveUiLevel, tagProSections, applyUiLevel } from './Tour.js';
 import { laserPatternPose, laserPatternOpacity } from './LaserPatterns.js';
 import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
 import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
@@ -5948,36 +5950,108 @@ if (btnFullscreen) btnFullscreen.addEventListener('click', toggleFullscreen);
 
 document.getElementById('canvas-container').addEventListener('dblclick', toggleFullscreen);
 
-window.addEventListener('keydown', (e) => {
-  // Ignore if user is typing in an input
-  if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-
-  switch(e.key.toLowerCase()) {
-    case ' ':
-      e.preventDefault(); // Prevent scrolling
-      togglePlay();
-      break;
-    case 'f':
-      toggleFullscreen();
-      break;
-    case 'c':
-      if (document.getElementById('param-autocam')) {
-        document.getElementById('param-autocam').click();
-      }
-      break;
-    case 't':
-      if (document.getElementById('param-tvmode')) {
-        document.getElementById('param-tvmode').click();
-      }
-      break;
-    case 'h':
+// Keyboard shortcuts: assignable in the "?" overview (src/Shortcuts.js)
+let shortcutBindings = loadBindings(typeof localStorage !== 'undefined' ? localStorage : null);
+let shortcutCapture = null; // action waiting for a new key in the overview
+function runShortcut(action, down = true) {
+  switch (action) {
+    case 'playpause': if (down) togglePlay(); break;
+    case 'fullscreen': if (down) toggleFullscreen(); break;
+    case 'autocam': if (down) document.getElementById('param-autocam')?.click(); break;
+    case 'tvmode': if (down) document.getElementById('param-tvmode')?.click(); break;
+    case 'hideui': if (down) {
       const ui = document.getElementById('ui-container');
-      if (ui) {
-        ui.style.display = ui.style.display === 'none' ? 'flex' : 'none';
-      }
-      break;
+      if (ui) ui.style.display = ui.style.display === 'none' ? 'flex' : 'none';
+    } break;
+    case 'drop': if (down) handleRemoteCommand('drop'); break;
+    case 'pyro': if (down) handleRemoteCommand('pyro'); break;
+    case 'blackout': handleRemoteCommand('blackout', down); break;
+    case 'strobe': handleRemoteCommand('strobe', down); break;
+    case 'nextpattern': if (down) {
+      const all = [...Object.keys(PATTERN_IDS), ...customPatterns.filter(p => p.id !== '__live__').map(p => CUSTOM_PREFIX + p.id)];
+      const cur = showOverride.pattern || livePatternNow;
+      showOverride.pattern = all[(all.indexOf(cur) + 1) % all.length];
+    } break;
+    case 'autopattern': if (down) showOverride.pattern = null; break;
+    case 'nextcue': case 'prevcue': if (down) jumpToCue(action === 'nextcue' ? 1 : -1); break;
+    case 'help': if (down) toggleShortcutOverlay(); break;
   }
+}
+function jumpToCue(dir) {
+  const cues = (songMap && songMap.cues) || [];
+  if (!cues.length) return;
+  const now = playing ? getSyncTime() : playbackStartOffset;
+  const sorted = cues.map(c => c.time).sort((a, b) => a - b);
+  const t = dir > 0 ? sorted.find(x => x > now + 0.05) : [...sorted].reverse().find(x => x < now - 0.5);
+  if (t !== undefined) seekTo(Math.max(0, t - 0.05));
+}
+window.addEventListener('keydown', (e) => {
+  if (shortcutCapture) {
+    e.preventDefault();
+    if (e.key !== 'Escape') {
+      shortcutBindings = assignKey(shortcutBindings, shortcutCapture, e.key);
+      saveBindings(localStorage, shortcutBindings);
+    }
+    shortcutCapture = null;
+    renderShortcutOverlay();
+    return;
+  }
+  // Ignore if user is typing in an input
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const action = actionForKey(shortcutBindings, e.key);
+  if (!action) return;
+  if (e.repeat && SHORTCUT_ACTIONS[action].hold) { e.preventDefault(); return; }
+  if (e.key === ' ') e.preventDefault(); // no page scroll
+  runShortcut(action, true);
 });
+window.addEventListener('keyup', (e) => {
+  if (shortcutCapture) return;
+  const action = actionForKey(shortcutBindings, e.key);
+  if (action && SHORTCUT_ACTIONS[action].hold) runShortcut(action, false);
+});
+window.addEventListener('blur', () => { showOverride.blackout = false; showOverride.strobe = false; });
+
+function renderShortcutOverlay() {
+  const box = document.getElementById('shortcut-overlay');
+  if (!box) return;
+  const list = box.querySelector('.sc-list');
+  list.innerHTML = '';
+  for (const [action, def] of Object.entries(SHORTCUT_ACTIONS)) {
+    const row = document.createElement('div');
+    row.className = 'sc-row';
+    const name = document.createElement('span');
+    name.textContent = def.label;
+    const key = document.createElement('button');
+    key.className = 'sc-key' + (shortcutCapture === action ? ' sc-wait' : '');
+    key.textContent = shortcutCapture === action ? 'Taste drücken …' : (shortcutBindings[action] ? keyLabel(shortcutBindings[action]) : '—');
+    key.title = 'Klicken und neue Taste drücken (Esc bricht ab)';
+    key.addEventListener('click', () => { shortcutCapture = action; renderShortcutOverlay(); });
+    row.append(name, key);
+    list.appendChild(row);
+  }
+}
+function toggleShortcutOverlay(force) {
+  let box = document.getElementById('shortcut-overlay');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'shortcut-overlay';
+    box.innerHTML = '<div class="sc-card"><h3>⌨️ Tastenkürzel</h3><div class="sc-list"></div>' +
+      '<div class="sc-foot"><button class="tl-btn" id="sc-reset">Standard</button><button class="tl-btn" id="sc-close">Schließen</button></div></div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', e => { if (e.target === box) toggleShortcutOverlay(false); });
+    box.querySelector('#sc-close').addEventListener('click', () => toggleShortcutOverlay(false));
+    box.querySelector('#sc-reset').addEventListener('click', () => {
+      shortcutBindings = defaultBindings(); saveBindings(localStorage, shortcutBindings); renderShortcutOverlay();
+    });
+    box.style.display = 'none';
+  }
+  const show = force !== undefined ? force : box.style.display === 'none';
+  box.style.display = show ? 'flex' : 'none';
+  shortcutCapture = null;
+  if (show) renderShortcutOverlay();
+}
 document.getElementById('param-intensity').addEventListener('input', e => { CFG.intensity = +e.target.value; });
 document.getElementById('param-speed').addEventListener('input', e => { CFG.speed = +e.target.value; });
 document.getElementById('param-mh-intensity').addEventListener('input', e => { CFG.mhIntensity = +e.target.value; });
@@ -9245,6 +9319,10 @@ function handleRemoteCommand(action, value) {
             break;
         }
         case 'playpause': togglePlay(); break;
+        case 'pattern': showOverride.pattern = (!value || value === 'auto') ? null : String(value); sendRemoteInfo(); break;
+        case 'cue-next': jumpToCue(1); break;
+        case 'cue-prev': jumpToCue(-1); break;
+        case 'hello': sendRemoteInfo(); break;
         default: break;
     }
 }
@@ -10359,6 +10437,79 @@ function peStorePatterns() {
     };
     requestAnimationFrame(draw);
   }
+}
+
+// ── Help bar: tour, simple/pro panels, shortcut overview ──────────────
+{
+  const store = typeof localStorage !== 'undefined' ? localStorage : null;
+  tagProSections(document);
+  let uiLevel = loadUiLevel(store);
+  applyUiLevel(document, uiLevel);
+  const header = document.querySelector('#ui-container header') || document.querySelector('header');
+  if (header) {
+    const bar = document.createElement('div');
+    bar.id = 'help-bar';
+    const mk = (id, text, title, fn) => {
+      const b = document.createElement('button');
+      b.id = id; b.className = 'tl-btn'; b.textContent = text; b.title = title;
+      b.addEventListener('click', fn);
+      bar.appendChild(b);
+      return b;
+    };
+    const lvl = mk('btn-ui-level', '', 'Profi-Einstellungen (DMX, Leistung, Bühnenlicht, Pyro, Pattern-Editor …) aus- oder einblenden', () => {
+      uiLevel = uiLevel === 'simple' ? 'pro' : 'simple';
+      saveUiLevel(store, uiLevel);
+      applyUiLevel(document, uiLevel);
+      lvl.textContent = uiLevel === 'simple' ? '🟢 Einfach' : '🛠 Profi';
+    });
+    lvl.textContent = uiLevel === 'simple' ? '🟢 Einfach' : '🛠 Profi';
+    mk('btn-help-keys', '⌨️ ?', 'Tastenkürzel anzeigen und ändern', () => toggleShortcutOverlay());
+    mk('btn-help-tour', '🧭 Tour', 'Kurze Einführung starten', () => runTour());
+    header.appendChild(bar);
+  }
+  function runTour() {
+    startTour(document, {
+      switchTab: name => { if (currentMode !== name) switchMode(name); },
+      onEnd: () => markTourDone(store),
+    });
+  }
+  if (shouldShowTour(store) && !new URLSearchParams(location.search).has('join')) setTimeout(runTour, 1200);
+}
+
+// ── Phone remote: send it the pattern list, handle pattern / cue commands ──
+function remotePatternList() {
+  return [
+    { value: 'auto', label: 'Auto' },
+    ...Object.keys(PATTERN_IDS).map(k => ({ value: k, label: k })),
+    ...customPatterns.filter(p => p.id !== '__live__').map(p => ({ value: CUSTOM_PREFIX + p.id, label: '★ ' + p.name })),
+  ];
+}
+function sendRemoteInfo() {
+  const mp = window.mpSystem;
+  if (!mp || !mp.remotes || !mp.remotes.length) return;
+  const cues = (songMap && songMap.cues) || [];
+  const info = { type: 'remote-info', patterns: remotePatternList(), cues: cues.length, pattern: showOverride.pattern || 'auto' };
+  for (const c of mp.remotes) { try { if (c.open) c.send(info); } catch (e) { /* closed */ } }
+}
+setInterval(sendRemoteInfo, 3000);
+
+// Remember which panel sections were folded in
+{
+  const KEY = 'laserrave.collapsed.v1';
+  let folded = [];
+  try { folded = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { folded = []; }
+  const labelKey = l => (l.textContent || '').trim().slice(0, 60);
+  document.querySelectorAll('.controls-section-label').forEach(label => {
+    const grid = label.nextElementSibling;
+    if (folded.includes(labelKey(label)) && grid && grid.classList.contains('controls-grid')) {
+      label.classList.add('collapsed');
+      grid.classList.add('collapsed');
+    }
+    label.addEventListener('click', () => setTimeout(() => {
+      const now = [...document.querySelectorAll('.controls-section-label.collapsed')].map(labelKey);
+      try { localStorage.setItem(KEY, JSON.stringify(now)); } catch (e) { /* private mode */ }
+    }, 0));
+  });
 }
 
 // ── Project export / import (all shows, custom patterns, settings) ─────

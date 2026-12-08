@@ -18,6 +18,9 @@
     .colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
     .colors button { padding: 18px 0; border: none; }
     .label { font-size: 0.75rem; color: #888; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: 0.08em; }
+    .patterns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .patterns button { padding: 14px 4px; font-size: 0.85rem; font-weight: 600; border-radius: 10px; }
+    .patterns button.on { border-color: var(--accent); color: var(--accent); }
     input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #333; background: #000; color: var(--accent); font-family: monospace; }
   </style>
 </head>
@@ -35,6 +38,13 @@
     <button data-action="pyro">🎆 Pyro / CO₂</button>
     <button data-action="playpause">⏯ Play / Pause</button>
   </div>
+  <div class="label">Cues</div>
+  <div class="grid">
+    <button data-action="cue-prev">⏮ Vorheriger Cue</button>
+    <button data-action="cue-next">⏭ Nächster Cue</button>
+  </div>
+  <div class="label">Muster <span id="cue-count"></span></div>
+  <div id="patterns" class="patterns"><span style="color:#666;font-size:0.8rem">Kommt nach dem Verbinden …</span></div>
   <div class="label">Farbe</div>
   <div class="colors">
     <button style="background:#ff2a2a" data-action="color" data-value="0"></button>
