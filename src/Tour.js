@@ -96,7 +96,7 @@ export function startTour(doc, hooks = {}, steps = TOUR_STEPS) {
         if (st.tab && hooks.switchTab) hooks.switchTab(st.tab);
         const el = firstTarget(doc, st.target);
         const label = el && el.tagName === 'INPUT' && el.type === 'file' && el.closest('label') ? el.closest('label') : el;
-        if (label && label.scrollIntoView) label.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (label && label.scrollIntoView) label.scrollIntoView({ block: 'center' }); // instant, so the ring below measures the final position
         setTimeout(() => {
             const r = label && label.getClientRects().length ? label.getBoundingClientRect() : null;
             if (r) {

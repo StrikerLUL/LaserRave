@@ -1,0 +1,44 @@
+// Pure helpers for the settings sidebar (search, slider fill, value badges).
+// No DOM here, so they can be tested with node --test.
+
+export const COLLAPSED_KEY = 'laserrave.collapsed.v1';
+
+/** Lower case, umlauts spelled out, emoji and punctuation removed. */
+export function normalizeText(s) {
+    return String(s == null ? '' : s)
+        .toLowerCase()
+        .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+        .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+/** True when every word of the query appears in the text (empty query matches everything). */
+export function matchesQuery(text, query) {
+    const q = normalizeText(query);
+    if (!q) return true;
+    const t = normalizeText(text);
+    return q.split(' ').every(w => t.includes(w));
+}
+
+/** Position of a slider value in percent (0–100), for the filled track. */
+export function sliderPercent(min, max, value) {
+    const lo = Number(min), hi = Number(max), v = Number(value);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || !Number.isFinite(v) || hi <= lo) return 0;
+    return Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
+}
+
+/** Text for a slider's value badge: as many decimals as the step has. */
+export function formatSliderValue(value, step) {
+    const v = Number(value);
+    if (!Number.isFinite(v)) return '';
+    const s = String(step == null || step === 'any' ? '' : step);
+    const dot = s.indexOf('.');
+    const decimals = dot >= 0 ? Math.min(3, s.length - dot - 1) : 0;
+    return v.toFixed(decimals);
+}
+
+/** Section key as main.js stores it for the folded sections. */
+export function sectionKey(labelText) {
+    return String(labelText || '').trim().slice(0, 60);
+}
