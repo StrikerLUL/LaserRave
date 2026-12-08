@@ -23,6 +23,8 @@ export const HOOKS = {
     songEnded: 'first: () → true when the feature took over moving to the next song',
     externalClock: 'first: (nowMs) → tempo source {isActive, getPhase, bpm} or null',
     cameraSample: 'first: (songTime) → {pos, target, fov} to drive the camera, or null',
+    dmxFixtures: 'call: ({lasers, heads}) before DMX goes out; may lower intensities (safety zones, panic)',
+    forceBlackout: 'first: () → true to keep the show dark (panic)',
 };
 
 export function createFeatureRegistry({ onError = (id, e) => console.error(`[Feature ${id}]`, e) } = {}) {

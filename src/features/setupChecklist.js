@@ -5,6 +5,7 @@
 // src/SetupChecks.js.
 
 import { evaluateChecks, openCount, STATUS_ICON } from '../SetupChecks.js';
+import { loadSafety } from '../LaserSafety.js';
 
 export const id = 'setup-checklist';
 
@@ -157,7 +158,7 @@ export function init(host) {
             webgl2: hasWebGL2(),
             songLoaded: !!host.song.buffer() && !!host.song.map() && !host.song.map().isPlaceholder,
             outputLatency: host.outputLatency ? host.outputLatency() : 0,
-            dmxEnabled: !!dmx.enabled, linkEnabled: !!sync.link, bridgeUrl, needBridge, bridge,
+            dmxEnabled: !!dmx.enabled, safetyEnabled: loadSafety(typeof localStorage !== 'undefined' ? localStorage : null).enabled, linkEnabled: !!sync.link, bridgeUrl, needBridge, bridge,
             midi, midiNeeded: !!(sync.mtcIn || sync.clockOut || sync.mtcOut),
             remotes: host.remoteCount ? host.remoteCount() : 0,
             webcodecs: typeof VideoEncoder !== 'undefined',

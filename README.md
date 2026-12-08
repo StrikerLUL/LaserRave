@@ -37,6 +37,8 @@ Videos and photos of the simulator in action are on TikTok:
 | ⚡ **Peak Drop Chaos** | When the bass drops, the lasers go wide and erratic, strobes flicker and the CO₂ jets fire on the beat. |
 | 🤖 **Live Pattern Engine** | A pattern decider picks from 14+ choreographies (fan, wave, scatter, tunnel, strobe, salvo, zigzag, chase, sparkle…) from the real-time audio signal. |
 | 🥁 **Manual BPM Tap** | Tap the beat by hand when the automatic detection disagrees with you. |
+| 🥁 **Drum & Bass Tempo** | DnB found at half tempo (87 instead of 174 BPM) is doubled automatically when the off-beats or the snare give it away; a button next to the BPM takes it back. |
+| 🎤 **Live Input** | Microphone / line-in or the sound of another browser tab drive the show live (beat tracking, drops). |
 
 ### Stage & Fixtures
 
@@ -44,14 +46,14 @@ Videos and photos of the simulator in action are on TikTok:
 |---|---|
 | 🏗️ **Custom Stage Builder** | Top-down orthographic editor with a 0.5 m snapping grid. Place trusses, screens, lasers, moving heads, CO₂ jets and up-lights, then compile the layout into a live show. Saved to `localStorage`. |
 | 🏟️ **Four Venue Presets** | Berghain (concrete bunker, dense haze), Open-Air Festival (procedural starfield, grass, rain), Arena (in-the-round, 360° rig, 200-strong crowd) and Basement Club (8×8×3 m, neon signs, max haze). |
-| 💡 **Instanced Laser Fixtures** | Front, twin, side, surround, corner, aerial and dancefloor formations with zone-aware choreography. |
+| 💡 **Instanced Laser Fixtures** | Front, twin, side, surround, corner, aerial and dancefloor formations with zone-aware choreography. Beams stop at trusses, screens and the floor and fade out softly into the haze. |
 | 🔦 **Instanced Moving Heads** | Spring-physics pan/tilt with an ADSR envelope and gobo textures. |
 | 🌑 **Real-Time Shadows** | A pool of shadow-casting spotlights is re-aimed each frame at the brightest active heads, so structures block light instead of glowing through it. Resolution scales down automatically when the frame rate drops. |
 | 🎇 **Up-Lights & Wash** | Stage wash lights react to mix energy and section type. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
 | 🌫️ **Haze & CO₂ Jets** | Volumetric haze plus cryo-jet bursts that fire on drops. |
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
-| 🕺 **Live Crowd** | Animated festival crowd that jumps and raises hands in time with the BPM and song sections. |
+| 🕺 **Live Crowd** | Animated festival crowd that jumps and raises hands in time with the BPM and song sections. Drawn as two instanced meshes (two draw calls for the whole crowd), lit by the stage lights and casting/receiving shadows. |
 | 👥 **Volumetric Crowd Lighting** | When a beam sweeps over a crowd member they light up in that beam's exact colour; overlapping beams blend (red + blue = magenta) and fade out on a glow trail. |
 | 🎧 **Procedural DJ Avatar** | Low-poly rig at the booth — head nod on the BPM, arms working the mixer on bass/mid, shoulder bounce on the kick, fist pump on the drop. |
 
@@ -70,6 +72,10 @@ Videos and photos of the simulator in action are on TikTok:
 | 🕹️ **TikTok Mode** | Jumps to the highest-energy drop and formats the capture for 9:16, with optional muted export to avoid Content-ID matches. |
 | 📱 **Offline PWA** | Installable web app with a service worker: network-first navigation, cache-first hashed assets, and an offline fallback. |
 | 🌐 **Multiplayer** | Host or join a room over PeerJS to share a session. |
+| 🥽 **VR Mode** | With a WebXR headset (Quest browser, SteamVR + Chrome/Edge) you stand in the crowd in front of the stage. The button only shows up when a headset is available. |
+| 🔊 **Tab Audio** | Use the sound of another browser tab (YouTube, Spotify Web …) as the source, next to the microphone / line-in. Tick *Share tab audio* in the browser's dialog. |
+| 💾 **Autosave** | The session (stage look, custom stage, studio laser settings, unsaved stage-builder draft, loaded songs and position) is saved every few seconds; after a crash or reload a bar offers to restore it. |
+| ↶ **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` (and ↶ ↷ buttons) in the stage builder and the pattern editor. |
 
 ---
 
@@ -98,6 +104,8 @@ Videos and photos of the simulator in action are on TikTok:
 | `F` | Fullscreen (or double-click the 3D view) |
 | `C` | Toggle Auto-Cam |
 | `T` | Toggle TV Mode |
+| `X` | ⛔ NOT-AUS (panic): everything dark, press again to release |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo in the stage builder and the pattern editor |
 | `H` | Show / hide the UI panels |
 
 ### Drone Cam
@@ -162,16 +170,29 @@ Then open the URL shown in the terminal (usually `http://localhost:5173`).
 
 ---
 
-## 💡 DMX / Art-Net output
+## 💡 DMX / Art-Net / sACN output
 
 Browsers cannot send UDP, so real fixtures are driven through a small bridge that ships with the repo (no extra dependencies):
 
 ```bash
 npm run bridge                          # broadcasts Art-Net to 2.255.255.255
 npm run bridge -- --host 192.168.1.50   # or send to one Art-Net node / interface
+npm run bridge -- --sacn                # sACN (E1.31) multicast instead of Art-Net
+npm run bridge -- --sacn --host 192.168.1.50   # sACN unicast to one node
 ```
 
-Then open the **Live** tab → **DMX / Art-Net**, tick *DMX-Ausgabe an*, and pick the fixture profile and start address. Lasers are patched first, moving heads follow (or start at their own address). One universe holds 512 channels, so a big virtual rig only partly fits; the panel shows the patch range.
+Then open the **Live** tab → **DMX / Art-Net**, tick *DMX-Ausgabe an*, and pick the fixture profile and start address. Lasers are patched first, moving heads follow (or start at their own address). One universe holds 512 channels, so a big virtual rig only partly fits; the panel shows the patch range. With sACN, LaserRave's universe 0 is sACN universe 1.
+
+### 🛡️ Audience safety and ⛔ panic
+
+Real lasers must never hit the audience. **Publikums-Schutz** (on by default, in the DMX panel) blanks every laser beam in the DMX output that would come lower than the *safe height* over the audience area, points further down than the allowed angle, or falls into one of your no-go zones (pan/tilt ranges in degrees). The panel shows how many beams are blocked right now, and an optional red plane shows the safe height in the 3D view. This is a helper, not a certified safety system: follow the laser safety rules of your country and use the fixture's own zoning where it has one.
+
+**⛔ NOT-AUS** (button in the header, key `X`, also on the phone remote) makes everything dark at once, including all DMX channels, and stays dark until it is pressed again.
+
+### 📚 Fixture library and 🎞️ ILDA export
+
+- The profile lists include typical DMX modes of lasers (7/8/11 ch), moving-head spots and washes (6/9/11/14 ch), LED pars, RGBW bars and strobes. Under **📚 Geräte-Bibliothek** you add your own device: the channels in the order of its manual (`dimmer, red, green, blue, white, amber, uv, pan, panFine, tilt, tiltFine, strobe, shutter, zero, full, const:0–255`). Own profiles can be exported and imported as JSON.
+- **🎞️ ILDA-Export** records the running show for a few seconds and saves it as an `.ild` file (ILDA format 5, 30 frames/s) for laser software and projectors. Every beam becomes a scanned point; audience safety and panic apply to the file as well.
 
 ## ⏱️ Timecode, MIDI clock & Ableton Link
 
@@ -226,9 +247,20 @@ LaserRave/
 │   ├── main.js             # Simulator core: render loop, fixtures, camera, UI wiring
 │   ├── FeatureRegistry.js  # Loads src/features/*, hooks main.js calls
 │   ├── features/           # Self-contained features (one file each), loaded automatically
+│   │   ├── autosave.js     # 💾 save the session, restore bar after a crash
+│   │   ├── fixtureLibrary.js # 📚 own DMX device profiles
+│   │   ├── ildaExport.js   # 🎞️ record the show as an .ild file
+│   │   ├── laserSafety.js  # 🛡️ audience safety settings for the DMX output
+│   │   ├── panic.js        # ⛔ NOT-AUS
 │   │   ├── setupChecklist.js # 🧰 Checkliste: what still needs starting/installing
-│   │   └── showTools.js    # Setlists, timecode/Link sync, camera path, preset sharing
+│   │   ├── showTools.js    # Setlists, timecode/Link sync, camera path, preset sharing
+│   │   └── vrMode.js       # 🥽 WebXR
 │   ├── SetupChecks.js      # Checklist logic (pure, tested)
+│   ├── LaserSafety.js · Ilda.js · Sacn.js · ArtNet.js · DMXOutput.js  # hardware output logic
+│   ├── Autosave.js · UndoStack.js · VRView.js  # session, editor and VR helpers
+│   ├── Crowd.js            # Instanced, lit crowd (two draw calls)
+│   ├── BeamOcclusion.js    # Stage boxes that stop the beams (shader uniforms)
+│   ├── StageBuilderController.js # The stage builder editor (palette, drag, undo)
 │   ├── Setlist.js · Timecode.js · CameraPath.js · PresetShare.js  # show-tool logic
 │   ├── config.js           # Global parameters, presets, colour themes
 │   ├── State.js            # Runtime state store
@@ -244,15 +276,9 @@ LaserRave/
 │   ├── NewFixtures.js      # Additional fixture types
 │   ├── Multiplayer.js      # PeerJS session sharing
 │   ├── PWA.js              # Service worker registration and manifest validation
-│   ├── ai-worker.js        # Stem separation / structure analysis worker
+│   ├── ai-worker.js        # Optional AI lyrics worker (loads transformers.js on demand)
 │   ├── pyro-worker.js      # Pyro particle physics worker
 │   └── style.css           # Glassmorphism UI styles
-│
-│   # Currently unreferenced — kept for reference, not part of the build:
-│   ├── PostProcessing.js   # Old WebGPU/TSL post chain, superseded by EffectComposer
-│   ├── UIManager.js        # Superseded once main.js absorbed the UI wiring
-│   ├── CameraManager.js
-│   └── LaserFont.js
 ├── public/
 │   ├── manifest.json       # Web app manifest
 │   ├── sw.js               # Service worker
@@ -296,26 +322,20 @@ __laserrave.setBeamBrightness(1.4) // live trim for additive beam brightness
 
 ## 🐛 Notes & Known Limitations
 
-- **Crowd rendering** — the crowd is currently one `THREE.Mesh` per person with two cloned materials each. At the Arena preset's 200 people that is 200 draw calls and 400 material instances, and it is the largest remaining performance item. Converting it to a single `InstancedMesh` is the planned fix.
-- **Crowd shadows** — crowd members use `MeshBasicMaterial`, which ignores lighting entirely, so `receiveShadow` has no effect on them yet. The flag is already set so they start receiving as soon as the material changes.
 - **Floor albedo** — the floor is nearly black (`0x050505`), so shadow-cast light pools barely register on it. Lifting the albedo makes them visible but changes the overall look, so it has been left as an explicit choice.
-- **Unreferenced modules** — `PostProcessing.js`, `UIManager.js`, `CameraManager.js` and `LaserFont.js` are no longer imported by anything. They are left in place for reference but are not part of the build; `PostProcessing.js` in particular is the old TSL pipeline and would pull `three/tsl` back in if it were ever wired up again.
-- **AI analysis payload** — the ONNX runtime WASM used by the stem separator is around 22 MB. It ships with the build even though **Fast Analysis** is the default; making it a genuine lazy load is planned.
+- **AI lyrics** — the optional Whisper lyrics (untick *Fast Analysis*) load transformers.js, its ONNX runtime (from jsDelivr) and the model (from Hugging Face) on first use, so they need a network connection once. The 22 MB runtime is no longer copied into the build.
+- **Beam occlusion** — beams stop at the 24 largest stage boxes and at the floor. Very detailed custom stages are reduced to their biggest parts.
+- **VR** — in the headset the show is drawn without bloom and after-image (the post chain is mono only).
+- **Tab audio** — sharing another tab's sound works in Chrome and Edge; Firefox and Safari only offer the microphone.
 
 ---
 
 ## 🔮 Planned
 
 - Anamorphic lens flares and streaks
-- Depth-aware soft beams (no hard intersection edges with geometry)
 - Volumetric raymarched haze
 - Real fixture profiles with motor inertia (°/s limits)
-- Beam occlusion against stage geometry
-- DMX / Art-Net output for real hardware
-- Microphone / line-in live input
-- Cue list and scene stack for live operation
 - Offline 4K render with accumulated motion blur
-- WebXR (VR) mode
 
 ---
 

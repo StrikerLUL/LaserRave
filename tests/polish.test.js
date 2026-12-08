@@ -15,7 +15,7 @@ test('default shortcuts are unique and cover the old keys', () => {
     assert.equal(actionForKey(b, ' '), 'playpause');
     assert.equal(actionForKey(b, 'F'), 'fullscreen');
     assert.equal(actionForKey(b, 'h'), 'hideui');
-    assert.equal(actionForKey(b, 'x'), null);
+    assert.equal(actionForKey(b, 'j'), null);
     assert.ok(SHORTCUT_ACTIONS.blackout.hold);
 });
 

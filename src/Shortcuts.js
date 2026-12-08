@@ -18,6 +18,7 @@ export const SHORTCUT_ACTIONS = {
     autopattern: { label: 'Muster wieder automatisch', key: 'm' },
     nextcue: { label: 'Zum nächsten Cue springen', key: ']' },
     prevcue: { label: 'Zum vorherigen Cue springen', key: '[' },
+    panic: { label: 'NOT-AUS: alles sofort dunkel (nochmal = wieder frei)', key: 'x' },
     help: { label: 'Diese Übersicht', key: '?' },
 };
 

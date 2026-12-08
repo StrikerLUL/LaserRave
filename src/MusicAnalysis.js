@@ -780,3 +780,49 @@ export function suggestDoubleTempo(map) {
     out.suggest = out.ratio > 0.6;
     return out;
 }
+
+/**
+ * Drum & bass at 87 instead of 174: decides whether to double the grid by
+ * itself. Stricter than suggestDoubleTempo (which only shows a hint): the
+ * tempo must be in the typical half-time range and either the off-beats are
+ * nearly as strong as the beats, or the snare sits on the off-beats (at
+ * half-time the 2 and 4 of a DnB bar fall between the found beats).
+ * @returns {{double: boolean, reason: string, ratio: number, snareRatio: number}}
+ */
+export function shouldAutoDoubleTempo(map) {
+    const out = { double: false, reason: '', ratio: 0, snareRatio: 0 };
+    if (!map || map.tempoAuto || map.gridEdited) return out;
+    if (!(map.bpm >= 78 && map.bpm <= 95)) return out;
+    const hint = suggestDoubleTempo(map);
+    out.ratio = hint.ratio;
+    const sn = map.snareMap, hop = map.hopSec;
+    if (sn && sn.length && hop && Array.isArray(map.beats) && map.beats.length >= 16) {
+        const peak = t => {
+            const f = Math.round(t / hop);
+            let m = 0;
+            for (let k = f - 2; k <= f + 2; k++) if (k >= 0 && k < sn.length && sn[k] > m) m = sn[k];
+            return m;
+        };
+        let on = 0, mid = 0;
+        for (let i = 0; i + 1 < map.beats.length; i++) {
+            on += peak(map.beats[i].time);
+            mid += peak((map.beats[i].time + map.beats[i + 1].time) / 2);
+        }
+        out.snareRatio = on > 0 ? mid / on : (mid > 0 ? 9 : 0);
+    }
+    if (hint.ratio >= 0.85) { out.double = true; out.reason = 'offbeats'; }
+    else if (hint.suggest && out.snareRatio >= 1.3) { out.double = true; out.reason = 'snare'; }
+    return out;
+}
+
+/** Doubles the grid in place when shouldAutoDoubleTempo says so. Returns the decision. */
+export function applyAutoDoubleTempo(map) {
+    const d = shouldAutoDoubleTempo(map);
+    if (!d.double) return d;
+    const from = map.bpm;
+    map.beats = scaleBeatGrid(map.beats, 2, map.hopSec);
+    map.bpm = beatsBpm(map.beats);
+    map.tempoAuto = { from, to: map.bpm, reason: d.reason };
+    map.tempoHint = null;
+    return d;
+}
