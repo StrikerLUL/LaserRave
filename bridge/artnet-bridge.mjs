@@ -8,6 +8,12 @@
 //   npm run bridge                         # broadcast to 2.255.255.255
 //   npm run bridge -- --host 192.168.1.50  # send to one Art-Net node
 //   npm run bridge -- --ws 7475 --port 6454 --bind 127.0.0.1
+//   npm run bridge -- --link               # also relay Ableton Link tempo/beat
+//
+// Ableton Link needs a native module that is not installed by default:
+//   npm install abletonlink     (needs a C++ build toolchain)
+// With --link the bridge joins the Link session on your network and sends
+// {type:'link', bpm, beat, phase, peers} to LaserRave about 30 times a second.
 //
 // Then in LaserRave: Live tab → "DMX / Art-Net" → enable, address ws://localhost:7475
 
@@ -28,6 +34,7 @@ export function parseArgs(argv) {
         else if (a === '--ws' && v) { opts.ws = +v; i++; }
         else if (a === '--bind' && v) { opts.bind = v; i++; }
         else if (a === '--quiet') opts.quiet = true;
+        else if (a === '--link') opts.link = true;
         else if (a === '--help' || a === '-h') opts.help = true;
     }
     return opts;
@@ -87,6 +94,9 @@ export function startBridge(opts = {}) {
     udp.bind(() => { try { udp.setBroadcast(true); } catch (e) { /* not supported */ } });
     const seq = new Map(); // universe → sequence 1..255
     let packets = 0;
+    const clients = new Set();
+    const broadcast = obj => { const buf = Buffer.from(JSON.stringify(obj)); clients.forEach(c => c(0x1, buf)); };
+    const link = o.link ? startLinkRelay(o.linkModule, broadcast, log) : null;
 
     const server = http.createServer((req, res) => {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'access-control-allow-origin': '*' });
@@ -102,9 +112,16 @@ export function startBridge(opts = {}) {
         socket.setNoDelay(true);
         log('LaserRave connected from', req.socket.remoteAddress);
         const send = (op, data) => { if (!socket.destroyed) socket.write(frame(op, data)); };
-        send(0x1, Buffer.from(JSON.stringify({ type: 'hello', target: `${o.host}:${o.port}` })));
+        send(0x1, Buffer.from(JSON.stringify({ type: 'hello', target: `${o.host}:${o.port}`, link: !!link })));
+        clients.add(send);
+        if (o.link) link.then(l => { if (!l) send(0x1, Buffer.from(JSON.stringify({ type: 'link-unavailable' }))); });
         const close = () => { if (!socket.destroyed) { socket.end(frame(0x8, Buffer.alloc(0))); } };
         socket.on('data', makeFrameReader((kind, data) => {
+            if (kind === 'text') {
+                let msg; try { msg = JSON.parse(data.toString('utf8')); } catch (_) { return; }
+                if (msg && msg.type === 'link-tempo' && link) link.then(l => l && l.setTempo(+msg.bpm));
+                return;
+            }
             if (kind !== 'binary') return;
             const msg = decodeUniverseMessage(new Uint8Array(data.buffer, data.byteOffset, data.length));
             if (!msg) return;
@@ -115,7 +132,7 @@ export function startBridge(opts = {}) {
             packets++;
         }, close, p => send(0xA, p)));
         socket.on('error', () => {});
-        socket.on('close', () => log('LaserRave disconnected'));
+        socket.on('close', () => { clients.delete(send); log('LaserRave disconnected'); });
     });
 
     return new Promise(resolve => {
@@ -125,16 +142,43 @@ export function startBridge(opts = {}) {
             resolve({
                 port,
                 get packets() { return packets; },
-                close: () => new Promise(r => { udp.close(); server.closeAllConnections?.(); server.close(() => r()); }),
+                close: () => new Promise(r => { udp.close(); if (link) link.then(l => l && l.stop()); server.closeAllConnections?.(); server.close(() => r()); }),
             });
         });
     });
 }
 
+/**
+ * Joins the Ableton Link session through the optional `abletonlink` module and
+ * calls `broadcast` with the tempo and beat ~30 times a second. Resolves to
+ * null (with a hint in the log) when the module is not installed.
+ * `mod` lets tests pass a fake module.
+ */
+export async function startLinkRelay(mod, broadcast, log = () => {}) {
+    let AbletonLink = mod;
+    if (!AbletonLink) {
+        try { AbletonLink = (await import('abletonlink')).default; } catch (_) {
+            log('Ableton Link: module "abletonlink" not installed. Run: npm install abletonlink');
+            return null;
+        }
+    }
+    let link;
+    try { link = new AbletonLink(); } catch (e) { log('Ableton Link failed to start:', e.message); return null; }
+    try { link.enable?.(); } catch (_) { /* older versions enable themselves */ }
+    log('Ableton Link enabled');
+    link.startUpdate(33, (beat, phase, bpm) => {
+        broadcast({ type: 'link', bpm, beat, phase, quantum: link.quantum || 4, peers: link.numPeers ?? link.peers ?? 0 });
+    });
+    return {
+        setTempo: bpm => { if (bpm >= 20 && bpm <= 999) link.bpm = bpm; },
+        stop: () => { try { link.stopUpdate(); } catch (_) {} try { link.disable?.(); } catch (_) {} },
+    };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.help) {
-        console.log('Usage: node bridge/artnet-bridge.mjs [--host 2.255.255.255] [--port 6454] [--ws 7475] [--bind 127.0.0.1]');
+        console.log('Usage: node bridge/artnet-bridge.mjs [--host 2.255.255.255] [--port 6454] [--ws 7475] [--bind 127.0.0.1] [--link]');
         process.exit(0);
     }
     startBridge(opts);
