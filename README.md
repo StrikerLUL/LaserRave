@@ -173,6 +173,25 @@ npm run bridge -- --host 192.168.1.50   # or send to one Art-Net node / interfac
 
 Then open the **Live** tab → **DMX / Art-Net**, tick *DMX-Ausgabe an*, and pick the fixture profile and start address. Lasers are patched first, moving heads follow (or start at their own address). One universe holds 512 channels, so a big virtual rig only partly fits; the panel shows the patch range.
 
+## ⏱️ Timecode, MIDI clock & Ableton Link
+
+Live tab → **Timecode & Sync**:
+
+- **MIDI-Timecode folgen**: the loaded song jumps, starts and stops with incoming MTC (with an offset in seconds).
+- **MIDI-Clock / MIDI-Timecode senden**: LaserRave becomes the master. The clock follows the analysed beat grid (24 pulses per beat, Start/Stop and Song Position), MTC sends the song position, both with exact Web MIDI timestamps.
+- **Ableton Link**: browsers cannot join a Link session, so the bridge does it. Install the optional native module once and start the bridge with `--link`:
+
+```bash
+npm install abletonlink      # needs a C++ build toolchain
+npm run bridge -- --link
+```
+
+## 🎫 Setlists, camera path & sharing
+
+- **Setlist**: under the playlist, save the queue with its order, the transition into the next song (crossfade with its own length, hard cut or a blackout pause) and the cues as one show. Saved setlists keep the audio in the browser (IndexedDB); the export file has everything but the audio and is matched to loaded songs by file name.
+- **Kamerafahrt** (Studio tab): set camera points on the song timeline; the camera flies a smooth curve through them during playback and in the 4K export.
+- **Szene teilen**: stage & look, custom patterns, cues and camera path as a link (`#preset=…`, compressed, never uploaded) or as a file.
+
 ## 🎮 How to Use
 
 1. Click **🎵 Load Audio (MP3/WAV)** in the left panel and pick a file.

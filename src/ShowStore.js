@@ -5,6 +5,7 @@
 // settings) as one JSON file.
 
 import { sanitizeCues } from './Cues.js';
+import { sanitizeCameraPath } from './CameraPath.js';
 
 const DB_NAME = 'laserrave-shows';
 const STORE = 'shows';
@@ -23,14 +24,18 @@ export function extractShow(map, name = '') {
     const grid = map.gridEdited && Array.isArray(map.beats)
         ? { beats: map.beats.map(b => ({ ...b })), bpm: map.bpm, drops: (map.sections || []).filter(s => s.isDropStart).map(s => s.start) }
         : null;
-    if (!cues.length && !grid) return null;
-    return { name: name || map.fileName || '', cues, grid, savedAt: Date.now() };
+    const cameraPath = Array.isArray(map.cameraPath) && map.cameraPath.length ? map.cameraPath.map(k => ({ ...k })) : null;
+    if (!cues.length && !grid && !cameraPath) return null;
+    const show = { name: name || map.fileName || '', cues, grid, savedAt: Date.now() };
+    if (cameraPath) show.cameraPath = cameraPath;
+    return show;
 }
 
 /** Puts a stored show back onto a freshly analysed (or cached) song map. */
 export function applyShow(map, show) {
     if (!map || !show) return map;
     if (Array.isArray(show.cues)) map.cues = sanitizeCues(show.cues);
+    if (Array.isArray(show.cameraPath)) map.cameraPath = sanitizeCameraPath(show.cameraPath);
     if (show.grid && Array.isArray(show.grid.beats) && show.grid.beats.length > 1) {
         map.beats = show.grid.beats.map(b => ({ ...b }));
         if (show.grid.bpm) map.bpm = show.grid.bpm;

@@ -1,4 +1,6 @@
 import { CFG } from './config.js';
+import { initShowTools } from './ShowToolsUI.js';
+import { SCENE_CONTROLS } from './PresetShare.js';
 import { computeFormation } from './utils/computeFormation.js';
 import * as THREE from 'three';
 // NOTE: this project renders with THREE.WebGLRenderer, not WebGPURenderer.
@@ -4070,6 +4072,7 @@ let songMap = null;           // pre-analyzed song data
 let lastActiveSecIdForTrigger = -1;
 let playlist = [];            // queue of tracks
 let playlistIndex = -1;       // current track index
+let showTools = null;         // setlists, timecode sync, camera path, presets (ShowToolsUI.js)
 let tapTimes = [];            // manual BPM tap timestamps
 
 export function initAudioContext() {
@@ -4345,6 +4348,7 @@ function updatePlaylistUI() {
     
     itemEl.appendChild(titleEl);
     itemEl.appendChild(removeEl);
+    if (showTools) showTools.decoratePlaylistItem(itemEl, item, idx);
     listEl.appendChild(itemEl);
   });
 }
@@ -4376,10 +4380,12 @@ async function playPlaylistItem(idx) {
     document.getElementById('song-timeline').classList.remove('hidden');
     switchMode(currentMode);
     
+    if (showTools) showTools.applyItemExtras(item, songMap);
     await togglePlay(); 
     updateTimeline();
   } else {
     await loadAudio(item.file);
+    if (showTools) showTools.applyItemExtras(item, songMap);
     await togglePlay();
   }
 }
@@ -4457,6 +4463,7 @@ async function _preparePlaylistItem(item) {
     const tn = document.getElementById('track-name');
     if (tn && label) tn.textContent = label; // keep showing the current song
   }
+  if (showTools) showTools.applyItemExtras(item, item.songMap);
   return true;
 }
 
@@ -4470,7 +4477,8 @@ async function crossfadeToNext() {
     // If the song changed while the next one was loading, give up quietly
     if (!(await preparePlaylistItem(item)) || !playing || source !== startSource) { crossfadeBusy = false; return; }
 
-    const fade = Math.max(0.5, CFG.crossfadeSec || 6);
+    const plan = showTools ? showTools.currentTransition() : { fadeSec: CFG.crossfadeSec };
+    const fade = Math.max(0.5, plan.fadeSec || CFG.crossfadeSec || 6);
     const ctxNow = audioCtx.currentTime;
     const { startAt, offset } = computeCrossfadeStart(songMap && songMap.beats, getPlaybackTime(), ctxNow, item.songMap.beats);
 
@@ -4496,7 +4504,7 @@ async function crossfadeToNext() {
     newSource.start(startAt, offset);
     pendingCrossfadeSource = newSource;
     newSource.onended = () => {
-      if (playing && source === newSource) playNextSong().catch(console.error);
+      if (playing && source === newSource) advanceAfterSongEnd();
     };
 
     // Visuals follow the new song once it actually starts
@@ -4526,6 +4534,13 @@ async function crossfadeToNext() {
     crossfadeBusy = false;
   }
   // crossfadeBusy is released once the new song has taken over
+}
+
+/** A song ended on its own: next song with the setlist's transition (cut or blackout pause). */
+function advanceAfterSongEnd() {
+  const plan = showTools ? showTools.currentTransition() : { mode: 'cut' };
+  if (plan.mode === 'blackout' && plan.pauseSec > 0) showTools.blackoutThenNext(plan.pauseSec);
+  else playNextSong().catch(console.error);
 }
 
 async function playNextSong() {
@@ -5018,7 +5033,7 @@ async function togglePlay() {
       const thisSource = source;
       thisSource.onended = () => {
         if (playing && source === thisSource && !thisSource.loop) {
-          playNextSong().catch(console.error);
+          advanceAfterSongEnd();
         }
       };
       source.start(0, playbackStartOffset % audioBuffer.duration);
@@ -7331,6 +7346,7 @@ function animateFrame() {
   }
 
   controls.update();
+  if (showTools && !isOfflineRendering) showTools.update(performance.now());
 
   // Basic t increment always moving for UI/Background noise
   t += 0.6 * frameDelta;
@@ -7723,9 +7739,9 @@ function animateFrame() {
       } else {
         const onsetBeat = liveKickDetector.process(hasRt ? rtKick : kick, frameDelta);
         const nowMs = performance.now();
-        const clk = midiManager && midiManager.clock;
+        const clk = (showTools && showTools.externalClock(nowMs)) || (midiManager && midiManager.clock);
         if (clk && clk.isActive(nowMs)) {
-          // MIDI clock from a DJ controller / DAW sets tempo and bar exactly
+          // MIDI clock (DJ controller / DAW) or Ableton Link sets tempo and bar exactly
           const ph = clk.getPhase(nowMs);
           liveBeatPhase = ph;
           const bi = Math.floor(ph);
@@ -7809,9 +7825,10 @@ function animateFrame() {
     }
 
     // ── Playlist: beat-matched crossfade into the next song ──────
-    if (playing && !liveInputActive && !isOfflineRendering && CFG.crossfade !== false && playlist.length > 1 && audioBuffer && !crossfadeBusy) {
+    const _plan = showTools ? showTools.currentTransition() : { mode: CFG.crossfade !== false ? 'crossfade' : 'cut', fadeSec: CFG.crossfadeSec };
+    if (playing && !liveInputActive && !isOfflineRendering && _plan.mode === 'crossfade' && playlist.length > 1 && audioBuffer && !crossfadeBusy) {
       const left = audioBuffer.duration - getPlaybackTime();
-      const fade = CFG.crossfadeSec || 6;
+      const fade = _plan.fadeSec || CFG.crossfadeSec || 6;
       if (left < 30 && !crossfadePreloading) {
         // decode + analyse the next song early so the crossfade starts on time
         const nxt = playlist[(playlistIndex + 1) % playlist.length];
@@ -7843,7 +7860,15 @@ function animateFrame() {
     }
 
     // ── Drone Cam, Auto-Camera & TV Mode ───────────────────────────────────────────────
-    if (droneEnabled && currentMode === 'live') {
+    const _camKey = (showTools && playing && !liveInputActive) ? showTools.cameraSample(getSyncTime()) : null;
+    if (_camKey) {
+        // Keyframed camera path (also drives the video export frame by frame)
+        controls.enabled = false;
+        camera.position.set(_camKey.pos[0], _camKey.pos[1], _camKey.pos[2]).add(_camShake);
+        camera.lookAt(_camKey.target[0], _camKey.target[1], _camKey.target[2]);
+        if (Math.abs(camera.fov - _camKey.fov) > 0.01) { camera.fov = _camKey.fov; camera.updateProjectionMatrix(); }
+        controls.target.set(_camKey.target[0], _camKey.target[1], _camKey.target[2]);
+    } else if (droneEnabled && currentMode === 'live') {
         controls.enabled = false;
         
         const frameDt = frameDelta;
@@ -10224,6 +10249,119 @@ function peStorePatterns() {
     requestAnimationFrame(draw);
   }
 }
+
+// ─────────────────────────────────────────────
+//  SHOW TOOLS: setlists, timecode sync, camera path, preset sharing
+// ─────────────────────────────────────────────
+function getLaserOverrides() {
+  return laserObjects.filter(l => l.isManualOverride).map(l => ({
+    id: l.id, manualPan: l.manualPan, manualTilt: l.manualTilt, manualIntensity: l.manualIntensity,
+    manualSpread: l.manualSpread, manualColor: '#' + l.manualColor.getHexString(), manualPattern: l.manualPattern,
+  }));
+}
+function applyLaserOverrides(list) {
+  laserObjects.forEach(l => { l.isManualOverride = false; });
+  for (const d of list) {
+    const l = laserObjects.find(lo => lo.id === d.id);
+    if (!l) continue;
+    l.isManualOverride = true;
+    l.manualPan = +d.manualPan || 0;
+    l.manualTilt = +d.manualTilt || 0;
+    l.manualIntensity = d.manualIntensity !== undefined ? +d.manualIntensity : 1.0;
+    l.manualSpread = +d.manualSpread || 1.0;
+    if (typeof d.manualColor === 'string' && /^#[0-9a-f]{6}$/i.test(d.manualColor)) l.manualColor.set(d.manualColor);
+    l.manualPattern = typeof d.manualPattern === 'string' ? d.manualPattern : 'auto';
+  }
+  syncManualOverrides();
+  if (typeof updateInspectorUI === 'function') updateInspectorUI();
+}
+/** Sets scene values through their controls, so the usual handlers rebuild the stage. */
+function applySceneCfg(cfg, layout) {
+  if (layout) saveLayoutToStorage(layout);
+  for (const c of SCENE_CONTROLS) {
+    if (!(c.key in cfg)) continue;
+    const inp = document.getElementById(c.id);
+    const v = c.toInput ? c.toInput(cfg[c.key]) : cfg[c.key];
+    if (!inp) { CFG[c.key] = cfg[c.key]; continue; }
+    if (inp.tagName === 'SELECT' && ![...inp.options].some(o => o.value === String(v))) continue;
+    inp.value = String(v);
+    inp.dispatchEvent(new Event(c.ev, { bubbles: true }));
+  }
+}
+function localBpm() {
+  if (liveInputActive || !songMap || !songMap.beats || songMap.beats.length < 2) return liveTempo.bpm || 0;
+  const i = Math.max(0, Math.min(songMap.beats.length - 2, findBeatIndex(songMap.beats, getSyncTime())));
+  const span = songMap.beats[i + 1].time - songMap.beats[i].time;
+  return span > 0 ? 60 / span : (songMap.bpm || 0);
+}
+
+showTools = initShowTools({
+  CFG, midiManager,
+  ensureMidi: connectMIDI,
+  sanitizeCues,
+  setBlackout: v => { showOverride.blackout = !!v; },
+  onCameraPathToggle: on => { if (!on) controls.enabled = true; },
+  playlist: {
+    get: () => playlist,
+    index: () => playlistIndex,
+    setIndex: i => { playlistIndex = i; },
+    refresh: updatePlaylistUI,
+    next: playNextSong,
+    set: async (items, play) => {
+      if (play) await clearPlaylist();
+      const cur = playlist[playlistIndex];
+      playlist = items;
+      // keep the current song selected after a re-order
+      playlistIndex = play ? -1 : playlist.indexOf(cur);
+      updatePlaylistUI();
+      if (play && playlist.length) await playPlaylistItem(0);
+    },
+  },
+  song: {
+    map: () => songMap,
+    buffer: () => audioBuffer,
+    name: () => (playlist[playlistIndex] && playlist[playlistIndex].name) || (songMap && songMap.fileName) || '',
+    playing: () => playing,
+    time: () => getPlaybackTime(),
+    syncTime: () => getSyncTime(),
+    position: () => (playing ? getSyncTime() : playbackStartOffset),
+    beatPhase: () => getBeatPhase(),
+    bpm: localBpm,
+    seek: t => seekTo(t),
+    playAt: async t => { if (!audioBuffer) return; playbackStartOffset = Math.max(0, Math.min(t, audioBuffer.duration - 0.1)); if (!playing) await togglePlay(); },
+    pause: async () => { if (playing) await togglePlay(); },
+    saveMap: () => saveCues(),
+  },
+  camera: {
+    get: () => {
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const target = controls.enabled ? controls.target.clone() : camera.position.clone().addScaledVector(dir, 10);
+      return { pos: camera.position.toArray(), target: target.toArray(), fov: camera.fov };
+    },
+    apply: (pos, target, fov) => {
+      camera.position.fromArray(pos);
+      controls.target.fromArray(target);
+      camera.fov = fov; camera.updateProjectionMatrix();
+      camera.lookAt(controls.target);
+      controls.update();
+    },
+  },
+  stage: {
+    getLayout: () => (CFG.stagePreset === 'custom' ? loadLayoutFromStorage() : null),
+    getLaserOverrides,
+    applyLaserOverrides,
+    getPatterns: () => customPatterns,
+    mergePatterns: list => {
+      for (const p of list) customPatterns = upsertPattern(customPatterns, p);
+      savePatterns(typeof window !== 'undefined' ? window.localStorage : null, customPatterns);
+      if (typeof peFillControls === 'function') peFillControls();
+      if (typeof fillCueValues === 'function') fillCueValues();
+    },
+    applyCfg: applySceneCfg,
+  },
+});
+updatePlaylistUI();
 
 // ── Help bar: tour, simple/pro panels, shortcut overview ──────────────
 {

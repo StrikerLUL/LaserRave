@@ -164,6 +164,8 @@ export class MIDIManager {
         this._initPromise = null;
         this.clock = new MidiClock();
         this.onClockCallbacks = [];
+        // MIDI Timecode in (set by main.js: an MtcDecoder from Timecode.js)
+        this.mtc = null;
     }
 
     /**
@@ -227,11 +229,30 @@ export class MIDIManager {
                     if (ev && ev !== 'tick') this.onClockCallbacks.forEach(cb => { try { cb(ev); } catch (_) {} });
                     return;
                 }
+                // MTC quarter frame / full frame SysEx → timecode follower
+                if (e.data && this.mtc && (e.data[0] === 0xF1 || e.data[0] === 0xF0)) {
+                    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+                    if (e.data[0] === 0xF1) this.mtc.handleQuarterFrame(e.data[1], now);
+                    else this.mtc.handleFullFrame(e.data, now);
+                    return;
+                }
                 const ctx = this.messageContext;
                 this.handleRawMessage(e.data, ctx.state, ctx.cfg, ctx.callbacks);
             };
         });
         this.isConnected = this.inputs.length > 0;
+    }
+
+    /** MIDI outputs (for clock / timecode out). */
+    getOutputs() {
+        const out = [];
+        if (this.midiAccess && this.midiAccess.outputs) this.midiAccess.outputs.forEach(o => out.push({ id: o.id, name: o.name || 'MIDI-Ausgang', port: o }));
+        return out;
+    }
+
+    getOutput(id) {
+        if (!this.midiAccess || !this.midiAccess.outputs || !id) return null;
+        return this.midiAccess.outputs.get ? this.midiAccess.outputs.get(id) || null : null;
     }
 
     handleRawMessage(data, targetState = {}, targetCFG = {}, callbacks = {}) {
