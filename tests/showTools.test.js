@@ -169,3 +169,12 @@ test('bridge relays Ableton Link (fake module) and takes tempo requests', async 
     client.disconnect();
     await bridge.close();
 });
+
+test('show store keeps the camera path', async () => {
+    const { extractShow, applyShow } = await import('../src/ShowStore.js');
+    const map = { cues: [], cameraPath: [makeCameraKey(2, [1, 2, 3], [0, 0, 0])] };
+    const show = extractShow(map, 'a.mp3');
+    assert.equal(show.cameraPath.length, 1);
+    const fresh = applyShow({ cues: [] }, JSON.parse(JSON.stringify(show)));
+    assert.deepEqual(fresh.cameraPath[0].pos, [1, 2, 3]);
+});

@@ -750,3 +750,33 @@ export function toggleDropAt(sections, t) {
 export function beatsBpm(beats) {
     return Math.round(gridBpm(beats.map(b => b.time), 120) * 10) / 10;
 }
+
+/**
+ * Detects a grid that runs at half the real tempo (typical for drum & bass:
+ * 174 BPM found as 87). If the onsets halfway between the beats are about as
+ * strong as the ones on the beats, the grid is probably too slow.
+ * @returns {{suggest: boolean, ratio: number, bpm: number}}
+ */
+export function suggestDoubleTempo(map) {
+    const out = { suggest: false, ratio: 0, bpm: map && map.bpm || 0 };
+    if (!map || !Array.isArray(map.beats) || map.beats.length < 16 || !map.onsetMap || !map.hopSec) return out;
+    if (!(map.bpm > 0 && map.bpm < 100)) return out;
+    const on = map.onsetMap, hop = map.hopSec;
+    const peak = t => {
+        const f = Math.round(t / hop);
+        let m = 0;
+        for (let k = f - 2; k <= f + 2; k++) if (k >= 0 && k < on.length && on[k] > m) m = on[k];
+        return m;
+    };
+    let sb = 0, sm = 0, n = 0;
+    for (let i = 0; i + 1 < map.beats.length; i++) {
+        const a = map.beats[i].time, b = map.beats[i + 1].time;
+        sb += peak(a);
+        sm += peak((a + b) / 2);
+        n++;
+    }
+    if (!n || sb <= 0) return out;
+    out.ratio = sm / sb;
+    out.suggest = out.ratio > 0.6;
+    return out;
+}
