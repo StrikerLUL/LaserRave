@@ -70,6 +70,16 @@ import {
     CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
 import { loadSettings, saveSettings } from './Settings.js';
+import {
+    CUSTOM_PREFIX, PATTERN_SHAPES, PATTERN_GATES, makePattern, sanitizePattern, patternPose,
+    upsertPattern, uniqueId, loadPatterns, savePatterns, isCustomPattern, findCustomPattern,
+} from './PatternEditor.js';
+import { DMXOutput, DMX_DEFAULTS } from './DMXOutput.js';
+import { FIXTURE_PROFILES } from './ArtNet.js';
+import { tierSettings, PERFORMANCE_TIERS } from './Performance.js';
+import { laserPatternPose, laserPatternOpacity } from './LaserPatterns.js';
+import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
+import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
 import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
 import {
@@ -2158,696 +2168,6 @@ let laserCoreMaterial = null;
 let laserTubeMaterial = null;
 let laserSpotsMaterial = null;
 
-const laserVertexShader = `
-  attribute float aBaseYaw;
-  attribute float aSectionLaserHue;
-  attribute vec3 aStaticColor;
-  attribute float aInstanceID;
-  attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
-  attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
-  attribute vec3 aMapped;       // SVG/PNG projection: x = enabled, y = pan (rad), z = tilt (rad)
-  uniform float uKfPan;         // Studio timeline pan offset (rad)
-  uniform float uKfTilt;        // Studio timeline tilt offset (rad)
-
-  uniform float uTime;
-  uniform float uBass;
-  uniform float uMid;
-  uniform float uHigh;
-  uniform float uKick;
-  uniform float uEnergy;
-  uniform float uBuildUp;
-  uniform float uSpread;
-  uniform float uTilt;
-  uniform float uIsPeakDrop;
-  uniform float uIsSilent;
-  uniform int uPattern;
-  uniform float uSalvoX;
-  uniform float uSalvoZ;
-  uniform float uTunnelOmega;
-  uniform float uMelody;
-  uniform float uTransient;
-  uniform float uPlaying;
-  uniform float uEnergyChaosBase;
-  uniform float uActivity;
-  uniform float uVariationPhase;
-  uniform float uIntensity;
-  uniform float uBlackout;
-  uniform float uFlashDecay;
-  uniform float uStrobeOn;
-  uniform float uIsStudioMode;
-  uniform float uIsDynamicTheme;
-  uniform float uLaserCount;
-
-  uniform float uLissXf;
-  uniform float uLissYf;
-  uniform float uLissZf;
-  uniform float uLissXp;
-  uniform float uLissYp;
-  uniform float uLissZp;
-
-  varying vec4 vColor;
-
-  vec3 rotateYXZ(vec3 v, float pitchX, float yawY) {
-      float cp = cos(pitchX);
-      float sp = sin(pitchX);
-      vec3 v1 = vec3(
-          v.x,
-          v.y * cp - v.z * sp,
-          v.y * sp + v.z * cp
-      );
-      float cy = cos(yawY);
-      float sy = sin(yawY);
-      vec3 v2 = vec3(
-          v1.x * cy + v1.z * sy,
-          v1.y,
-          -v1.x * sy + v1.z * cy
-      );
-      return v2;
-  }
-
-  vec3 hsl2rgb(vec3 c) {
-      vec3 rgb = clamp(abs(mod(c.x * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-      return c.z + c.y * (rgb - 0.5) * (1.0 - abs(2.0 * c.z - 1.0));
-  }
-
-  void main() {
-      float wn = aInstanceID / max(uLaserCount - 1.0, 1.0);
-      float iPhase = (mod(aInstanceID, 2.0) == 0.0) ? 1.0 : -1.0;
-      
-      float norm2 = wn * 2.0 - 1.0;
-      float freqBias = (uPlaying > 0.5) ? uMelody : 0.0;
-      
-      float buConverge = (uBuildUp > 0.45) ? (uBuildUp - 0.45) * 1.8 : 0.0;
-      float sp = uSpread;
-      
-      float localTilt = 0.0;
-      float localPan = 0.0;
-
-      float phaseOff = wn * 3.14159265 * 2.0;
-      float vOff = uVariationPhase * 0.6283;
-      float lSeed = uLissXp + aInstanceID * 0.7391 + vOff;
-      float vMod  = 1.0 + uVariationPhase * 0.09;
-      
-      float lxf = (uLissXf + mod(lSeed, 0.12))          * vMod;
-      float lyf = (uLissYf + mod(lSeed * 1.618, 0.10)) * (2.0 - vMod);
-      float lzf = (uLissZf + mod(lSeed * 2.718, 0.14)) * vMod;
-      float lxp = uLissXp + phaseOff + vOff;
-      float lyp = uLissYp + phaseOff * 0.7;
-      float lzp = uLissZp + phaseOff * 1.3 + vOff * 0.5;
-      
-      if (uPattern == 0) { // fan
-          float fanSpeed = uTime * lxf * 0.55;
-          localPan  = norm2 * 0.7 * sp * (1.0 - buConverge * 0.6)
-                     + sin(fanSpeed + lxp) * 0.18 * sp * (1.0 - buConverge)
-                     + uMid * 0.25 * iPhase;
-          localTilt = uTilt + 0.12 * sp
-                     + sin(uTime * lyf * 0.4 + lyp) * 0.15 * sp
-                     + uBass * 0.22 * (1.0 + uBuildUp);
-      }
-      else if (uPattern == 1) { // wave
-          float travelPhase = uTime * lxf * 0.9 - wn * 3.14159265 * 3.5;
-          localPan  = sin(travelPhase) * 0.75 * sp
-                     + uMid * 0.2 * norm2;
-          localTilt = uTilt
-                     + cos(uTime * lyf * 0.5 + lyp) * 0.22 * sp
-                     + uHigh * 0.18;
-      }
-      else if (uPattern == 2) { // xcross
-          float xSpeed = uTime * lxf * 0.65;
-          localPan  = iPhase * abs(sin(xSpeed + lxp)) * 0.9 * sp * (1.0 - buConverge * 0.7)
-                     + uKick * norm2 * 0.6;
-          localTilt = uTilt + 0.1
-                     + cos(uTime * lyf * 0.3 + lyp) * 0.12 * sp;
-      }
-      else if (uPattern == 3) { // salvo
-          float converge = max(buConverge, 0.35 + uEnergy * 0.4);
-          localTilt = mix(
-              uTilt + norm2 * 0.4 * sp,
-              uTilt + uSalvoX,
-              converge
-          );
-          localPan  = mix(
-              norm2 * 0.8 * sp,
-              uSalvoZ,
-              converge
-          );
-      }
-      else if (uPattern == 4) { // tunnel
-          float angle = uTunnelOmega + wn * 3.14159265 * 2.0;
-          float radius = 0.4 * sp * (1.0 - buConverge * 0.5);
-          localPan  = sin(angle) * radius;
-          localTilt = uTilt + (1.0 - cos(angle)) * radius * 0.5 + 0.1;
-      }
-      else if (uPattern == 5) { // sidesweep
-          float sweep = sin(uTime * lzf * 0.5 + lzp + wn * 0.8) * 0.85 * sp;
-          localPan  = sweep + uBass * iPhase * 0.35;
-          localTilt = uTilt + sin(uTime * lyf * 0.25 + lyp) * 0.15 * sp;
-      }
-      else if (uPattern == 6) { // vortex
-          float radius = 0.5 + sin(uTime * 0.5) * 0.5;
-          float angle = uTime * 2.0 + wn * 3.14159265 * 4.0;
-          localPan = cos(angle) * radius * sp;
-          localTilt = uTilt + sin(angle) * radius * 0.5 * sp;
-          if (uEnergy > 0.6) {
-              float shake = sin(uTime * 123.45 + wn * 543.21) * uEnergy * 0.05;
-              localPan += shake;
-              localTilt += shake;
-          }
-      }
-      else if (uPattern == 7) { // strobe
-          float strobeVar = (uIsPeakDrop > 0.5) ? floor(uTime * 8.0) : 0.0;
-          localPan  = sin(lxp + uVariationPhase * 0.6283 + strobeVar * 2.1) * norm2 * ((uIsPeakDrop > 0.5) ? 1.3 : 0.6) * sp;
-          localTilt = uTilt + cos(lzp + wn * 3.14159265 + uVariationPhase * 0.6283 + strobeVar * 1.7) * ((uIsPeakDrop > 0.5) ? 0.7 : 0.35) * sp;
-      }
-      else if (uPattern == 8) { // scatter
-          float scatterSpeed = (uIsPeakDrop > 0.5) ? 4.5 : 1.4;
-          float scatterWarp = (uIsPeakDrop > 0.5) ? 2.5 : 1.0;
-          localPan  = sin(uTime * lxf * scatterSpeed + lxp) * 1.2 * sp * scatterWarp
-                     + cos(uTime * lyf * scatterSpeed * 0.8 + lyp) * 0.6 * sp * scatterWarp
-                     + uMelody * 0.6 * iPhase;
-          localTilt = uTilt
-                     + sin(uTime * lzf * scatterSpeed * 0.9 + lzp) * 0.9 * sp * scatterWarp;
-      }
-      else if (uPattern == 9) { // sine
-          float waveT = uTime * lxf * 1.2 + wn * 3.14159265 * 4.0;
-          localPan = sin(waveT) * 0.6 * sp;
-          localTilt = uTilt + cos(waveT * 0.8) * 0.2 * sp;
-      }
-      else if (uPattern == 10 || uPattern == 11) { // chase, chase-fast
-          localPan = norm2 * 0.6 * sp;
-          localTilt = uTilt + sin(uTime * lyf * 0.5 + wn * 3.14159265 * 2.0) * 0.15 * sp;
-      }
-      else if (uPattern == 12) { // zigzag
-          localPan = norm2 * 0.8 * sp + iPhase * sin(uTime * 2.5) * 0.2 * sp;
-          localTilt = uTilt + iPhase * 0.25 * sp;
-      }
-      else if (uPattern == 13 || uPattern == 14) { // sparkle, pulse
-          localPan = sin(lxp + uVariationPhase * 0.6283 + uTime * 0.1) * norm2 * 0.7 * sp;
-          localTilt = uTilt + cos(lzp + wn * 3.14159265) * 0.3 * sp;
-      }
-      else if (uPattern == 15) { // starburst
-          localPan = sin(uTime * lxf * 3.0 + lxp) * 1.5 * sp * ((uIsPeakDrop > 0.5) ? 2.0 : 1.0);
-          localTilt = uTilt + cos(uTime * lyf * 3.0 + lyp) * 0.8 * sp;
-      }
-      else if (uPattern == 16) { // flame
-          localPan = norm2 * 0.5 * sp + sin(uTime * 2.0 + wn * 10.0) * 0.1 * sp;
-          localTilt = uTilt + (sin(uTime * 5.0 + wn * 5.0) * 0.5 + 0.5) * 0.3 * sp;
-      }
-      else if (uPattern == 17) { // supernova
-          float novaSpeed = uTime * 2.5;
-          float expandRadius = 0.3 + sin(novaSpeed * 0.5) * 0.7;
-          float angle = novaSpeed + wn * 3.14159265 * 8.0;
-          localPan = cos(angle) * expandRadius * sp * (1.0 + buConverge * 0.5);
-          localTilt = uTilt + sin(angle) * expandRadius * sp * (1.0 + buConverge * 0.5);
-      }
-      else if (uPattern == 18) { // phantom
-          float phantomSpeed = uTime * 0.8;
-          localPan  = sin(phantomSpeed + phaseOff * 3.0) * 0.8 * sp
-                     + cos(uTime * 0.5 + aInstanceID) * 0.2 * sp * norm2;
-          localTilt = uTilt + 0.1 * sp
-                     + sin(uTime * 1.2 + aInstanceID * 2.0) * 0.15 * sp * iPhase
-                     + uBass * 0.3;
-      }
-      else if (uPattern == 19) { // eclipse
-          float eclipseSpeed = uTime * 1.5;
-          float eclipseRadius = 0.4 * sp;
-          localPan = sin(eclipseSpeed + aInstanceID * 0.5) * eclipseRadius + norm2 * 0.5 * sp;
-          localTilt = uTilt + cos(eclipseSpeed + aInstanceID * 0.5) * eclipseRadius;
-      }
-      else if (uPattern == 20) { // glacier
-          float iceSpeed = uTime * 0.4;
-          float freezeRadius = 0.5 * sp;
-          localPan = sin(iceSpeed + aInstanceID * 0.2) * freezeRadius + norm2 * 0.3 * sp;
-          localTilt = uTilt + cos(iceSpeed * 0.8 + lyp) * freezeRadius * 0.5 + 0.1 * sp;
-      }
-      else if (uPattern == 21) { // hexagon
-          float hexSpeed = uTime * 1.5;
-          float radius = 0.4 * sp * (1.0 + uKick * 0.5);
-          float angle = hexSpeed + floor(wn * 6.0) * (3.14159265 / 3.0);
-          localPan = cos(angle) * radius + norm2 * 0.2 * sp;
-          localTilt = uTilt + sin(angle) * radius;
-      }
-      else if (uPattern == 22) { // blood-sweep
-          float sweep = sin(uTime * 2.0 + norm2 * 3.1415);
-          localPan = sweep * sp * 1.5;
-          localTilt = uTilt + cos(uTime * 4.0) * 0.2 + uBass * 0.3;
-      }
-      else if (uPattern == 23) { // starlight
-          float driftX = uTime * lxf * 0.1;
-          float driftY = uTime * lyf * 0.15;
-          localPan = norm2 * 0.9 * sp + sin(driftX + lxp) * 0.2 * sp;
-          localTilt = uTilt + cos(driftY + lyp) * 0.15 * sp - 0.1;
-      }
-      else {
-          localTilt = uTilt;
-          localPan = norm2 * 0.5;
-      }
-      
-      if (uEnergyChaosBase > 0.0) {
-          localPan  += sin(uTime * 45.0 + aInstanceID * 2.1) * 0.8 * uEnergyChaosBase * uActivity;
-          localTilt += cos(uTime * 53.0 + aInstanceID * 2.7) * 0.5 * uEnergyChaosBase * uActivity;
-      }
-      
-      if (aMapped.x > 0.5) {
-          localPan = aMapped.y;
-          localTilt = aMapped.z;
-      }
-      if (aManual.x > 0.5) {
-          localPan = aManual.y;
-          localTilt = aManual.z;
-      }
-      localPan += uKfPan;
-      localTilt += uKfTilt;
-
-      float yaw = aBaseYaw + localPan;
-      float pitchX = localTilt;
-      
-      vec3 localPos = rotateYXZ(position, pitchX, yaw);
-      
-      float patternOpMod = 1.0;
-      if (uIsSilent < 0.5) {
-          if (uPattern == 10) {
-              float chasePos = mod(uTime * 0.45, 1.0);
-              patternOpMod = (abs(wn - chasePos) < 0.15) ? 1.0 : 0.0;
-          } else if (uPattern == 11) {
-              float chasePos = mod(uTime * 1.8, 1.0);
-              patternOpMod = (abs(wn - chasePos) < 0.25) ? 1.0 : 0.0;
-          } else if (uPattern == 13) {
-              patternOpMod = (sin(uTime * 17.3 + aInstanceID * 21.1) > 0.85) ? 1.0 : 0.0;
-          } else if (uPattern == 14) {
-              patternOpMod = 0.5 + sin(uTime * 2.0 + iPhase * 3.14159265) * 0.5;
-          } else if (uPattern == 15) {
-              patternOpMod = (sin(uTime * 12.0 + aInstanceID * 5.0) > 0.5) ? 1.0 : 0.2;
-          } else if (uPattern == 23) {
-              patternOpMod = 0.4 + (sin(uTime * 3.0 + aInstanceID * 11.0) * sin(uTime * 1.5 + aInstanceID * 3.7)) * 0.6;
-          } else if (uPattern == 7) {
-              if (uStrobeOn < 0.5 && uPlaying > 0.5) {
-                  patternOpMod = 0.0;
-              }
-          }
-      }
-      
-      float freqBiasOp = (uPlaying > 0.5) ? uMelody : 0.0;
-      float op = (uPlaying < 0.5)
-          ? (0.85 * uIntensity)
-          : (uIsSilent > 0.5
-              ? 0.20
-              : patternOpMod * min(1.0, 0.35 * uIntensity + freqBiasOp * 1.1 + uEnergy * 0.6 + uBuildUp * 0.4 + uFlashDecay * 0.9));
-          
-      if (uIsStudioMode > 0.5) {
-          op = max(op, 0.70);
-      }
-      if (aMapped.x > 0.5) {
-          op = max(op, 0.8);
-      }
-      op *= 1.0 - uBlackout; // pre-drop blackout
-      if (aManual.x > 0.5) {
-          op = 0.85 * aManual.w;
-          if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
-      }
-      
-      vec3 baseColor;
-      if (aManual.x > 0.5) {
-          baseColor = aManualColor.rgb * (op * 1.2 + 0.2);
-      } else if (uIsDynamicTheme > 0.5) {
-          float h = mod(aSectionLaserHue + (uPlaying < 0.5 ? (uTime * 15.0 + aInstanceID * 4.0) : 0.0), 360.0);
-          baseColor = hsl2rgb(vec3(h / 360.0, 0.95, 0.55 * op + 0.15));
-      } else {
-          baseColor = aStaticColor * (op * 1.2 + 0.2);
-      }
-      
-      vColor = vec4(baseColor, op);
-      
-      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(localPos, 1.0);
-  }
-`;
-
-const laserFragmentShader = `
-  varying vec4 vColor;
-  uniform float opacity;
-  uniform float uOpacityMultiplier;
-
-  void main() {
-      gl_FragColor = vec4(vColor.rgb, vColor.a * opacity * uOpacityMultiplier);
-  }
-`;
-
-const laserSpotsVertexShader = `
-  attribute float aBaseYaw;
-  attribute float aSectionLaserHue;
-  attribute vec3 aStaticColor;
-  attribute float aInstanceID;
-  attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
-  attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
-  attribute vec3 aMapped;       // SVG/PNG projection: x = enabled, y = pan (rad), z = tilt (rad)
-  uniform float uKfPan;         // Studio timeline pan offset (rad)
-  uniform float uKfTilt;        // Studio timeline tilt offset (rad)
-
-  uniform float uTime;
-  uniform float uBass;
-  uniform float uMid;
-  uniform float uHigh;
-  uniform float uKick;
-  uniform float uEnergy;
-  uniform float uBuildUp;
-  uniform float uSpread;
-  uniform float uTilt;
-  uniform float uIsPeakDrop;
-  uniform float uIsSilent;
-  uniform int uPattern;
-  uniform float uSalvoX;
-  uniform float uSalvoZ;
-  uniform float uTunnelOmega;
-  uniform float uMelody;
-  uniform float uTransient;
-  uniform float uPlaying;
-  uniform float uEnergyChaosBase;
-  uniform float uActivity;
-  uniform float uVariationPhase;
-  uniform float uIntensity;
-  uniform float uBlackout;
-  uniform float uFlashDecay;
-  uniform float uStrobeOn;
-  uniform float uIsStudioMode;
-  uniform float uIsDynamicTheme;
-  uniform float uLaserCount;
-
-  uniform float uLissXf;
-  uniform float uLissYf;
-  uniform float uLissZf;
-  uniform float uLissXp;
-  uniform float uLissYp;
-  uniform float uLissZp;
-
-  varying vec2 vUv;
-  varying vec4 vColor;
-
-  vec3 rotateYXZ(vec3 v, float pitchX, float yawY) {
-      float cp = cos(pitchX);
-      float sp = sin(pitchX);
-      vec3 v1 = vec3(
-          v.x,
-          v.y * cp - v.z * sp,
-          v.y * sp + v.z * cp
-      );
-      float cy = cos(yawY);
-      float sy = sin(yawY);
-      vec3 v2 = vec3(
-          v1.x * cy + v1.z * sy,
-          v1.y,
-          -v1.x * sy + v1.z * cy
-      );
-      return v2;
-  }
-
-  vec3 hsl2rgb(vec3 c) {
-      vec3 rgb = clamp(abs(mod(c.x * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-      return c.z + c.y * (rgb - 0.5) * (1.0 - abs(2.0 * c.z - 1.0));
-  }
-
-  void main() {
-      vUv = uv;
-      float wn = aInstanceID / max(uLaserCount - 1.0, 1.0);
-      float iPhase = (mod(aInstanceID, 2.0) == 0.0) ? 1.0 : -1.0;
-      
-      float norm2 = wn * 2.0 - 1.0;
-      float freqBias = (uPlaying > 0.5) ? uMelody : 0.0;
-      
-      float buConverge = (uBuildUp > 0.45) ? (uBuildUp - 0.45) * 1.8 : 0.0;
-      float sp = uSpread;
-      
-      float localTilt = 0.0;
-      float localPan = 0.0;
-
-      float phaseOff = wn * 3.14159265 * 2.0;
-      float vOff = uVariationPhase * 0.6283;
-      float lSeed = uLissXp + aInstanceID * 0.7391 + vOff;
-      float vMod  = 1.0 + uVariationPhase * 0.09;
-      
-      float lxf = (uLissXf + mod(lSeed, 0.12))          * vMod;
-      float lyf = (uLissYf + mod(lSeed * 1.618, 0.10)) * (2.0 - vMod);
-      float lzf = (uLissZf + mod(lSeed * 2.718, 0.14)) * vMod;
-      float lxp = uLissXp + phaseOff + vOff;
-      float lyp = uLissYp + phaseOff * 0.7;
-      float lzp = uLissZp + phaseOff * 1.3 + vOff * 0.5;
-      
-      if (uPattern == 0) {
-          float fanSpeed = uTime * lxf * 0.55;
-          localPan  = norm2 * 0.7 * sp * (1.0 - buConverge * 0.6)
-                     + sin(fanSpeed + lxp) * 0.18 * sp * (1.0 - buConverge)
-                     + uMid * 0.25 * iPhase;
-          localTilt = uTilt + 0.12 * sp
-                     + sin(uTime * lyf * 0.4 + lyp) * 0.15 * sp
-                     + uBass * 0.22 * (1.0 + uBuildUp);
-      }
-      else if (uPattern == 1) {
-          float travelPhase = uTime * lxf * 0.9 - wn * 3.14159265 * 3.5;
-          localPan  = sin(travelPhase) * 0.75 * sp
-                     + uMid * 0.2 * norm2;
-          localTilt = uTilt
-                     + cos(uTime * lyf * 0.5 + lyp) * 0.22 * sp
-                     + uHigh * 0.18;
-      }
-      else if (uPattern == 2) {
-          float xSpeed = uTime * lxf * 0.65;
-          localPan  = iPhase * abs(sin(xSpeed + lxp)) * 0.9 * sp * (1.0 - buConverge * 0.7)
-                     + uKick * norm2 * 0.6;
-          localTilt = uTilt + 0.1
-                     + cos(uTime * lyf * 0.3 + lyp) * 0.12 * sp;
-      }
-      else if (uPattern == 3) {
-          float converge = max(buConverge, 0.35 + uEnergy * 0.4);
-          localTilt = mix(
-              uTilt + norm2 * 0.4 * sp,
-              uTilt + uSalvoX,
-              converge
-          );
-          localPan  = mix(
-              norm2 * 0.8 * sp,
-              uSalvoZ,
-              converge
-          );
-      }
-      else if (uPattern == 4) {
-          float angle = uTunnelOmega + wn * 3.14159265 * 2.0;
-          float radius = 0.4 * sp * (1.0 - buConverge * 0.5);
-          localPan  = sin(angle) * radius;
-          localTilt = uTilt + (1.0 - cos(angle)) * radius * 0.5 + 0.1;
-      }
-      else if (uPattern == 5) {
-          float sweep = sin(uTime * lzf * 0.5 + lzp + wn * 0.8) * 0.85 * sp;
-          localPan  = sweep + uBass * iPhase * 0.35;
-          localTilt = uTilt + sin(uTime * lyf * 0.25 + lyp) * 0.15 * sp;
-      }
-      else if (uPattern == 6) {
-          float radius = 0.5 + sin(uTime * 0.5) * 0.5;
-          float angle = uTime * 2.0 + wn * 3.14159265 * 4.0;
-          localPan = cos(angle) * radius * sp;
-          localTilt = uTilt + sin(angle) * radius * 0.5 * sp;
-          if (uEnergy > 0.6) {
-              float shake = sin(uTime * 123.45 + wn * 543.21) * uEnergy * 0.05;
-              localPan += shake;
-              localTilt += shake;
-          }
-      }
-      else if (uPattern == 7) {
-          float strobeVar = (uIsPeakDrop > 0.5) ? floor(uTime * 8.0) : 0.0;
-          localPan  = sin(lxp + uVariationPhase * 0.6283 + strobeVar * 2.1) * norm2 * ((uIsPeakDrop > 0.5) ? 1.3 : 0.6) * sp;
-          localTilt = uTilt + cos(lzp + wn * 3.14159265 + uVariationPhase * 0.6283 + strobeVar * 1.7) * ((uIsPeakDrop > 0.5) ? 0.7 : 0.35) * sp;
-      }
-      else if (uPattern == 8) {
-          float scatterSpeed = (uIsPeakDrop > 0.5) ? 4.5 : 1.4;
-          float scatterWarp = (uIsPeakDrop > 0.5) ? 2.5 : 1.0;
-          localPan  = sin(uTime * lxf * scatterSpeed + lxp) * 1.2 * sp * scatterWarp
-                     + cos(uTime * lyf * scatterSpeed * 0.8 + lyp) * 0.6 * sp * scatterWarp
-                     + uMelody * 0.6 * iPhase;
-          localTilt = uTilt
-                     + sin(uTime * lzf * scatterSpeed * 0.9 + lzp) * 0.9 * sp * scatterWarp;
-      }
-      else if (uPattern == 9) {
-          float waveT = uTime * lxf * 1.2 + wn * 3.14159265 * 4.0;
-          localPan = sin(waveT) * 0.6 * sp;
-          localTilt = uTilt + cos(waveT * 0.8) * 0.2 * sp;
-      }
-      else if (uPattern == 10 || uPattern == 11) {
-          localPan = norm2 * 0.6 * sp;
-          localTilt = uTilt + sin(uTime * lyf * 0.5 + wn * 3.14159265 * 2.0) * 0.15 * sp;
-      }
-      else if (uPattern == 12) {
-          localPan = norm2 * 0.8 * sp + iPhase * sin(uTime * 2.5) * 0.2 * sp;
-          localTilt = uTilt + iPhase * 0.25 * sp;
-      }
-      else if (uPattern == 13 || uPattern == 14) {
-          localPan = sin(lxp + uVariationPhase * 0.6283 + uTime * 0.1) * norm2 * 0.7 * sp;
-          localTilt = uTilt + cos(lzp + wn * 3.14159265) * 0.3 * sp;
-      }
-      else if (uPattern == 15) {
-          localPan = sin(uTime * lxf * 3.0 + lxp) * 1.5 * sp * ((uIsPeakDrop > 0.5) ? 2.0 : 1.0);
-          localTilt = uTilt + cos(uTime * lyf * 3.0 + lyp) * 0.8 * sp;
-      }
-      else if (uPattern == 16) {
-          localPan = norm2 * 0.5 * sp + sin(uTime * 2.0 + wn * 10.0) * 0.1 * sp;
-          localTilt = uTilt + (sin(uTime * 5.0 + wn * 5.0) * 0.5 + 0.5) * 0.3 * sp;
-      }
-      else if (uPattern == 17) {
-          float novaSpeed = uTime * 2.5;
-          float expandRadius = 0.3 + sin(novaSpeed * 0.5) * 0.7;
-          float angle = novaSpeed + wn * 3.14159265 * 8.0;
-          localPan = cos(angle) * expandRadius * sp * (1.0 + buConverge * 0.5);
-          localTilt = uTilt + sin(angle) * expandRadius * sp * (1.0 + buConverge * 0.5);
-      }
-      else if (uPattern == 18) { // phantom
-          float phantomSpeed = uTime * 0.8;
-          localPan  = sin(phantomSpeed + phaseOff * 3.0) * 0.8 * sp
-                     + cos(uTime * 0.5 + aInstanceID) * 0.2 * sp * norm2;
-          localTilt = uTilt + 0.1 * sp
-                     + sin(uTime * 1.2 + aInstanceID * 2.0) * 0.15 * sp * iPhase
-                     + uBass * 0.3;
-      }
-      else if (uPattern == 19) { // eclipse
-          float eclipseSpeed = uTime * 1.5;
-          float eclipseRadius = 0.4 * sp;
-          localPan = sin(eclipseSpeed + aInstanceID * 0.5) * eclipseRadius + norm2 * 0.5 * sp;
-          localTilt = uTilt + cos(eclipseSpeed + aInstanceID * 0.5) * eclipseRadius;
-      }
-      else if (uPattern == 20) { // glacier
-          float iceSpeed = uTime * 0.4;
-          float freezeRadius = 0.5 * sp;
-          localPan = sin(iceSpeed + aInstanceID * 0.2) * freezeRadius + norm2 * 0.3 * sp;
-          localTilt = uTilt + cos(iceSpeed * 0.8 + lyp) * freezeRadius * 0.5 + 0.1 * sp;
-      }
-      else if (uPattern == 21) { // hexagon
-          float hexSpeed = uTime * 1.5;
-          float radius = 0.4 * sp * (1.0 + uKick * 0.5);
-          float angle = hexSpeed + floor(wn * 6.0) * (3.14159265 / 3.0);
-          localPan = cos(angle) * radius + norm2 * 0.2 * sp;
-          localTilt = uTilt + sin(angle) * radius;
-      }
-      else if (uPattern == 22) { // blood-sweep
-          float sweep = sin(uTime * 2.0 + norm2 * 3.1415);
-          localPan = sweep * sp * 1.5;
-          localTilt = uTilt + cos(uTime * 4.0) * 0.2 + uBass * 0.3;
-      }
-      else if (uPattern == 23) { // starlight
-          float driftX = uTime * lxf * 0.1;
-          float driftY = uTime * lyf * 0.15;
-          localPan = norm2 * 0.9 * sp + sin(driftX + lxp) * 0.2 * sp;
-          localTilt = uTilt + cos(driftY + lyp) * 0.15 * sp - 0.1;
-      }
-      else {
-          localTilt = uTilt;
-          localPan = norm2 * 0.5;
-      }
-      
-      if (uEnergyChaosBase > 0.0) {
-          localPan  += sin(uTime * 45.0 + aInstanceID * 2.1) * 0.8 * uEnergyChaosBase * uActivity;
-          localTilt += cos(uTime * 53.0 + aInstanceID * 2.7) * 0.5 * uEnergyChaosBase * uActivity;
-      }
-      
-      if (aMapped.x > 0.5) {
-          localPan = aMapped.y;
-          localTilt = aMapped.z;
-      }
-      if (aManual.x > 0.5) {
-          localPan = aManual.y;
-          localTilt = aManual.z;
-      }
-      localPan += uKfPan;
-      localTilt += uKfTilt;
-
-      float yaw = aBaseYaw + localPan;
-      float pitchX = localTilt;
-      
-      float patternOpMod = 1.0;
-      if (uIsSilent < 0.5) {
-          if (uPattern == 10) {
-              float chasePos = mod(uTime * 0.45, 1.0);
-              patternOpMod = (abs(wn - chasePos) < 0.15) ? 1.0 : 0.0;
-          } else if (uPattern == 11) {
-              float chasePos = mod(uTime * 1.8, 1.0);
-              patternOpMod = (abs(wn - chasePos) < 0.25) ? 1.0 : 0.0;
-          } else if (uPattern == 13) {
-              patternOpMod = (sin(uTime * 17.3 + aInstanceID * 21.1) > 0.85) ? 1.0 : 0.0;
-          } else if (uPattern == 14) {
-              patternOpMod = 0.5 + sin(uTime * 2.0 + iPhase * 3.14159265) * 0.5;
-          } else if (uPattern == 15) {
-              patternOpMod = (sin(uTime * 12.0 + aInstanceID * 5.0) > 0.5) ? 1.0 : 0.2;
-          } else if (uPattern == 23) {
-              patternOpMod = 0.4 + (sin(uTime * 3.0 + aInstanceID * 11.0) * sin(uTime * 1.5 + aInstanceID * 3.7)) * 0.6;
-          } else if (uPattern == 7) {
-              if (uStrobeOn < 0.5 && uPlaying > 0.5) {
-                  patternOpMod = 0.0;
-              }
-          }
-      }
-      
-      float freqBiasOp = (uPlaying > 0.5) ? uMelody : 0.0;
-      float op = (uIsSilent > 0.5)
-          ? ((uPlaying < 0.5) ? 0.3 : 0.0)
-          : patternOpMod * min(1.0, 0.08 * uIntensity + freqBiasOp * 1.1 + uEnergy * 0.6 + uBuildUp * 0.4 + uFlashDecay * 0.9);
-          
-      if (uIsStudioMode > 0.5) {
-          op = max(op, 0.5);
-      }
-      if (aMapped.x > 0.5) {
-          op = max(op, 0.8);
-      }
-      op *= 1.0 - uBlackout; // pre-drop blackout
-      if (aManual.x > 0.5) {
-          op = 0.85 * aManual.w;
-          if (aManualColor.a > 0.5 && fract(uTime * 8.0) > 0.5) op = 0.0;
-      }
-      
-      vec3 vDir = rotateYXZ(vec3(0.0, 0.0, 1.0), pitchX, yaw);
-      
-      vec3 laserOrigin = instanceMatrix[3].xyz;
-      
-      float tFloor = -laserOrigin.y / (vDir.y != 0.0 ? vDir.y : -1e-6);
-      float tWall = (-22.0 - laserOrigin.z) / (vDir.z != 0.0 ? vDir.z : -1e-6);
-      
-      float tSelected = -1.0;
-      vec3 hitPos = vec3(0.0, -999.0, 0.0);
-      float isFloorHit = 0.0;
-      
-      if (tFloor > 0.0 && (tFloor < tWall || tWall <= 0.0)) {
-          tSelected = tFloor;
-          hitPos = laserOrigin + vDir * tFloor;
-          isFloorHit = 1.0;
-      } else if (tWall > 0.0) {
-          tSelected = tWall;
-          hitPos = laserOrigin + vDir * tWall;
-      }
-      
-      float scale = 0.0;
-      if (tSelected > 0.0 && tSelected < 85.0 && op > 0.01) {
-          scale = (0.6 + op * 0.8) * (1.0 + uFlashDecay * 0.5);
-      }
-      
-      vec3 localPos;
-      if (isFloorHit > 0.5) {
-          localPos = vec3(position.x, 0.0, -position.y) * scale;
-      } else {
-          localPos = vec3(position.x, position.y, 0.0) * scale;
-      }
-      vec3 worldPos = localPos + hitPos;
-      
-      vec3 spotColor;
-      if (aManual.x > 0.5) {
-          spotColor = aManualColor.rgb;
-      } else if (uIsDynamicTheme > 0.5) {
-          float h = mod(aSectionLaserHue, 360.0);
-          spotColor = hsl2rgb(vec3(h / 360.0, 0.95, 0.6));
-      } else {
-          spotColor = aStaticColor;
-      }
-      spotColor *= (op * 2.0);
-      
-      vColor = vec4(spotColor, (op > 0.01 && tSelected > 0.0 && tSelected < 85.0) ? 1.0 : 0.0);
-      
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
-  }
-`;
-
 function setupShaderAttributes(im, count) {
     const geo = im.geometry;
     
@@ -2898,6 +2218,30 @@ function syncMappedPoints(active) {
                 const l = laserObjects[i];
                 attr.setXYZ(i, 1, l.mappedPan || 0, l.mappedTilt || 0);
             }
+        }
+        attr.needsUpdate = true;
+    });
+}
+
+// Custom patterns (pattern editor): aim + gate per laser, written into aMapped
+// with x = 2 + gate so the shaders can tell them apart from the projection (x = 1).
+let customPatterns = loadPatterns(typeof window !== 'undefined' ? window.localStorage : null);
+let customPoseBuf = new Float32Array(0);
+let customAttrActive = false;
+let livePatternNow = null;
+const _dmxCol = new THREE.Color();
+function syncCustomPatternAttr(count) {
+    if (mappedAttrActive) { customAttrActive = false; return; } // projection owns aMapped
+    if (!count && !customAttrActive) return;
+    customAttrActive = count > 0;
+    [laserCoreIM, laserTubeIM, laserSpotsIM].forEach(im => {
+        if (!im || !im.geometry) return;
+        const attr = im.geometry.getAttribute('aMapped');
+        if (!attr) return;
+        attr.array.fill(0);
+        const n = Math.min(attr.count, count);
+        for (let i = 0; i < n; i++) {
+            attr.setXYZ(i, 2 + customPoseBuf[i * 3], customPoseBuf[i * 3 + 1], customPoseBuf[i * 3 + 2]);
         }
         attr.needsUpdate = true;
     });
@@ -5241,189 +4585,14 @@ function hueToHex(hue, sat = 1.0, lit = 0.58) {
 //    • Section baseline: falls back to the offline-analyzed section.pattern
 //      when no strong live signal overrides it.
 // ═══════════════════════════════════════════════════════════════════════
-const _lpd = {
-  currentPattern:   'fan',   // pattern currently being rendered
-  candidatePattern: null,    // pattern that WANTS to take over
-  candidateTime:    0,       // how long (s) the candidate has been wanted
-  holdTimer:        0,       // seconds remaining before we're allowed to switch
-
-  // Thresholds — tuned for house/techno/EDM but work across genres.
-  // In seconds (they used to count frames, so 144 Hz screens switched
-  // patterns more than twice as often).
-  HYSTERESIS_SEC: 0.1,       // must want the new pattern this long before switching
-  MIN_HOLD_SEC:   0.9,       // after switching, lock in for at least this long
-};
+const _lpd = createPatternDeciderState();
 
 function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
                             hasGrid = false, gridCross = null, dt = 1 / 60, vocal = 0) {
-  // ── 1. Determine what pattern is WANTED right now ───────────────────
-  let wanted;
-
-  // Remote strobe / programmed cue patterns win over everything
-  if (forcedPatternNow && playing) {
-    if (_lpd.currentPattern !== forcedPatternNow) {
-      _lpd.currentPattern = forcedPatternNow;
-      _lpd.candidatePattern = null;
-      _lpd.candidateTime = 0;
-      _lpd.holdTimer = 0;
-    }
-    return _lpd.currentPattern;
-  }
-
-  // Themes with two signature patterns alternate them per song section.
-  const secAlt = section && section.id !== undefined ? section.id % 2 : 0;
-
-  if (CFG.theme === 'ocean' && playing && !isSilent) {
-    // Ocean theme: liquid and ocean-wave take turns per section
-    wanted = secAlt === 0 ? 'liquid' : 'ocean-wave';
-
-  } else if (CFG.theme === 'synthwave' && playing && !isSilent) {
-    // Force the vortex pattern when the synthwave theme is active and music is playing
-    wanted = 'vortex';
-
-
-  } else if (CFG.theme === 'aurora' && playing && !isSilent) {
-    wanted = 'aurora-flow';
-
-  } else if (CFG.theme === 'toxic' && playing && !isSilent) {
-    // Toxic theme: toxic-spill and radioactive take turns per section
-    wanted = secAlt === 0 ? 'toxic-spill' : 'radioactive';
-
-  } else if (CFG.theme === 'neoncity' && playing && !isSilent) {
-    wanted = 'dna';
-
-  } else if (CFG.theme === 'cybertron' && playing && !isSilent) {
-    wanted = 'cybertron-scan';
-
-  } else if (CFG.theme === 'cosmic' && playing && !isSilent) {
-    wanted = 'scatter';
-  } else if (CFG.theme === 'eclipse' && playing && !isSilent) {
-    wanted = 'eclipse';
-  } else if (CFG.theme === 'supernova' && playing && !isSilent) {
-    wanted = 'supernova';
-  } else if (CFG.theme === 'phantom' && playing && !isSilent) {
-    wanted = 'phantom';
-  } else if (CFG.theme === 'quasar' && playing && !isSilent) {
-    wanted = 'quasar-spin';
-  } else if (CFG.theme === 'glacier' && playing && !isSilent) {
-    wanted = 'glacier';
-  } else if (CFG.theme === 'hexagon' && playing && !isSilent) {
-    wanted = 'hexagon';
-  } else if (CFG.theme === 'bloodmoon' && playing && !isSilent) {
-    wanted = 'blood-sweep';
-  } else if (CFG.theme === 'starlight' && playing && !isSilent) {
-    wanted = 'starlight';
-
-  } else if (CFG.theme === 'inferno' && playing && !isSilent) {
-    wanted = 'flame';
-
-  } else if (!playing || isSilent) {
-    // No music / silence → gentle ambient sweep
-    wanted = 'sidesweep';
-
-  } else if (isPeakDrop) {
-    // ── DROP / CLIMAX  (energy > 0.85 AND not a build-up) ──────────────
-    // Alternate between scatter and strobe so every peak feels different
-    // Use the section seed to pick one deterministically per drop section.
-    const dropChoice = section ? (section.id % 2) : 0;
-    wanted = dropChoice === 0 ? 'scatter' : 'strobe';
-
-  } else if (buildUp > 0.60) {
-    // ── INTENSE BUILD-UP  ───────────────────────────────────────────────
-    // Salvo converges beams toward a focal point, creating growing tension.
-    // If buildUp is extreme (>0.85) switch to tunnel for max claustrophobia.
-    wanted = buildUp > 0.85 ? 'tunnel' : 'salvo';
-
-  } else if (vocal > 0.65 && energy < 0.75) {
-    // ── SINGING  ───────────────────────────────────────────────────────
-    // Calm, flowing patterns while the voice carries the song
-    wanted = energy > 0.45 ? 'wave' : 'sine';
-
-  } else if (energy < 0.12) {
-    // ── NEAR-SILENCE / BREAKDOWN  ──────────────────────────────────────
-    wanted = 'pulse';
-
-  } else if (energy < 0.25) {
-    // ── LOW ENERGY  ────────────────────────────────────────────────────
-    // Slow sweeping scan works well for intros and quiet passages
-    wanted = mid > bass ? 'sine' : 'sidesweep';
-
-  } else {
-    // ── NORMAL ENERGY RANGE (0.25–0.85) ─────────────────────────────────
-    // Decide based on spectral dominance + section character.
-    const bassDom   = bass   > mid  && bass   > high;   // kick-heavy beat
-    const trebleDom = high   > bass && high   > mid;    // synth/hi-hat driven
-    const midDom    = mid    > bass && mid    > high;   // vocal / melody lead
-    const melHigh   = melody > 0.4;                     // strong melody line
-
-    if (bassDom && energy > 0.55) {
-      // Hard bass → fan (maximises width, very visible on beat)
-      wanted = energy > 0.70 ? 'fan' : 'zigzag';
-
-    } else if (bassDom && kick > 0.50) {
-      // Bass + strong kick → salvo bursts (locks then explodes on kick)
-      wanted = 'salvo';
-
-    } else if (trebleDom && energy > 0.50) {
-      // High-frequency dominant → fast chase creates urgency
-      wanted = energy > 0.68 ? 'chase-fast' : 'chase';
-
-    } else if (trebleDom && energy < 0.50) {
-      // Quiet treble → starburst (random twinkling fits hi-hats)
-      wanted = 'starburst';
-
-    } else if (midDom && melHigh) {
-      // Melody lead → wave (smooth travelling ripple follows melodic arc) or vortex
-      wanted = energy > 0.65 ? 'vortex' : 'wave';
-
-    } else if (midDom) {
-      // Mid-dominant without clear melody → tunnel (hypnotic, mid-range)
-      wanted = 'tunnel';
-
-    } else {
-      // Mixed / ambiguous → fall back to section baseline (offline analysis)
-      wanted = section ? section.pattern : 'fan';
-    }
-  }
-
-  // ── 2. Apply hysteresis (avoid jitter) ──────────────────────────────
-  // A drop takes over at once. Otherwise, with a beat grid, a new pattern
-  // is only committed on a downbeat so changes land on the "1".
-  const commit = () => {
-    _lpd.currentPattern   = _lpd.candidatePattern;
-    _lpd.candidatePattern = null;
-    _lpd.candidateTime    = 0;
-    _lpd.holdTimer        = _lpd.MIN_HOLD_SEC;
-  };
-  if (isPeakDrop && wanted !== _lpd.currentPattern && (wanted === 'scatter' || wanted === 'strobe')) {
-    _lpd.candidatePattern = wanted;
-    commit();
-    return _lpd.currentPattern;
-  }
-
-  if (_lpd.holdTimer > 0) {
-    _lpd.holdTimer = Math.max(0, _lpd.holdTimer - dt);
-    return _lpd.currentPattern; // locked in, don't even consider switching
-  }
-
-  if (wanted === _lpd.currentPattern) {
-    _lpd.candidatePattern = null;
-    _lpd.candidateTime    = 0;
-    return _lpd.currentPattern;
-  }
-
-  if (wanted === _lpd.candidatePattern) {
-    _lpd.candidateTime += dt;
-    const onTheOne = !hasGrid || (gridCross && gridCross.downbeat);
-    // never wait longer than ~2 bars for a downbeat
-    if (_lpd.candidateTime >= _lpd.HYSTERESIS_SEC && (onTheOne || _lpd.candidateTime > 4)) commit();
-  } else {
-    // New candidate — start counting
-    _lpd.candidatePattern = wanted;
-    _lpd.candidateTime    = 0;
-  }
-
-  return _lpd.currentPattern;
+  return decidePattern(_lpd, {
+    bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
+    hasGrid, gridCross, dt, vocal, forced: forcedPatternNow, playing, theme: CFG.theme,
+  });
 }
 
 // ── Full song analysis ────────────────────────────────────────
@@ -6667,7 +5836,8 @@ function fillCueValues() {
   const a = cueActionSel.value;
   cueValueSel.innerHTML = '';
   let opts = [];
-  if (a === 'pattern') opts = [['auto', 'Auto'], ...Object.keys(PATTERN_IDS).map(k => [k, k])];
+  if (a === 'pattern') opts = [['auto', 'Auto'], ...Object.keys(PATTERN_IDS).map(k => [k, k]),
+                               ...customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
   for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; cueValueSel.appendChild(o); }
   cueValueSel.style.display = opts.length ? '' : 'none';
@@ -7278,7 +6448,7 @@ const liveTempo        = new LiveTempoTracker();
 
 // Manual show control: the phone remote and the cue list can force a
 // pattern, a colour, a blackout or the strobe on top of the automatic show.
-const showOverride = { blackout: false, strobe: false, hue: null };
+const showOverride = { blackout: false, strobe: false, hue: null, pattern: null };
 let cueState = { pattern: null, hue: null, blackout: false, strobe: false };
 let lastCueT = -1;
 let forcedPatternNow = null;
@@ -7447,7 +6617,9 @@ function updateTimeline() {
   const nowChord = chordAt(songMap.chords, nowT);
   // Show the LIVE active pattern (from livePatternDecider) next to the section baseline
   const livePatLabel = _lpd.currentPattern !== (activeSec ? activeSec.pattern : '') 
-    ? ` → ${_lpd.currentPattern}` : '';
+    ? ` → ${isCustomPattern(_lpd.currentPattern)
+          ? '★ ' + ((findCustomPattern(customPatterns, _lpd.currentPattern) || {}).name || 'eigenes Muster')
+          : _lpd.currentPattern}` : '';
   document.getElementById('tl-section').textContent = activeSec 
     ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
   
@@ -7626,6 +6798,17 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
         mhCoreIM.setColorAt(i, _col1);
         mhWashIM.setColorAt(i, _col2);
         colorDirty = true;
+        if (CFG.dmx && CFG.dmx.enabled) {
+            if (CFG.theme === 'dynamic') {
+                const hBase = sectionLaserHues[i % Math.max(sectionLaserHues.length, 1)] || (200 + i * 40 + t * 12) % 360;
+                _dmxCol.setHSL(((hBase + i * 3 + kick * 25) % 360) / 360, 0.95, 0.5);
+            } else {
+                const cols = CFG.themes[CFG.theme];
+                _dmxCol.set(cols[i % cols.length]);
+            }
+            mh.dmxOp = Math.min(1, Math.max(0, mhOp));
+            mh.dmxR = _dmxCol.r; mh.dmxG = _dmxCol.g; mh.dmxB = _dmxCol.b;
+        }
 
         if (mhOp > 0.05) {
             pushBeam(mh.pos.x, mh.pos.y - 0.55, mh.pos.z, hs.tilt, hs.pan, _col1, false);
@@ -7659,6 +6842,10 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
 //  strobe    – sharp freeze-frames driven by transient hits
 //  scatter   – chaotic high-energy explosion (used during peak drops)
 
+// Reused per-laser inputs/outputs for LaserPatterns.js (no garbage per frame)
+const _patCtx = {};
+const _patOut = { pan: 0, tilt: 0 };
+
 function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, skipPattern = false) {
     if (!laserCoreIM) return;
     let colorDirty = false;
@@ -7672,7 +6859,17 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     }
     if (preDropBlackoutAmt > 0) activeIntensity *= 1 - preDropBlackoutAmt * 0.95;
     const count = laserObjects.length;
-    const pat   = section ? section.pattern  : 'fan';
+    // The live pattern decider (and cues / the remote / the pattern editor's
+    // "test live") choose the pattern; the analysis section is only the fallback.
+    const pat   = (playing && livePatternNow) ? livePatternNow : (section ? section.pattern : 'fan');
+    const customDef = isCustomPattern(pat) ? findCustomPattern(customPatterns, pat) : null;
+    const customBeatPos = customDef ? getBeatPhase() : 0;
+    // Theme patterns (liquid, dna, aurora-flow, …) only exist here in JS, not in
+    // the beam shader. They go through the same per-laser attribute as custom
+    // patterns, otherwise the shader would draw a plain fan for them.
+    const jsOnlyPattern = !customDef && !skipPattern && PATTERN_IDS[pat] === undefined;
+    const poseViaAttr = !!customDef || jsOnlyPattern;
+    if (poseViaAttr && customPoseBuf.length < count * 3) customPoseBuf = new Float32Array(count * 3);
     const liss  = section ? section.liss      : { xf: 0.5, yf: 0.5, zf: 0.5, xp:0, yp:0, zp:0 };
     const secSpread = section ? section.spreadMod : 1.0;
     const tiltRad   = THREE.MathUtils.degToRad(CFG.tilt ?? 20);
@@ -7742,6 +6939,12 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         }
     });
 
+    _patCtx.tAnim = tAnim; _patCtx.sp = sp; _patCtx.tiltRad = tiltRad; _patCtx.buConverge = buConverge;
+    _patCtx.bass = bass; _patCtx.mid = mid; _patCtx.high = high; _patCtx.kick = kick;
+    _patCtx.energy = energy; _patCtx.buildUp = buildUp; _patCtx.isPeakDrop = isPeakDrop;
+    _patCtx.salvoX = salvoX; _patCtx.salvoZ = salvoZ; _patCtx.tunnelOmega = tunnelOmega;
+    _patCtx.laserCount = CFG.laserCount;
+
     for (let i = 0; i < count; i++) {
         const l    = laserObjects[i];
         const zone = l.zone     || 'front';
@@ -7761,6 +6964,10 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         const lxp = liss.xp + phaseOff + vOff;
         const lyp = liss.yp + phaseOff * 0.7;
         const lzp = liss.zp + phaseOff * 1.3 + vOff * 0.5;
+        _patCtx.i = i; _patCtx.wn = wn; _patCtx.norm2 = norm2; _patCtx.iPhase = iPhase;
+        _patCtx.phaseOff = phaseOff; _patCtx.vOff = vOff; _patCtx.freqBias = freqBias;
+        _patCtx.lxf = lxf; _patCtx.lyf = lyf; _patCtx.lzf = lzf;
+        _patCtx.lxp = lxp; _patCtx.lyp = lyp; _patCtx.lzp = lzp;
 
         // ── LOCAL pan / tilt in the laser's own reference frame ────────
         // localTilt > 0 = beam aims downward (into floor/crowd)
@@ -7768,267 +6975,20 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         let localTilt = 0, localPan = 0;
 
         if (!skipPattern) {
-            switch (pat) {
-                // ─── FAN: classic horizontal fan ordered by truss position ───
-                case 'fan': {
-                    // Primary spread: pan across zone width, staggered by position
-                    const fanSpeed = tAnim * lxf * 0.55;
-                    localPan  = norm2 * 0.7 * sp * (1 - buConverge * 0.6)
-                               + Math.sin(fanSpeed + lxp) * 0.18 * sp * (1 - buConverge)
-                               + mid * 0.25 * iPhase;
-                    // Tilt: gently nod up/down following bass beats
-                    localTilt = tiltRad + 0.12 * sp
-                               + Math.sin(tAnim * lyf * 0.4 + lyp) * 0.15 * sp
-                               + bass * 0.22 * (1 + buildUp);
-                    break;
-                }
-                // ─── WAVE: travelling left→right ripple ─────────────────────
-                case 'wave': {
-                    const travelPhase = tAnim * lxf * 0.9 - wn * Math.PI * 3.5;
-                    localPan  = Math.sin(travelPhase) * 0.75 * sp
-                               + mid * 0.2 * norm2;
-                    localTilt = tiltRad
-                               + Math.cos(tAnim * lyf * 0.5 + lyp) * 0.22 * sp
-                               + high * 0.18;
-                    break;
-                }
-                // ─── XCROSS: pairs converge & cross, forming X ──────────────
-                case 'xcross': {
-                    // Odd lasers sweep one way, even sweeps other, they cross at centre
-                    const xSpeed = tAnim * lxf * 0.65;
-                    localPan  = iPhase * Math.abs(Math.sin(xSpeed + lxp)) * 0.9 * sp * (1 - buConverge * 0.7)
-                               + kick * norm2 * 0.6;
-                    localTilt = tiltRad + 0.1
-                               + Math.cos(tAnim * lyf * 0.3 + lyp) * 0.12 * sp;
-                    break;
-                }
-                // ─── SALVO: all lock on one point, then burst outward ────────
-                case 'salvo': {
-                    // During build-up: converge strongly
-                    // After drop: burst outward (norm2 * fan)
-                    const converge = Math.max(buConverge, 0.35 + energy * 0.4);
-                    localTilt = THREE.MathUtils.lerp(
-                        tiltRad + norm2 * 0.4 * sp,  // burst
-                        tiltRad + salvoX,             // converge
-                        converge
-                    );
-                    localPan  = THREE.MathUtils.lerp(
-                        norm2 * 0.8 * sp,             // burst fan
-                        salvoZ,                        // converge
-                        converge
-                    );
-                    break;
-                }
-                // ─── TUNNEL: circular sweep — looks like flying into a tunnel ─
-                case 'tunnel': {
-                    const angle = tunnelOmega + wn * Math.PI * 2;
-                    const radius = 0.4 * sp * (1 - buConverge * 0.5);
-                    localPan  = Math.sin(angle) * radius;
-                    localTilt = tiltRad + (1 - Math.cos(angle)) * radius * 0.5 + 0.1;
-                    break;
-                }
-                // ─── SIDESWEEP: slow scan across dance floor ─────────────────
-                case 'sidesweep': {
-                    const sweep = Math.sin(tAnim * lzf * 0.5 + lzp + wn * 0.8) * 0.85 * sp;
-                    localPan  = sweep + bass * iPhase * 0.35;
-                    localTilt = tiltRad + Math.sin(tAnim * lyf * 0.25 + lyp) * 0.15 * sp;
-                    break;
-                }
-                // ─── VORTEX: Spinning motion for synthwave theme / spiral effect ─
-                case 'vortex': {
-                    const vortexSpeed = tAnim * 2.0;
-                    const radius = 0.5 * sp;
-                    // Creates a spinning circle that spirals slightly with frequency
-                    localPan  = Math.sin(vortexSpeed + phaseOff) * radius * (1 + bass * 0.5) + norm2 * 0.3;
-                    localTilt = tiltRad + Math.cos(vortexSpeed + phaseOff) * radius * (1 + mid * 0.5);
-                    // Add subtle energy-reactive shake
-                    if (energy > 0.6) {
-                        localPan += (Math.random() - 0.5) * energy * 0.1;
-                        localTilt += (Math.random() - 0.5) * energy * 0.1;
-                    }
-                    break;
-                }
-                // ─── STROBE: static positions with hard flicker ──────────────
-                case 'strobe': {
-                    const strobeVar = isPeakDrop ? Math.floor(tAnim * 8) : 0;
-                    localPan  = Math.sin(lxp + vOff + strobeVar * 2.1) * norm2 * (isPeakDrop ? 1.3 : 0.6) * sp;
-                    localTilt = tiltRad + Math.cos(lzp + wn * Math.PI + vOff + strobeVar * 1.7) * (isPeakDrop ? 0.7 : 0.35) * sp;
-                    break;
-                }
-                // ─── SCATTER: chaos – used during peak drops ─────────────────
-                case 'scatter': {
-                    const scatterSpeed = isPeakDrop ? 4.5 : 1.4;
-                    const scatterWarp = isPeakDrop ? 2.5 : 1.0;
-                    localPan  = Math.sin(tAnim * lxf * scatterSpeed + lxp) * 1.2 * sp * scatterWarp
-                               + Math.cos(tAnim * lyf * scatterSpeed * 0.8 + lyp) * 0.6 * sp * scatterWarp
-                               + freqBias * 0.6 * iPhase;
-                    localTilt = tiltRad
-                               + Math.sin(tAnim * lzf * scatterSpeed * 0.9 + lzp) * 0.9 * sp * scatterWarp;
-                    break;
-                }
-                // ─── LIQUID: Fluid, overlapping sine waves for Ocean theme ───
-                case 'liquid': {
-                    const liquidSpeed = tAnim * 0.8;
-                    const wave1 = Math.sin(liquidSpeed + wn * Math.PI * 2.0);
-                    const wave2 = Math.cos(liquidSpeed * 1.3 + phaseOff * 0.5);
-                    localPan = (wave1 * 0.6 + wave2 * 0.4) * sp;
-                    localTilt = tiltRad + (Math.sin(liquidSpeed * 0.7 + phaseOff) * 0.3) * sp + (mid * 0.1);
-                    break;
-                }
-                // ─── DNA: Double Helix for neoncity theme ────────────────────
-                case 'dna': {
-                    const strand = i % 2 === 0 ? 1 : -1;
-                    const dnaPhase = tAnim * lxf * 1.5 + wn * Math.PI * 6.0;
-                    localPan  = Math.sin(dnaPhase) * 0.6 * sp * strand + mid * 0.1;
-                    localTilt = tiltRad + Math.cos(dnaPhase) * 0.4 * sp * strand + bass * 0.2;
-                    break;
-                }
-                // ─── CYBERTRON-SCAN: Grid scanning effect for cybertron theme ───
-                case 'cybertron-scan': {
-                    const scanSpeed = tAnim * 2.0;
-                    const scanWidth = 0.6 * sp;
-                    const sweep = Math.sin(scanSpeed + wn * Math.PI) * scanWidth;
-                    localPan = sweep;
-                    localTilt = tiltRad + Math.cos(scanSpeed * 1.5 + wn * Math.PI) * 0.2 * sp * (1 + bass * 0.4);
-                    break;
-                }
-                // ─── SUPERNOVA: Cosmic expanding/contracting effect ──────────
-                case 'supernova': {
-                    const novaSpeed = tAnim * 2.5;
-                    const expandRadius = 0.3 + Math.sin(novaSpeed * 0.5) * 0.7; // Breathing expansion
-                    const angle = novaSpeed + (i / CFG.laserCount) * Math.PI * 8; // Bursting angles
-                    localPan = Math.cos(angle) * expandRadius * sp * (1 + buildUp * 0.5);
-                    localTilt = tiltRad + Math.sin(angle) * expandRadius * sp * (1 + buildUp * 0.5);
+            if (customDef) {
+                const pose = patternPose(customDef, i, count, tAnim, { bass, mid, beatPos: customBeatPos });
+                localPan = pose.pan;
+                localTilt = tiltRad + pose.tilt;
+                customPoseBuf[i * 3] = pose.gate;
+            } else {
+                laserPatternPose(pat, _patCtx, _patOut);
+                localPan = _patOut.pan;
+                localTilt = _patOut.tilt;
+            }
 
-                    if (energy > 0.8) {
-                        localPan += (Math.random() - 0.5) * 0.1;
-                        localTilt += (Math.random() - 0.5) * 0.1;
-                    }
-                    break;
-                }
-                // ─── QUASAR-SPIN: Fast expanding/contracting spin for quasar theme ──
-                case 'quasar-spin': {
-                    const spinSpeed = tAnim * 3.5;
-                    const expandRadius = 0.3 * sp + bass * 0.8 * sp;
-                    const angle = spinSpeed + (i / CFG.laserCount) * Math.PI * 8.0;
-                    localPan = Math.cos(angle) * expandRadius + (kick * (Math.random() - 0.5) * 0.5);
-                    localTilt = tiltRad + Math.sin(angle) * expandRadius + (kick * (Math.random() - 0.5) * 0.5);
-                    break;
-                }
-                // ─── RADIOACTIVE: Jittery, oozing motion for toxic theme ─────────
-                case 'radioactive': {
-                    const oozeSpeed = tAnim * 1.5;
-                    const jitterX = energy > 0.6 ? (Math.random() - 0.5) * 0.1 * sp : 0;
-                    const jitterY = energy > 0.6 ? (Math.random() - 0.5) * 0.1 * sp : 0;
-                    localPan = norm2 * 0.7 * sp + Math.sin(oozeSpeed + phaseOff * 2.0) * 0.3 * sp + jitterX;
-                    localTilt = tiltRad + Math.cos(oozeSpeed * 0.8 + norm2 * Math.PI) * 0.3 * sp + jitterY + bass * 0.2;
-                    break;
-                }
-                // ─── OCEAN-WAVE: Gentle rolling wave for ocean theme ─────────
-                case 'ocean-wave': {
-                    const waveSpeed = tAnim * 1.5;
-                    const waveAmplitude = 0.8 * sp;
-                    // Creates a rolling wave effect across the lasers
-                    localPan = norm2 * 0.8 * sp + Math.sin(waveSpeed + phaseOff * 0.5) * waveAmplitude * 0.3;
-                    localTilt = tiltRad + Math.sin(waveSpeed * 0.8 + norm2 * Math.PI) * waveAmplitude * (1 + bass * 0.3);
-                    break;
-                }
-                // ─── AURORA-FLOW: Ethereal flowing pattern for aurora theme ─────────
-                case 'aurora-flow': {
-                    const flowSpeed = tAnim * 0.5;
-                    // Creates a smooth, sweeping vertical/horizontal ribbon effect
-                    localPan = norm2 * sp + Math.sin(flowSpeed + lxf * 2.0) * 0.6 * sp;
-                    localTilt = tiltRad + (Math.sin(flowSpeed * 1.2 + lyf * Math.PI) * 0.4 + Math.cos(flowSpeed * 0.8 + lzf * 2.0) * 0.3) * sp * (1 + energy * 0.2);
-                    break;
-                }
-                // ─── TOXIC-SPILL: Oozing, irregular bubbling movement ────────
-                case 'toxic-spill': {
-                    const spillSpeed = tAnim * 0.6;
-                    // Chaotic oozing effect combining multiple frequencies
-                    const bubble = Math.sin(spillSpeed * 2.5 + phaseOff * 3.0) * 0.2 * bass;
-                    localPan = norm2 * 0.7 * sp + Math.sin(spillSpeed + phaseOff) * 0.4 * sp + bubble;
-                    localTilt = tiltRad + Math.cos(spillSpeed * 0.7 + wn * Math.PI) * 0.3 * sp + bubble;
-                    break;
-                }
-                // ─── SINE: Smooth mathematical sine wave ───────────────────
-                case 'sine': {
-                    const waveT = tAnim * lxf * 1.2 + wn * Math.PI * 4.0;
-                    localPan = Math.sin(waveT) * 0.6 * sp;
-                    localTilt = tiltRad + Math.cos(waveT * 0.8) * 0.2 * sp;
-                    break;
-                }
-                // ─── CHASE etc. movements ──────────────────────────────
-                case 'chase':
-                case 'chase-fast': {
-                    localPan = norm2 * 0.6 * sp;
-                    localTilt = tiltRad + Math.sin(tAnim * lyf * 0.5 + wn * Math.PI * 2) * 0.15 * sp;
-                    break;
-                }
-                // ─── ZIGZAG: sharp alternating tilts ─────────────────────
-                case 'zigzag': {
-                    localPan = norm2 * 0.8 * sp + iPhase * Math.sin(tAnim * 2.5) * 0.2 * sp;
-                    localTilt = tiltRad + iPhase * 0.25 * sp;
-                    break;
-                }
-                // ─── SPARKLE / PULSE ─────────────────────────────────────
-                case 'sparkle':
-                case 'pulse': {
-                    localPan = Math.sin(lxp + vOff + tAnim * 0.1) * norm2 * 0.7 * sp;
-                    localTilt = tiltRad + Math.cos(lzp + wn * Math.PI) * 0.3 * sp;
-                    break;
-                }
-                // ─── STARBURST ───────────────────────────────────────────
-                case 'starburst': {
-                    localPan = Math.sin(tAnim * lxf * 3.0 + lxp) * 1.5 * sp * (isPeakDrop ? 2.0 : 1.0);
-                    localTilt = tiltRad + Math.cos(tAnim * lyf * 3.0 + lyp) * 0.8 * sp;
-                    break;
-                }
-                // ─── FLAME: Fire-like movement for Inferno theme ─────────────
-                case 'flame': {
-                    const flameSpeed = tAnim * 2.0;
-                    localPan = norm2 * 0.5 * sp + Math.sin(flameSpeed + wn * 10.0) * 0.1 * sp;
-                    localTilt = tiltRad + (Math.sin(flameSpeed * 2.5 + wn * 5.0) * 0.5 + 0.5) * 0.3 * sp;
-                    break;
-                }
-                case 'eclipse': {
-                    const eclipseSpeed = tAnim * 1.5;
-                    const eclipseRadius = 0.4 * sp;
-                    localPan = Math.sin(eclipseSpeed + i * 0.5) * eclipseRadius + norm2 * 0.5 * sp;
-                    localTilt = tiltRad + Math.cos(eclipseSpeed + i * 0.5) * eclipseRadius;
-                    break;
-                }
-                case 'glacier': {
-                    const iceSpeed = tAnim * 0.4;
-                    const freezeRadius = 0.5 * sp;
-                    localPan = Math.sin(iceSpeed + i * 0.2) * freezeRadius + norm2 * 0.3 * sp;
-                    localTilt = tiltRad + Math.cos(iceSpeed * 0.8 + lyp) * freezeRadius * 0.5 + 0.1 * sp;
-                    break;
-                }
-                case 'hexagon': {
-                    const hexSpeed = tAnim * 1.5;
-                    const radius = 0.4 * sp * (1.0 + kick * 0.5);
-                    const angle = hexSpeed + Math.floor(wn * 6.0) * (Math.PI / 3.0);
-                    localPan = Math.cos(angle) * radius + norm2 * 0.2 * sp;
-                    localTilt = tiltRad + Math.sin(angle) * radius;
-                    break;
-                }
-                case 'blood-sweep': {
-                    const sweep = Math.sin(tAnim * 2.0 + norm2 * Math.PI);
-                    localPan = sweep * sp * 1.5;
-                    localTilt = tiltRad + Math.cos(tAnim * 4.0) * 0.2 + bass * 0.3;
-                    break;
-                }
-                case 'starlight': {
-                    const driftX = tAnim * lxf * 0.1;
-                    const driftY = tAnim * lyf * 0.15;
-                    localPan = norm2 * 0.9 * sp + Math.sin(driftX + lxp) * 0.2 * sp;
-                    localTilt = tiltRad + Math.cos(driftY + lyp) * 0.15 * sp - 0.1;
-                    break;
-                }
-                default: {
-                    localTilt = tiltRad;
-                    localPan  = norm2 * 0.5;
-                }
+            if (poseViaAttr) {
+                customPoseBuf[i * 3 + 1] = localPan;
+                customPoseBuf[i * 3 + 2] = localTilt;
             }
 
             // ── Peak-drop chaos overlay – adds controlled jitter at climax ──
@@ -8081,35 +7041,16 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         // ── Opacity ─────────────────────────────────────────────────────
         let patternOpMod = 1.0;
         if (!skipPattern && !isSilent) {
-            if (pat === 'chase') {
-                // Moderate chase based on spatial arrangement
-                const chasePos = (tAnim * 0.45) % 1.0;
-                patternOpMod = Math.abs(wn - chasePos) < 0.15 ? 1.0 : 0.0;
-            } else if (pat === 'chase-fast') {
-                // Extremely fast chase
-                const chasePos = (tAnim * 1.8) % 1.0;
-                patternOpMod = Math.abs(wn - chasePos) < 0.25 ? 1.0 : 0.0;
-            } else if (pat === 'sparkle') {
-                // Random sparkle per laser
-                patternOpMod = (Math.sin(tAnim * 17.3 + i * 21.1) > 0.85) ? 1.0 : 0.0;
-            } else if (pat === 'pulse') {
-                // Alternate breathing
-                patternOpMod = 0.5 + Math.sin(tAnim * 2.0 + iPhase * Math.PI) * 0.5;
-            } else if (pat === 'starburst') {
-                patternOpMod = (Math.sin(tAnim * 12.0 + i * 5.0) > 0.5) ? 1.0 : 0.2;
-            } else if (pat === 'strobe' && !beatState.strobeOn && playing) {
-                patternOpMod = 0.0;
-            } else if (pat === 'liquid') {
-                // Smooth undulating opacity
-                patternOpMod = 0.6 + Math.sin(tAnim * 1.5 + phaseOff) * 0.4;
-            } else if (pat === 'starlight') {
-                patternOpMod = 0.4 + (Math.sin(tAnim * 3.0 + i * 11.0) * Math.sin(tAnim * 1.5 + i * 3.7)) * 0.6;
-            } else if (pat === 'cybertron-scan') {
-                const scanPos = (tAnim * 1.5) - Math.floor(tAnim * 1.5);
-                patternOpMod = Math.abs(wn - scanPos) < 0.15 ? 1.0 : 0.2;
+            if (customDef) {
+                patternOpMod = customPoseBuf[i * 3];
+            } else {
+                _patCtx.strobeOn = beatState.strobeOn;
+                _patCtx.playing = playing;
+                patternOpMod = laserPatternOpacity(pat, _patCtx);
             }
         }
 
+        if (jsOnlyPattern) customPoseBuf[i * 3] = Math.max(0, Math.min(1, patternOpMod));
         const freqBiasOp = playing ? melody : 0;
         let op = isSilent
             ? ((!playing && isSilent) ? 0.3 : 0.0) // Keep minimum visibility of 0.3 if idle so the app doesn't look black
@@ -8152,11 +7093,24 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         laserCoreIM.setColorAt(i, _col1);
         laserTubeIM.setColorAt(i, _col2);
         colorDirty = true;
+        if (CFG.dmx && CFG.dmx.enabled) {
+            // Full-brightness colour + separate dimmer, the way DMX fixtures want it
+            if (CFG.theme === 'dynamic') {
+                _dmxCol.setHSL(((sectionLaserHues[i] ?? (i * 360 / count)) % 360) / 360, 0.85, 0.5);
+            } else {
+                const cols = CFG.themes[CFG.theme];
+                _dmxCol.set(cols[i % cols.length]);
+            }
+            l.dmxOp = Math.min(1, Math.max(0, op));
+            l.dmxR = _dmxCol.r; l.dmxG = _dmxCol.g; l.dmxB = _dmxCol.b;
+        }
 
         if (op > 0.05) {
             pushBeam(l.pos.x, l.pos.y, l.pos.z, l.rot.x, l.rot.y, _col1, true);
         }
     }
+
+    if (!skipPattern) syncCustomPatternAttr(poseViaAttr ? count : 0);
 
     laserBodyIM.instanceMatrix.needsUpdate = true;
     laserCoreIM.instanceMatrix.needsUpdate = true;
@@ -8172,6 +7126,38 @@ let currentLODLevel = 0; // 0 = High, 1 = Medium, 2 = Low
 let lodCheckTimer = 0;
 let lodShadowDwell = 0;              // seconds since the last shadow on/off switch
 const LOD_SHADOW_DWELL_S = 6;        // minimum settle time before switching again
+
+// Applies the chosen performance tier: shadows (via LOD level), render
+// resolution, bloom, and for fixed tiers also lens flares and the crowd.
+let appliedPixelRatio = 0;
+let appliedTier = '';
+function applyPerformanceTier(tierChanged) {
+    const tier = CFG.performanceTier || 'auto';
+    const st = tierSettings(tier, typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1, currentLODLevel);
+    if (st.fixed) currentLODLevel = st.lod;
+    setShadowQuality(st.lod);
+    if (renderer && renderer.getSize && Math.abs(st.pixelRatio - appliedPixelRatio) > 0.01) {
+        appliedPixelRatio = st.pixelRatio;
+        renderer.setPixelRatio(st.pixelRatio);
+        const size = renderer.getSize(new THREE.Vector2());
+        renderer.setSize(size.x, size.y, false);
+        if (glComposer) {
+            if (glComposer.setPixelRatio) glComposer.setPixelRatio(st.pixelRatio);
+            glComposer.setSize(size.x, size.y);
+        }
+    }
+    if (glBloomPass) glBloomPass.enabled = st.bloom;
+    // Only touch the user's flare/crowd switches when they pick a fixed tier.
+    if (tierChanged && st.fixed) {
+        const setBox = (id, on) => {
+            const el = document.getElementById(id);
+            if (el && el.checked !== on) { el.checked = on; el.dispatchEvent(new Event('change')); }
+        };
+        setBox('param-fx-flare', st.flares);
+        setBox('param-livecrowd', st.crowd);
+    }
+    appliedTier = tier;
+}
 
 function updateDynamicLOD(dt) {
     if (!dt || dt === 0) return;
@@ -8204,25 +7190,7 @@ function updateDynamicLOD(dt) {
         if (newLOD !== currentLODLevel) {
             currentLODLevel = newLOD;
             if (crossesShadowBoundary) lodShadowDwell = 0;
-            setShadowQuality(currentLODLevel);
-            // console.log('Dynamic LOD Level changed to:', currentLODLevel, 'Avg FPS:', avgFPS.toFixed(1));
-            
-            // Adjust bloom and flares globally
-            const flareEl = document.getElementById('param-fx-flare');
-            const crowdEl = document.getElementById('param-livecrowd');
-            
-            if (currentLODLevel === 2) { // Low
-                // Disable flares
-                if (flareEl && flareEl.checked) { flareEl.checked = false; flareEl.dispatchEvent(new Event('change')); }
-                // Disable crowd
-                if (crowdEl && crowdEl.checked) { crowdEl.checked = false; crowdEl.dispatchEvent(new Event('change')); }
-            } else if (currentLODLevel === 1) { // Medium
-                if (flareEl && flareEl.checked) { flareEl.checked = false; flareEl.dispatchEvent(new Event('change')); }
-                if (crowdEl && !crowdEl.checked) { crowdEl.checked = true; crowdEl.dispatchEvent(new Event('change')); }
-            } else if (currentLODLevel === 0) { // High
-                if (flareEl && !flareEl.checked) { flareEl.checked = true; flareEl.dispatchEvent(new Event('change')); }
-                if (crowdEl && !crowdEl.checked) { crowdEl.checked = true; crowdEl.dispatchEvent(new Event('change')); }
-            }
+            applyPerformanceTier(false);
         }
         lodCheckTimer = 0;
     }
@@ -8437,7 +7405,7 @@ function animateFrame() {
     cueState = { pattern: null, hue: null, blackout: false, strobe: false };
     lastCueT = syncT;
   }
-  forcedPatternNow = (showOverride.strobe || cueState.strobe) ? 'strobe' : (cueState.pattern || null);
+  forcedPatternNow = (showOverride.strobe || cueState.strobe) ? 'strobe' : (showOverride.pattern || cueState.pattern || null);
   const overrideHue = showOverride.hue !== null ? showOverride.hue : cueState.hue;
 
   // Silence: from the real signal when we have one, else from the song map
@@ -8538,6 +7506,7 @@ function animateFrame() {
   // not just frozen at analysis time. Section baseline still feeds in.
   const secPat    = livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
                                        hasGrid, gridCross, frameDelta, vocal);
+  livePatternNow = secPat;
   const liss      = section ? section.liss       : makeLissajous(0);
   const secSpeed  = section ? section.speedScale : 1.0;
   const secSpread = section ? section.spreadMod  : 1.0;
@@ -9309,6 +8278,12 @@ function animateFrame() {
 
     syncScreenFxStyles();
 
+    if ((CFG.performanceTier || 'auto') === 'auto') {
+        if (appliedTier !== 'auto') applyPerformanceTier(true);
+        updateDynamicLOD(frameDelta);
+    } else if (appliedTier !== CFG.performanceTier) applyPerformanceTier(true);
+    if (CFG.dmx && (CFG.dmx.enabled || dmxOut.state !== 'off')) dmxOut.update(performance.now(), CFG.dmx, collectDmxFixtures);
+
     // ──────────────────────────────────────────────────────────────
     //  MODE A: Procedural (Instanced)
     // ──────────────────────────────────────────────────────────────
@@ -9511,6 +8486,9 @@ async function initRenderer() {
             },
             get cfg() { return CFG; },
             get bloom() { return glBloomPass; },
+            get livePattern() { return livePatternNow; },
+            get forcedPattern() { return forcedPatternNow; },
+            get playing() { return playing; },
             /**
              * Live brightness trim for the additive beams, relative to the
              * calibrated BEAM_HDR_SCALE. 1 = as shipped, >1 brighter, <1 dimmer.
@@ -11088,3 +10066,261 @@ if (import.meta.env && import.meta.env.PROD) {
 }
 
 
+
+// ════════════════════════════════════════════════════════════════
+//  DMX / Art-Net output, pattern editor, performance tiers
+// ════════════════════════════════════════════════════════════════
+CFG.dmx = { ...DMX_DEFAULTS, ...(CFG.dmx || {}) };
+const dmxOut = new DMXOutput();
+const DMX_STATUS_TEXT = { off: 'aus', connecting: 'verbinde…', connected: 'verbunden', error: 'keine Brücke' };
+dmxOut.onStatus = (state, detail) => {
+  const el = document.getElementById('dmx-status');
+  if (!el) return;
+  el.textContent = DMX_STATUS_TEXT[state] + (state === 'connected' && detail ? ` → ${detail}` : '');
+  el.style.color = state === 'connected' ? 'var(--accent)' : state === 'error' ? '#ff6b6b' : '#888';
+};
+// Lasers: pan relative to where the fixture points (baseYaw), tilt as rendered.
+function collectDmxFixtures() {
+  const lasers = laserObjects.map(l => ({
+    intensity: l.dmxOp ?? 0, r: l.dmxR ?? 0, g: l.dmxG ?? 0, b: l.dmxB ?? 0,
+    pan: Math.atan2(Math.sin(l.rot.y - (l.baseYaw || 0)), Math.cos(l.rot.y - (l.baseYaw || 0))),
+    tilt: l.rot.x,
+    strobe: showOverride.strobe || cueState.strobe,
+  }));
+  const heads = movingHeadObjects.map(mh => ({
+    intensity: mh.dmxOp ?? 0, r: mh.dmxR ?? 0, g: mh.dmxG ?? 0, b: mh.dmxB ?? 0,
+    pan: Math.atan2(Math.sin(mh.headState.pan), Math.cos(mh.headState.pan)),
+    tilt: mh.headState.tilt - Math.PI * 0.28, // rest position = centre of the tilt range
+    strobe: false,
+  }));
+  if (showOverride.blackout || cueState.blackout) { lasers.forEach(f => { f.intensity = 0; }); heads.forEach(f => { f.intensity = 0; }); }
+  return { lasers, heads };
+}
+function fillSelect(sel, entries, value) {
+  if (!sel) return;
+  sel.innerHTML = '';
+  for (const [v, label] of entries) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); }
+  if (value !== undefined) sel.value = value;
+}
+function dmxPatchInfo() {
+  const el = document.getElementById('dmx-patch-info');
+  if (!el) return;
+  const lp = FIXTURE_PROFILES[CFG.dmx.laserProfile], mp = FIXTURE_PROFILES[CFG.dmx.mhProfile];
+  const lEnd = CFG.dmx.laserStart + laserObjects.length * lp.channels.length - 1;
+  const mStart = CFG.dmx.mhStart > 0 ? CFG.dmx.mhStart : lEnd + 1;
+  const mEnd = mStart + movingHeadObjects.length * mp.channels.length - 1;
+  el.textContent = `${laserObjects.length} Laser: Kanal ${CFG.dmx.laserStart}–${lEnd} · ${movingHeadObjects.length} Moving Heads: ${movingHeadObjects.length ? `${mStart}–${mEnd}` : '–'}` +
+    (Math.max(lEnd, mEnd) > 512 ? ' · Achtung: passt nicht ganz in ein Universe' : '');
+}
+function syncDmxUI() {
+  const d = CFG.dmx;
+  const $ = id => document.getElementById(id);
+  if ($('param-dmx-enabled')) $('param-dmx-enabled').checked = !!d.enabled;
+  if ($('param-dmx-url')) $('param-dmx-url').value = d.url;
+  if ($('param-dmx-universe')) $('param-dmx-universe').value = String(d.universe);
+  if ($('param-dmx-laser-start')) $('param-dmx-laser-start').value = String(d.laserStart);
+  if ($('param-dmx-mh-start')) $('param-dmx-mh-start').value = String(d.mhStart);
+  const profiles = Object.entries(FIXTURE_PROFILES).map(([k, p]) => [k, p.label]);
+  fillSelect($('param-dmx-laser-profile'), profiles, d.laserProfile);
+  fillSelect($('param-dmx-mh-profile'), profiles, d.mhProfile);
+  dmxPatchInfo();
+}
+function bindDmxInput(id, key, parse, evt = 'change') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener(evt, () => {
+    const wasOn = CFG.dmx.enabled;
+    CFG.dmx[key] = parse(el);
+    if (key === 'enabled' && wasOn && !CFG.dmx.enabled) dmxOut.blackout(CFG.dmx.universe | 0);
+    if (key === 'url' && dmxOut.state !== 'off') dmxOut.disconnect();
+    saveSettings(_settingsStorage, CFG);
+    dmxPatchInfo();
+  });
+}
+const intIn = (lo, hi) => el => Math.max(lo, Math.min(hi, parseInt(el.value, 10) || lo));
+bindDmxInput('param-dmx-enabled', 'enabled', el => el.checked);
+bindDmxInput('param-dmx-url', 'url', el => el.value.trim() || DMX_DEFAULTS.url);
+bindDmxInput('param-dmx-universe', 'universe', intIn(0, 32767));
+bindDmxInput('param-dmx-laser-start', 'laserStart', intIn(1, 512));
+bindDmxInput('param-dmx-mh-start', 'mhStart', intIn(0, 512));
+bindDmxInput('param-dmx-laser-profile', 'laserProfile', el => el.value);
+bindDmxInput('param-dmx-mh-profile', 'mhProfile', el => el.value);
+syncDmxUI();
+
+// ── Performance tier ──────────────────────────────────────────
+function syncPerformanceUI() {
+  const sel = document.getElementById('param-performance-tier');
+  if (!sel) return;
+  if (!sel.options.length) fillSelect(sel, Object.entries(PERFORMANCE_TIERS));
+  sel.value = CFG.performanceTier in PERFORMANCE_TIERS ? CFG.performanceTier : 'auto';
+}
+{
+  const sel = document.getElementById('param-performance-tier');
+  syncPerformanceUI();
+  if (sel) sel.addEventListener('change', () => {
+    CFG.performanceTier = sel.value;
+    saveSettings(_settingsStorage, CFG);
+    applyPerformanceTier(true);
+  });
+  const fpsLbl = document.getElementById('val-perf-fps');
+  if (fpsLbl) setInterval(() => {
+    if (document.hidden || !smoothedFPS) return;
+    fpsLbl.textContent = `${Math.round(smoothedFPS)} FPS`;
+  }, 1000);
+}
+
+// ── Pattern editor ────────────────────────────────────────────
+const PE_SLIDERS = [
+  ['spread', 'Breite', 0, 2, 0.05],
+  ['size', 'Größe', 0, 2, 0.05],
+  ['speed', 'Tempo', 0, 4, 0.25],
+  ['tilt', 'Neigung (°)', -45, 45, 1],
+  ['phaseSpread', 'Versatz', 0, 1, 0.05],
+  ['gateRate', 'Ein/Aus-Tempo', 0.25, 4, 0.25],
+  ['bassTilt', 'Bass → Neigung', 0, 1, 0.05],
+  ['midPan', 'Mitten → Schwenk', 0, 1, 0.05],
+];
+let peCurrent = makePattern();
+let peLive = false;
+function peFillControls() {
+  const $ = id => document.getElementById(id);
+  fillSelect($('pe-list'), [['', '— neues Muster —'], ...customPatterns.map(p => [p.id, p.name])],
+    customPatterns.some(p => p.id === peCurrent.id) ? peCurrent.id : '');
+  if ($('pe-name')) $('pe-name').value = peCurrent.name;
+  fillSelect($('pe-shape'), Object.entries(PATTERN_SHAPES), peCurrent.shape);
+  fillSelect($('pe-gate'), Object.entries(PATTERN_GATES), peCurrent.gate);
+  if ($('pe-beat')) $('pe-beat').checked = peCurrent.beatLocked;
+  const box = $('pe-sliders');
+  if (box) {
+    box.innerHTML = '';
+    for (const [key, label, min, max, step] of PE_SLIDERS) {
+      const wrap = document.createElement('label');
+      wrap.style.cssText = 'display:flex; flex-direction:column; gap:4px; margin-bottom:6px;';
+      const txt = document.createElement('span');
+      txt.textContent = `${label}: ${peCurrent[key]}`;
+      const inp = document.createElement('input');
+      Object.assign(inp, { type: 'range', min, max, step, value: peCurrent[key] });
+      inp.addEventListener('input', () => {
+        peCurrent = sanitizePattern({ ...peCurrent, [key]: +inp.value });
+        txt.textContent = `${label}: ${peCurrent[key]}`;
+        peApplyLive();
+      });
+      wrap.append(txt, inp);
+      box.appendChild(wrap);
+    }
+  }
+}
+function peReadControls() {
+  const $ = id => document.getElementById(id);
+  peCurrent = sanitizePattern({
+    ...peCurrent,
+    name: $('pe-name') ? $('pe-name').value : peCurrent.name,
+    shape: $('pe-shape') ? $('pe-shape').value : peCurrent.shape,
+    gate: $('pe-gate') ? $('pe-gate').value : peCurrent.gate,
+    beatLocked: $('pe-beat') ? $('pe-beat').checked : peCurrent.beatLocked,
+  });
+}
+// While "test live" is on, the edited (unsaved) pattern drives the show.
+function peApplyLive() {
+  customPatterns = customPatterns.filter(p => p.id !== '__live__');
+  if (peLive) {
+    customPatterns.push({ ...peCurrent, id: '__live__' });
+    showOverride.pattern = CUSTOM_PREFIX + '__live__';
+  } else if (showOverride.pattern === CUSTOM_PREFIX + '__live__') {
+    showOverride.pattern = null;
+  }
+  const btn = document.getElementById('pe-live');
+  if (btn) { btn.textContent = peLive ? '■ Live stoppen' : '▶ Live testen'; btn.style.borderColor = peLive ? 'var(--accent)' : ''; }
+}
+function peStorePatterns() {
+  savePatterns(_settingsStorage, customPatterns.filter(p => p.id !== '__live__'));
+  fillCueValues();
+  peFillControls();
+}
+{
+  const $ = id => document.getElementById(id);
+  peFillControls();
+  ['pe-name', 'pe-shape', 'pe-gate', 'pe-beat'].forEach(id => {
+    const el = $(id);
+    if (el) el.addEventListener(id === 'pe-name' ? 'input' : 'change', () => { peReadControls(); peApplyLive(); });
+  });
+  if ($('pe-list')) $('pe-list').addEventListener('change', e => {
+    const found = customPatterns.find(p => p.id === e.target.value && p.id !== '__live__');
+    peCurrent = found ? { ...found } : makePattern();
+    peFillControls();
+    peApplyLive();
+  });
+  if ($('pe-new')) $('pe-new').addEventListener('click', () => { peCurrent = makePattern(); peFillControls(); peApplyLive(); });
+  if ($('pe-save')) $('pe-save').addEventListener('click', () => {
+    peReadControls();
+    const saved = customPatterns.filter(p => p.id !== '__live__');
+    if (!saved.some(p => p.id === peCurrent.id)) peCurrent.id = uniqueId(saved, peCurrent.name);
+    customPatterns = upsertPattern(customPatterns, peCurrent);
+    peStorePatterns();
+    peApplyLive();
+  });
+  if ($('pe-delete')) $('pe-delete').addEventListener('click', () => {
+    customPatterns = customPatterns.filter(p => p.id !== peCurrent.id);
+    peCurrent = makePattern();
+    peStorePatterns();
+    peApplyLive();
+  });
+  if ($('pe-live')) $('pe-live').addEventListener('click', () => { peLive = !peLive; peReadControls(); peApplyLive(); });
+  if ($('pe-export')) $('pe-export').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(customPatterns.filter(p => p.id !== '__live__'), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'laserrave-muster.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  if ($('pe-import')) $('pe-import').addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      for (const p of (Array.isArray(data) ? data : [data])) {
+        const s = sanitizePattern(p);
+        if (s && s.id !== '__live__') customPatterns = upsertPattern(customPatterns, s);
+      }
+      peStorePatterns();
+    } catch (err) {
+      console.warn('Pattern import failed:', err);
+    }
+    e.target.value = '';
+  });
+
+  // Preview: the truss seen from the audience, beams fanning up into the room.
+  const cv = $('pe-preview');
+  const ctx = cv && cv.getContext ? cv.getContext('2d') : null;
+  if (ctx) {
+    const draw = () => {
+      requestAnimationFrame(draw);
+      if (document.hidden || !cv.offsetParent) return; // Studio panel closed
+      const w = cv.width, h = cv.height;
+      ctx.fillStyle = '#05060a';
+      ctx.fillRect(0, 0, w, h);
+      const n = Math.max(2, Math.min(16, laserObjects.length || 8));
+      const tNow = performance.now() / 1000;
+      const beatPos = playing ? getBeatPhase() : tNow * 2;
+      const bassNow = playing ? (typeof rtBass === 'number' ? rtBass : 0.5) : 0.5 + 0.5 * Math.sin(tNow * 8);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const pose = patternPose(peCurrent, i, n, tNow, { bass: bassNow, mid: 0.3, beatPos });
+        const x0 = w * (0.1 + 0.8 * (n > 1 ? i / (n - 1) : 0.5));
+        const y0 = h - 8;
+        // pan → horizontal angle, tilt → beam length (more tilt = aims lower = shorter)
+        const len = h * (0.95 - Math.min(0.6, Math.max(-0.2, pose.tilt)) * 0.9);
+        const x1 = x0 + Math.sin(pose.pan) * len;
+        const y1 = y0 - Math.cos(pose.pan) * len;
+        const hue = (i * 360 / n) % 360;
+        ctx.strokeStyle = `hsla(${hue}, 90%, 60%, ${0.1 + 0.9 * pose.gate})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        ctx.fillStyle = '#888';
+        ctx.fillRect(x0 - 3, y0, 6, 4);
+      }
+    };
+    requestAnimationFrame(draw);
+  }
+}

@@ -212,6 +212,41 @@
           </div>
         </div>
 
+        <div class="controls-section-label">⚙️ Leistung</div>
+        <div class="controls-grid">
+          <div class="control-group" title="Automatisch passt Schatten und Auflösung an die Bildrate an. Niedrig hilft auf schwachen Laptops.">
+            <label>Grafik-Stufe: <span id="val-perf-fps"></span></label>
+            <select id="param-performance-tier"></select>
+          </div>
+        </div>
+
+        <div class="controls-section-label">💡 DMX / Art-Net (echte Laser &amp; Lampen)</div>
+        <div class="controls-grid">
+          <div class="control-group">
+            <label style="cursor:pointer; display:flex; align-items:center; gap:0.4rem;">
+              <input type="checkbox" id="param-dmx-enabled" style="accent-color: var(--accent); cursor:pointer;"> DMX-Ausgabe an
+              <span id="dmx-status" style="margin-left:auto; font-size:0.7rem; color:#888;">aus</span>
+            </label>
+            <small style="color:#aaa; font-size:0.7rem;">Browser können kein Art-Net senden. Starte im Projektordner <code>npm run bridge</code> (optional <code>-- --host 192.168.1.50</code>), dann verbindet sich LaserRave mit der Brücke.</small>
+          </div>
+          <div class="control-group">
+            <label>Brücke</label>
+            <input type="text" id="param-dmx-url" value="ws://localhost:7475" spellcheck="false">
+          </div>
+          <div class="control-group row" style="display:flex; gap:6px;">
+            <label style="flex:1;">Universe<input type="number" id="param-dmx-universe" min="0" max="32767" value="0" style="width:100%;"></label>
+            <label style="flex:1;">Laser ab Kanal<input type="number" id="param-dmx-laser-start" min="1" max="512" value="1" style="width:100%;"></label>
+            <label style="flex:1;" title="0 = direkt nach den Lasern">Moving Heads ab<input type="number" id="param-dmx-mh-start" min="0" max="512" value="0" style="width:100%;"></label>
+          </div>
+          <div class="control-group">
+            <label>Laser-Profil</label>
+            <select id="param-dmx-laser-profile"></select>
+            <label>Moving-Head-Profil</label>
+            <select id="param-dmx-mh-profile"></select>
+            <small id="dmx-patch-info" style="color:#aaa; font-size:0.7rem;"></small>
+          </div>
+        </div>
+
         <div class="controls-section-label">Formation &amp; Stage Preset</div>
         <div class="controls-grid">
           <div class="control-group">
@@ -595,6 +630,36 @@
               <label class="tl-btn" style="flex: 1; text-align: center; cursor: pointer; margin: 0;">⬆ Import<input type="file" id="btn-cue-import" accept=".json" style="display: none;"></label>
               <button id="btn-cue-clear" class="tl-btn btn-danger" style="flex: 1;">Alle löschen</button>
             </div>
+          </div>
+        </div>
+
+        <div class="controls-section-label">✏️ Pattern-Editor (eigene Muster)</div>
+        <div class="controls-grid">
+          <div class="control-group">
+            <div style="display:flex; gap:5px;">
+              <select id="pe-list" style="flex:1;" title="Gespeicherte Muster"></select>
+              <button id="pe-new" class="tl-btn" title="Neues Muster">➕ Neu</button>
+            </div>
+            <canvas id="pe-preview" width="320" height="150" style="width:100%; height:150px; margin-top:6px; background:#05060a; border:1px solid var(--glass-border); border-radius:6px;"></canvas>
+            <input type="text" id="pe-name" maxlength="40" placeholder="Name" style="margin-top:6px;">
+            <div style="display:flex; gap:5px; margin-top:4px;">
+              <label style="flex:1;">Form<select id="pe-shape" style="width:100%;"></select></label>
+              <label style="flex:1;">Ein/Aus<select id="pe-gate" style="width:100%;"></select></label>
+            </div>
+            <div id="pe-sliders" style="display:grid; grid-template-columns: 1fr 1fr; gap:6px 12px; margin-top:6px; font-size:0.72rem;"></div>
+            <label style="cursor:pointer; display:flex; align-items:center; gap:0.4rem; margin-top:4px;">
+              <input type="checkbox" id="pe-beat" checked style="accent-color: var(--accent);"> Im Takt (1 Bewegung pro Takt bei Tempo 1)
+            </label>
+            <div style="display:flex; gap:5px; margin-top:6px; flex-wrap:wrap;">
+              <button id="pe-save" class="tl-btn" style="flex:1;">💾 Speichern</button>
+              <button id="pe-live" class="tl-btn" style="flex:1;" title="Muster sofort in der Show benutzen, solange die Musik läuft">▶ Live testen</button>
+              <button id="pe-delete" class="tl-btn btn-danger" style="flex:1;">Löschen</button>
+            </div>
+            <div style="display:flex; gap:5px; margin-top:4px;">
+              <button id="pe-export" class="tl-btn" style="flex:1;">⬇ Export</button>
+              <label class="tl-btn" style="flex:1; text-align:center; cursor:pointer; margin:0;">⬆ Import<input type="file" id="pe-import" accept=".json" style="display:none;"></label>
+            </div>
+            <small style="color:#aaa; font-size:0.7rem;">Gespeicherte Muster tauchen in der Cue-Liste unter „Muster“ mit ★ auf.</small>
           </div>
         </div>
 

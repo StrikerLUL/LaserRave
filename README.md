@@ -162,6 +162,17 @@ Then open the URL shown in the terminal (usually `http://localhost:5173`).
 
 ---
 
+## 💡 DMX / Art-Net output
+
+Browsers cannot send UDP, so real fixtures are driven through a small bridge that ships with the repo (no extra dependencies):
+
+```bash
+npm run bridge                          # broadcasts Art-Net to 2.255.255.255
+npm run bridge -- --host 192.168.1.50   # or send to one Art-Net node / interface
+```
+
+Then open the **Live** tab → **DMX / Art-Net**, tick *DMX-Ausgabe an*, and pick the fixture profile and start address. Lasers are patched first, moving heads follow (or start at their own address). One universe holds 512 channels, so a big virtual rig only partly fits; the panel shows the patch range.
+
 ## 🎮 How to Use
 
 1. Click **🎵 Load Audio (MP3/WAV)** in the left panel and pick a file.

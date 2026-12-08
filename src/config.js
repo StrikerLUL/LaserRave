@@ -30,6 +30,12 @@ export const CFG = {
   preDropBlackout: true,   // darken the lasers for the last beat before a drop
   crossfade:     true,     // beat-matched crossfade between playlist songs
   crossfadeSec:  6,
+  performanceTier: 'auto', // 'auto' | 'ultra' | 'high' | 'medium' | 'low'
+  dmx: {                   // DMX / Art-Net output through bridge/artnet-bridge.mjs
+    enabled: false, url: 'ws://localhost:7475', universe: 0,
+    laserProfile: 'laser7', laserStart: 1, mhProfile: 'mh9', mhStart: 0,
+    panRange: 540, tiltRange: 270, rate: 30,
+  },
   themes: {
     dynamic:  [0xffffff], // Will be overridden in animation loop
     rgb:      [0xff2222, 0x22ff44, 0x2244ff, 0xffff00, 0xff00ff, 0x00ffff],
