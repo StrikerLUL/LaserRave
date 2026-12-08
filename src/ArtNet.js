@@ -67,6 +67,35 @@ export function writeFixtures(universe, fixtures, cfg) {
 }
 
 /**
+ * Lays fixtures out over as many universes as needed. A fixture never
+ * straddles two universes; when one does not fit, it moves to address 1 of
+ * the next universe (that is how lighting desks patch, too).
+ * @returns {Array<{universe:number, address:number}>} one entry per fixture (1-based address)
+ */
+export function patchFixtures(count, cfg) {
+    const prof = FIXTURE_PROFILES[cfg.profile] || FIXTURE_PROFILES.laser7;
+    const width = prof.channels.length;
+    const step = width + Math.max(0, cfg.gap | 0);
+    let universe = Math.max(0, cfg.universe | 0);
+    let addr = Math.max(1, cfg.startAddress | 0);
+    const out = [];
+    for (let k = 0; k < count; k++) {
+        if (addr + width - 1 > DMX_CHANNELS) { universe++; addr = 1; }
+        out.push({ universe, address: addr });
+        addr += step;
+    }
+    return out;
+}
+
+/** Picks n evenly spaced items (all when n is 0 or larger than the list). */
+export function pickEvenly(list, n) {
+    if (!n || n >= list.length) return list.slice();
+    const out = [];
+    for (let k = 0; k < n; k++) out.push(list[Math.round(k * (list.length - 1) / Math.max(1, n - 1))]);
+    return n === 1 ? [list[Math.floor(list.length / 2)]] : out;
+}
+
+/**
  * Builds an ArtDmx packet (Art-Net 4, OpCode 0x5000).
  * @param {number} universe  15-bit port address (Net:SubNet:Universe)
  * @param {number} sequence  1..255 (0 disables sequencing on the receiver)
