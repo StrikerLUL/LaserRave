@@ -192,6 +192,18 @@ npm run bridge -- --link
 - **Kamerafahrt** (Studio tab): set camera points on the song timeline; the camera flies a smooth curve through them during playback and in the 4K export.
 - **Szene teilen**: stage & look, custom patterns, cues and camera path as a link (`#preset=…`, compressed, never uploaded) or as a file.
 
+## 🧰 Setup checklist
+
+The **🧰 Checkliste** button in the header shows what still has to be started, installed or allowed, and checks it live: song loaded, the Art-Net bridge running (`npm run bridge`), DMX output, the Ableton Link module (`npm install abletonlink`, then `npm run bridge -- --link`), MIDI permission and devices, phone remote, 4K export support and persistent storage. Items you switched on but that are not ready are marked ⚠️ and counted on the button; commands can be copied with one click.
+
+| What | Needed for | How |
+|---|---|---|
+| Node.js 18+ and `npm install` | running LaserRave locally | see *Getting Started* |
+| Art-Net bridge | real lasers/lights (DMX), Ableton Link | `npm run bridge` (keep the terminal open) |
+| `abletonlink` module | Ableton Link | `npm install abletonlink` (C++ build tools), then `npm run bridge -- --link` |
+| MIDI permission / virtual port | controllers, MTC, MIDI clock | allow in the 🎹 MIDI panel; IAC driver (macOS) or loopMIDI (Windows) for software |
+| Chrome or Edge | 4K export (WebCodecs), Web MIDI | — |
+
 ## 🎮 How to Use
 
 1. Click **🎵 Load Audio (MP3/WAV)** in the left panel and pick a file.
@@ -212,6 +224,12 @@ LaserRave/
 ├── index.html              # App entry point and UI layout
 ├── src/
 │   ├── main.js             # Simulator core: render loop, fixtures, camera, UI wiring
+│   ├── FeatureRegistry.js  # Loads src/features/*, hooks main.js calls
+│   ├── features/           # Self-contained features (one file each), loaded automatically
+│   │   ├── setupChecklist.js # 🧰 Checkliste: what still needs starting/installing
+│   │   └── showTools.js    # Setlists, timecode/Link sync, camera path, preset sharing
+│   ├── SetupChecks.js      # Checklist logic (pure, tested)
+│   ├── Setlist.js · Timecode.js · CameraPath.js · PresetShare.js  # show-tool logic
 │   ├── config.js           # Global parameters, presets, colour themes
 │   ├── State.js            # Runtime state store
 │   ├── StageBuilder.js     # Builder maths, schema, serialisation, compilation

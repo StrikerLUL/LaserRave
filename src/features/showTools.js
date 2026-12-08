@@ -1,22 +1,24 @@
-// ── UI glue for the show tools: setlists, timecode sync, camera path, presets ──
-// main.js hands over a small `host` object (getters/actions for its state), so
-// this file does not need to reach into main.js' variables directly.
+// ── Feature: show tools (setlists, timecode sync, camera path, presets) ──────
+// Loaded automatically from src/features/ (see src/FeatureRegistry.js). It only
+// talks to main.js through the shared `host` object and the hooks it returns.
+
+export const id = 'show-tools';
 
 import {
     TRANSITIONS, TRANSITION_LABELS, buildSetlist, parseSetlist, applySetlistToQueue, moveItem,
     transitionPlan, saveSetlist, loadSetlist, deleteSetlist, listSetlists, normalizeEntry,
-} from './Setlist.js';
+} from '../Setlist.js';
 import {
     MtcDecoder, chaseDecision, planClockPulses, planMtcQuarterFrames, songPositionPointer,
     LinkFollower, LinkClient,
-} from './Timecode.js';
+} from '../Timecode.js';
 import {
     makeCameraKey, sampleCameraPath, upsertCameraKey, removeCameraKey, sanitizeCameraPath,
     EASES, EASE_LABELS, formatTime,
-} from './CameraPath.js';
+} from '../CameraPath.js';
 import {
     buildPreset, parsePreset, encodePreset, decodePreset, presetCodeFromHash, describePreset, MAX_LINK_LENGTH,
-} from './PresetShare.js';
+} from '../PresetShare.js';
 
 const SYNC_KEY = 'laserrave.sync.v1';
 
@@ -49,7 +51,7 @@ function pickFile(accept) {
 /**
  * @param {object} host see main.js (showToolsHost)
  */
-export function initShowTools(host) {
+export function init(host) {
     const { CFG } = host;
     const storage = typeof localStorage !== 'undefined' ? localStorage : null;
     const sync = Object.assign({ mtcIn: false, mtcOffset: 0, clockOut: false, mtcOut: false, mtcFps: 25, outId: '', link: false, linkUrl: 'ws://localhost:7475' },
@@ -465,8 +467,20 @@ export function initShowTools(host) {
     setTimeout(checkHashPreset, 800); // after the stage is built
 
     return {
-        decoratePlaylistItem, currentTransition, blackoutThenNext, applyItemExtras,
-        update, externalClock, cameraSample, renderCamList,
+        // hooks (see HOOKS in FeatureRegistry.js)
+        frame: update,
+        decoratePlaylistItem,
+        songPrepared: applyItemExtras,
+        transitionPlan: currentTransition,
+        songEnded: () => {
+            const plan = currentTransition();
+            if (plan.mode === 'blackout' && plan.pauseSec > 0) { blackoutThenNext(plan.pauseSec); return true; }
+            return false;
+        },
+        externalClock,
+        cameraSample,
+        // for tests / debugging
+        renderCamList,
         get cameraPathEnabled() { return camEnabled; },
         _test: { mtc, link, sync },
     };
