@@ -990,3 +990,26 @@ label:has(#param-weather-rain:checked) {
 
 
 
+
+/* ── Help bar, simple mode, tour, shortcut overlay ── */
+#help-bar { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+#help-bar .tl-btn { flex: 1; padding: 0.35rem 0.4rem; font-size: 0.72rem; border-radius: 6px; cursor: pointer; }
+body.ui-simple .pro-only { display: none !important; }
+#tour-shade { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 9990; }
+#tour-ring { position: fixed; border: 2px solid var(--accent, #00ffcc); border-radius: 10px; box-shadow: 0 0 0 4px rgba(0, 255, 204, 0.25), 0 0 24px rgba(0, 255, 204, 0.5); z-index: 9991; pointer-events: none; transition: all 0.25s ease; }
+#tour-card { position: fixed; width: 320px; z-index: 9992; background: #0d0f17; color: #fff; border: 1px solid rgba(0, 255, 204, 0.4); border-radius: 12px; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); font-size: 0.85rem; line-height: 1.45; transition: left 0.25s ease, top 0.25s ease; }
+#tour-card h3 { margin: 0 0 6px; color: var(--accent, #00ffcc); font-size: 1rem; }
+#tour-card p { margin: 0 0 10px; color: #ddd; }
+#tour-card .tour-dots { font-size: 0.7rem; color: #777; margin-bottom: 8px; }
+#tour-card .tour-nav { display: flex; gap: 6px; }
+#tour-card .tour-nav .tl-btn { flex: 1; padding: 0.4rem; cursor: pointer; }
+#tour-card .tour-primary { border-color: var(--accent, #00ffcc); color: var(--accent, #00ffcc); }
+#tour-card .tour-hidden { visibility: hidden; }
+#shortcut-overlay { position: fixed; inset: 0; z-index: 9980; background: rgba(0, 0, 0, 0.6); align-items: center; justify-content: center; }
+#shortcut-overlay .sc-card { width: min(440px, 92vw); max-height: 85vh; overflow-y: auto; background: #0d0f17; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 12px; padding: 16px; color: #fff; }
+#shortcut-overlay h3 { margin: 0 0 10px; color: var(--accent, #00ffcc); }
+#shortcut-overlay .sc-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); font-size: 0.85rem; }
+#shortcut-overlay .sc-key { min-width: 90px; background: #1a1d2a; color: #fff; border: 1px solid #333; border-radius: 6px; padding: 4px 8px; font-family: monospace; cursor: pointer; }
+#shortcut-overlay .sc-key.sc-wait { border-color: var(--accent, #00ffcc); color: var(--accent, #00ffcc); }
+#shortcut-overlay .sc-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+#shortcut-overlay .sc-foot .tl-btn { padding: 0.4rem 0.8rem; cursor: pointer; }
