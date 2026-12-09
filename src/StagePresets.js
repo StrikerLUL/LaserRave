@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LED_STAGE_PRESETS } from './StageLayouts.js';
 
 export const STAGE_PRESETS = {
     berghain: {
@@ -85,7 +86,9 @@ export const STAGE_PRESETS = {
             minDist: 0.4
         },
         cameraPreset: { x: 0, y: 1.6, z: 3.8, fov: 80 }
-    }
+    },
+    // Stages with big LED video walls (built from their `layout`, see StageLayouts.js)
+    ...LED_STAGE_PRESETS
 };
 
 /**

@@ -66,11 +66,15 @@ if (typeof self !== "undefined") self.onmessage = function(e) {
             cg: new Float32Array(config.maxParticles),
             cb: new Float32Array(config.maxParticles),
             alive: new Uint8Array(config.maxParticles),
-            posArray: new Float32Array(config.posBuffer),
-            ageArray: new Float32Array(config.ageBuffer),
-            ltArray: new Float32Array(config.ltBuffer),
-            sizeArray: new Float32Array(config.sizeBuffer),
-            colorArray: new Float32Array(config.colorBuffer),
+            // shared === false: the page is not cross-origin isolated, so there is
+            // no SharedArrayBuffer. The worker then keeps its own arrays and posts
+            // copies back with every update.
+            shared: config.shared !== false,
+            posArray:   config.shared === false ? new Float32Array(config.maxParticles * 3) : new Float32Array(config.posBuffer),
+            ageArray:   config.shared === false ? new Float32Array(config.maxParticles)     : new Float32Array(config.ageBuffer),
+            ltArray:    config.shared === false ? new Float32Array(config.maxParticles)     : new Float32Array(config.ltBuffer),
+            sizeArray:  config.shared === false ? new Float32Array(config.maxParticles)     : new Float32Array(config.sizeBuffer),
+            colorArray: config.shared === false ? new Float32Array(config.maxParticles * 3) : new Float32Array(config.colorBuffer),
             _nextSpawnIndex: 0,
             emitAccum: 0,
             burstIntensity: 0
@@ -222,11 +226,19 @@ if (typeof self !== "undefined") self.onmessage = function(e) {
             colorArray[i3 + 2] = sys.cb[i];
         }
 
-        self.postMessage({
-            type: 'updated',
-            id,
-            burstIntensity: sys.burstIntensity
-        });
+        if (sys.shared) {
+            self.postMessage({ type: 'updated', id, burstIntensity: sys.burstIntensity });
+        } else {
+            self.postMessage({
+                type: 'updated',
+                id,
+                burstIntensity: sys.burstIntensity,
+                arrays: {
+                    pos: sys.posArray.slice(), age: sys.ageArray.slice(), lt: sys.ltArray.slice(),
+                    size: sys.sizeArray.slice(), color: sys.colorArray.slice(),
+                },
+            });
+        }
 
     } else if (type === 'dispose') {
         systems.delete(id);

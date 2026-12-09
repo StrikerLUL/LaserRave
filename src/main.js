@@ -55,6 +55,21 @@ import {
     createProceduralGrassTexture,
     createNeonSign
 } from './StagePresets.js';
+import { createScreenGeometry, getPyroLayout } from './StageLayouts.js';
+import {
+    CAMERA_RULES,
+    getCameraBounds,
+    safeCameraPosition,
+    createShotClock,
+    canCut,
+    shotOverdue,
+    markCut,
+    pickNextShot,
+    buildTvShots,
+    cinematicTarget,
+    povCandidates,
+    canPovHop,
+} from './CameraDirector.js';
 
 import {
     WEATHER_CONFIG,
@@ -419,9 +434,58 @@ camera.lookAt(0, 5, 0);
 
 let autoCamEnabled = false;
 let tvModeEnabled = false;
-let tvCutCooldown = 0;
 let currentTvCamIdx = 0;
 let justCut = false;
+// Camera direction (see src/CameraDirector.js): minimum shot lengths, a
+// camera zone in front of the stage per preset, and laser-beam avoidance.
+let camTime = 0;                       // seconds, advanced by frameDelta
+const tvShotClock = createShotClock(0);
+const tvRecentShots = [];
+let tvShots = [];
+let camBounds = null;
+const lastLaserBeams = [];             // flat [ox,oy,oz,dx,dy,dz,...] from the previous frame
+const _camSafe = new THREE.Vector3();
+let povLastHopTime = -1e9;
+let cinematicMode = 0;
+const cinematicClock = createShotClock(0);
+
+function refreshCameraZone() {
+    const preset = STAGE_PRESETS[CFG.stagePreset] || null;
+    camBounds = getCameraBounds(CFG.stagePreset || 'openair', {
+        stageSize: CFG.stageSize,
+        cameraZone: preset && preset.cameraZone,
+    });
+    tvShots = buildTvShots(camBounds);
+    currentTvCamIdx = currentTvCamIdx % tvShots.length;
+}
+
+function cutTvCamera(reason) {
+    if (!tvShots.length) refreshCameraZone();
+    if (!canCut(tvShotClock, camTime, reason)) return false;
+    tvRecentShots.push(currentTvCamIdx);
+    if (tvRecentShots.length > 4) tvRecentShots.shift();
+    currentTvCamIdx = pickNextShot(tvShots.length, currentTvCamIdx, tvRecentShots);
+    markCut(tvShotClock, camTime);
+    justCut = true;
+    return true;
+}
+
+/** Copies the laser beams that were drawn this frame (read by the cameras next frame). */
+function snapshotLaserBeams() {
+    lastLaserBeams.length = 0;
+    for (let i = 0; i < activeBeams.length; i++) {
+        const b = activeBeams[i];
+        if (!b.isLaser) continue;
+        lastLaserBeams.push(b.pos.x, b.pos.y, b.pos.z, b.dir.x, b.dir.y, b.dir.z);
+    }
+}
+
+/** Clamps a camera target into the zone in front of the stage and out of the beams. */
+function safeCamTarget(x, y, z) {
+    if (!camBounds) refreshCameraZone();
+    const p = safeCameraPosition({ x, y, z }, camBounds, lastLaserBeams, CAMERA_RULES.beamClearance);
+    return _camSafe.set(p.x, p.y, p.z);
+}
 
 // Drone camera mode state
 let droneEnabled = false;
@@ -750,46 +814,6 @@ const LASER_FONT = {
   '=': [[[0.2,0.35],[0.8,0.35]], [[0.2,0.65],[0.8,0.65]]]
 };
 
-const tvCameras = [
-    // 1. Wide front angle from low down, looking slightly upwards and diagonally across the lasers
-    { pos: new THREE.Vector3(-25, 2, 35), look: new THREE.Vector3(15, 12, -10) }, 
-    
-    // 2. Wide front right from low down, looking leftwards and upwards across
-    { pos: new THREE.Vector3(25, 2, 35), look: new THREE.Vector3(-15, 12, -10) },
-    
-    // 3. Side profile left, very low, looking across the middle (great depth, no direct lasers)
-    { pos: new THREE.Vector3(-35, 4, 10), look: new THREE.Vector3(35, 8, -15) },
-    
-    // 4. Side profile right, very low, looking across the middle
-    { pos: new THREE.Vector3(35, 4, 10), look: new THREE.Vector3(-35, 8, -15) },
-    
-    // 5. High top-down perspective from an angle, looking diagonally down
-    { pos: new THREE.Vector3(-18, 38, 15), look: new THREE.Vector3(12, 0, -20) },
-    
-    // 6. Extreme corner perspective, looking diagonally through the show
-    { pos: new THREE.Vector3(30, 8, 40), look: new THREE.Vector3(-20, 10, -25) },
-    
-    // 7. Behind DJ booth right, looking diagonally into the crowd / show area (lasers shooting away)
-    { pos: new THREE.Vector3(18, 5, -18), look: new THREE.Vector3(-15, 15, 35) },
-    
-    // 8. Behind DJ booth left, looking diagonally into the crowd
-    { pos: new THREE.Vector3(-18, 5, -18), look: new THREE.Vector3(15, 15, 35) },
-    
-    // 9. Floating slightly above crowd, strong angle
-    { pos: new THREE.Vector3(15, 16, 25), look: new THREE.Vector3(-15, 5, -20) },
-    
-    // 10. Far sweeping perspective, ground level, looking up
-    { pos: new THREE.Vector3(-30, 1, 45), look: new THREE.Vector3(20, 18, -10) },
-    
-    // 11. Over the shoulder extreme zoom feel, but offset so lasers pass by
-    { pos: new THREE.Vector3(12, 4, 50), look: new THREE.Vector3(-5, 12, -20) },
-    
-    // 12. Panned side left looking at a specific focus point
-    { pos: new THREE.Vector3(-40, 15, 5), look: new THREE.Vector3(10, 5, -15) },
-    
-    // 13. Dynamic sweeping up shot from the front edge
-    { pos: new THREE.Vector3(0, 1, 20), look: new THREE.Vector3(0, 25, -25) }
-];
 
 const baseCamPos = new THREE.Vector3(0, 10, 45);
 const baseCamTarget = new THREE.Vector3(0, 6, 0);
@@ -1243,6 +1267,58 @@ function getShadowStats() {
 
 let compiledCustomLayout = null;
 
+/** Builds a data-driven stage (preset with a `layout`, see src/StageLayouts.js). */
+function buildLayoutStage(preset) {
+    const L = preset.layout;
+    const li = L.lights || {};
+    setRainState(L.rain === 'checkbox' ? !!document.getElementById('param-weather-rain')?.checked : false, 4000);
+    ambientLight.intensity = li.ambient ?? 0.5;
+    stageLight.intensity = li.stage ?? 2.2;
+    fillLeft.intensity = li.fill ?? 1.0;
+    fillRight.intensity = li.fill ?? 1.0;
+    sunLight.intensity = li.sun ?? 0.5;
+    CFG.hazeDensity = preset.hazeDensity;
+
+    if (L.starfield) stageGroup.add(createProceduralStarfield(2500, 300));
+    if (L.floor === 'grass') {
+        const grassTex = createProceduralGrassTexture();
+        if (grassTex && floor && floor.material) {
+            floor.material.map = grassTex;
+            floor.material.needsUpdate = true;
+        }
+    }
+
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0e0e12, roughness: 0.75, metalness: 0.2 });
+    if (L.deck) {
+        const d = L.deck;
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(d.w, d.h, d.d), darkMat);
+        deck.position.set(0, d.h / 2, d.z);
+        stageGroup.add(deck);
+    }
+    (L.trusses || []).forEach(tr => createTruss(...tr));
+
+    (L.screens || []).forEach(sc => {
+        const mesh = new THREE.Mesh(createScreenGeometry(sc), ledScreenMat);
+        mesh.position.set(sc.x || 0, sc.y || 0, sc.z || 0);
+        mesh.rotation.set(sc.rx || 0, sc.ry || 0, 0);
+        stageGroup.add(mesh);
+        screenMeshes.push(mesh);
+    });
+
+    // DJ table + mixer on the deck
+    const top = L.deck ? L.deck.h : 0;
+    const djZ = L.dj ? L.dj.z : -15;
+    const djTable = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, 2.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    djTable.position.set(0, top + 0.6, djZ);
+    stageGroup.add(djTable);
+    const eqMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.5 });
+    [[-1.4, 1.2], [0, 1.2], [1.4, 1.2]].forEach(([x, w]) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, 1.4), eqMat);
+        m.position.set(x, top + 1.29, djZ);
+        stageGroup.add(m);
+    });
+}
+
 function buildStageEnvironment() {
     shadowFlagsDirty = true; occludersDirty = true;
     // Clear old stage
@@ -1397,6 +1473,10 @@ function buildStageEnvironment() {
         djTable.position.set(0, 0.5, -3.0);
         stageGroup.add(djTable);
 
+    } else if (STAGE_PRESETS[presetKey] && STAGE_PRESETS[presetKey].layout) {
+        // ─── LED STAGES (data in src/StageLayouts.js) ───
+        buildLayoutStage(STAGE_PRESETS[presetKey]);
+
     } else if (presetKey === 'custom') {
         // ─── CUSTOM STAGE LAYOUT ───
         setRainState(false);
@@ -1501,6 +1581,9 @@ function buildStageEnvironment() {
         djAvatarRig.root.position.set(0, 0.0, -3.8);
     } else if (presetKey === 'berghain') {
         djAvatarRig.root.position.set(0, 0.0, -16.2);
+    } else if (STAGE_PRESETS[presetKey] && STAGE_PRESETS[presetKey].layout) {
+        const L = STAGE_PRESETS[presetKey].layout;
+        djAvatarRig.root.position.set(0, L.deck ? L.deck.h : 0, (L.dj ? L.dj.z : -15) - 1.2);
     } else if (presetKey === 'small') {
         djAvatarRig.root.position.set(0, 0.0, -11.2);
     } else {
@@ -1508,6 +1591,10 @@ function buildStageEnvironment() {
     }
     djAvatarRig.root.visible = djAvatarEnabled;
     stageGroup.add(djAvatarRig.root);
+
+    // Camera zone and TV shots depend on the stage: rebuild them lazily.
+    camBounds = null;
+    tvShots = [];
 }
 
 buildStageEnvironment();
@@ -1609,6 +1696,17 @@ const fireMaterial  = makeParticleMaterial(0.8,  0.95);
 const sparkMaterial = makeParticleMaterial(0.25, 0.95);
 
 
+const PYRO_SHARED_MEMORY = typeof SharedArrayBuffer !== 'undefined'
+    && (typeof crossOriginIsolated === 'undefined' || crossOriginIsolated === true);
+
+// Manual / test ignition: while > 0 (seconds) every pyro system fires at full
+// power, independent of the music. Set by the "Zünden" button, the remote and
+// when pyro gets switched on.
+let pyroFireTimer = 0;
+function firePyro(seconds = 1.2) {
+    pyroFireTimer = Math.max(pyroFireTimer, seconds);
+}
+
 class PyroSystem {
     constructor({ x, y, z, type = 'flame', maxParticles = 15000, emitDir = {x:0,y:1,z:0}, spread = 0.4 }) {
         this.id = pyroSystemIdCounter++;
@@ -1619,12 +1717,18 @@ class PyroSystem {
         this.geo = new THREE.BufferGeometry();
         const n = maxParticles;
         
-        // Use SharedArrayBuffer for zero-copy worker communication
-        const posBuffer = new SharedArrayBuffer(n * 3 * 4);
-        const ageBuffer = new SharedArrayBuffer(n * 4);
-        const ltBuffer = new SharedArrayBuffer(n * 4);
-        const sizeBuffer = new SharedArrayBuffer(n * 4);
-        const colorBuffer = new SharedArrayBuffer(n * 3 * 4);
+        // SharedArrayBuffer for zero-copy worker communication. It only exists
+        // when the page is cross-origin isolated (COOP/COEP headers, see
+        // vite.config.js). Served any other way, `new SharedArrayBuffer` threw
+        // here and took the whole pyro system (and the page start) down; now
+        // the worker sends copies instead.
+        this.shared = PYRO_SHARED_MEMORY;
+        const Buf = this.shared ? SharedArrayBuffer : ArrayBuffer;
+        const posBuffer = new Buf(n * 3 * 4);
+        const ageBuffer = new Buf(n * 4);
+        const ltBuffer = new Buf(n * 4);
+        const sizeBuffer = new Buf(n * 4);
+        const colorBuffer = new Buf(n * 3 * 4);
         
         this.posAttr   = new THREE.BufferAttribute(new Float32Array(posBuffer), 3).setUsage(THREE.DynamicDrawUsage);
         this.ageAttr   = new THREE.BufferAttribute(new Float32Array(ageBuffer), 1).setUsage(THREE.DynamicDrawUsage);
@@ -1658,12 +1762,21 @@ class PyroSystem {
         pyroWorker.postMessage({
             type: 'init',
             id: this.id,
-            config: { x, y, z, type, maxParticles, emitDir, spread, posBuffer, ageBuffer, ltBuffer, sizeBuffer, colorBuffer }
+            config: this.shared
+                ? { x, y, z, type, maxParticles, emitDir, spread, shared: true, posBuffer, ageBuffer, ltBuffer, sizeBuffer, colorBuffer }
+                : { x, y, z, type, maxParticles, emitDir, spread, shared: false }
         });
 
         this.onWorkerMessage = (e) => {
-            const { type, id, burstIntensity } = e.data;
+            const { type, id, burstIntensity, arrays } = e.data;
             if (type === 'updated' && id === this.id) {
+                if (arrays) {
+                    this.posAttr.array.set(arrays.pos);
+                    this.ageAttr.array.set(arrays.age);
+                    this.ltAttr.array.set(arrays.lt);
+                    this.sizeAttr.array.set(arrays.size);
+                    this.colorAttr.array.set(arrays.color);
+                }
                 this.posAttr.needsUpdate = true;
                 this.ageAttr.needsUpdate = true;
                 this.ltAttr.needsUpdate = true;
@@ -1765,7 +1878,10 @@ class PyroSystem {
         if (this.isUpdating) return;
         this.isUpdating = true;
 
-        if (this.type === 'flame' && isPeak && kick > 0.8) {
+        // The sound only exists after the first click/keypress (browser audio
+        // policy). Without this check the first peak threw here, left
+        // isUpdating stuck on true and froze that flame for good.
+        if (this.type === 'flame' && isPeak && kick > 0.8 && this.sound && this.sound.context) {
             const ctx = this.sound.context;
             if (!this.lastBangTime || ctx.currentTime - this.lastBangTime > 0.25) {
                 this.lastBangTime = ctx.currentTime;
@@ -1816,46 +1932,11 @@ function initPyroSystems() {
         return;
     }
 
-    const sparkZ = CFG.stageSize === 'large' ? -10 : -3; 
-
-    if (CFG.stageSize === 'large' && presetKey !== 'basement') {
-        const pyroCount = 3;
-        // 3 flamethrowers on left edge, 3 on right edge (at floor level, shooting up)
-        for (let side of [-1, 1]) {
-            for (let k = 0; k < pyroCount; k++) {
-                const xPos = side * (8 + k * 4);
-                pyroSystems.push(new PyroSystem({
-                    x: xPos, y: 0.1, z: -12 + k * 2,
-                    type: 'flame',
-                    maxParticles: 500,
-                    emitDir: { x: side * 0.05, y: 1.0, z: 0 },
-                    spread: 0.25,
-                }));
-            }
-        }
-    } else {
-        // Small Stage - Only 1 flamethrower per side
-        for (let side of [-1, 1]) {
-            pyroSystems.push(new PyroSystem({
-                x: side * 4, y: 0.1, z: -3,
-                type: 'flame',
-                maxParticles: 300, // Reduced particles
-                emitDir: { x: side * 0.05, y: 1.0, z: 0 },
-                spread: 0.2,
-            }));
-        }
-    }
-
-    // 2 spark fountains on the DJ table surface
-    for (let side of [-1.5, 1.5]) {
-        pyroSystems.push(new PyroSystem({
-            x: side, y: 1.4, z: sparkZ,
-            type: 'spark',
-            maxParticles: CFG.stageSize === 'large' ? 400 : 200,
-            emitDir: { x: side * 0.3, y: 1.0, z: 0.1 },
-            spread: 0.6,
-        }));
-    }
+    // Positions per stage (src/StageLayouts.js): flames at the stage edge,
+    // spark fountains on the DJ table, nothing inside walls.
+    const pyro = getPyroLayout(presetKey, CFG.stageSize, STAGE_PRESETS[presetKey] || null);
+    pyro.flames.forEach(f => pyroSystems.push(new PyroSystem({ ...f, type: 'flame' })));
+    pyro.sparks.forEach(sp => pyroSystems.push(new PyroSystem({ ...sp, type: 'spark' })));
 }
 
 // Initialize on page load (hidden until enabled)
@@ -5268,7 +5349,9 @@ document.getElementById('param-autocam').addEventListener('change', e => {
 document.getElementById('param-tvmode').addEventListener('change', e => {
   tvModeEnabled = e.target.checked;
   if (tvModeEnabled) {
+      refreshCameraZone();
       currentTvCamIdx = 0;
+      markCut(tvShotClock, camTime);
       justCut = true;
       droneEnabled = false;
       crowdPOVEnabled = false;
@@ -5888,6 +5971,7 @@ document.getElementById('param-theme').addEventListener('change', e => { CFG.the
 // ── New formation / beam controls ──────────────────────────────
 document.getElementById('param-stage-size').addEventListener('change', e => {
     CFG.stageSize = e.target.value;
+    camBounds = null; tvShots = [];
     
     const newLaserCount = CFG.stageSize === 'large' ? 180 : 40;
     const newMhCount    = CFG.stageSize === 'large' ? 120 : 20;
@@ -7237,28 +7321,6 @@ function animateFrame() {
     vizCtx.clearRect(0, 0, vizCanvas.width, vizCanvas.height);
   }
 
-  // ── Move Pyrotechnik Update to a Safe Global Spot in animate() ──
-  if (pyroEnabled && !isOfflineRendering) {
-      const dt = frameDelta; // real elapsed time
-      pyroSystems.forEach(ps => {
-          const isFlame = ps.type === 'flame';
-          const isSpark = ps.type === 'spark';
-          if ((isFlame && !pyroFlameEnabled) || (isSpark && !pyroSparkEnabled) || ps.isUpdating) {
-              ps.points.visible = false;
-              return;
-          }
-          ps.points.visible = true;
-          ps.update(
-              dt, t,
-              _pyroEnergy, _pyroBass, _pyroMid, _pyroHigh, _pyroKick,
-              CFG.windX || 0, CFG.windY || 0, CFG.pyroIntensity || 1.0,
-              _pyroIsPeak
-          );
-      });
-  } else if (!pyroEnabled) {
-      pyroSystems.forEach(ps => { ps.points.visible = false; });
-  }
-
   // ── Real-time FFT bands ─────────────────────────────────────
   // Bin ranges follow the real sample rate (44.1 vs 48 kHz) and every band
   // gets its own attack/release envelope and auto gain.
@@ -7383,6 +7445,41 @@ function animateFrame() {
   _pyroIsPeak = (playing && peakModeEnabled && (energy > 0.82 || subBass > 0.75) && ((frame && frame.energy > 0.75) || sigEnergy > 0.75 || subBass > 0.75))
              || (playing && section && section.type === 'drop' && energy > 0.5);
 
+  // ── Pyrotechnik update ──
+  // Runs AFTER the audio values for this frame are known. It used to sit at the
+  // top of the frame, before _pyroKick/_pyroIsPeak were filled in, so the worker
+  // always got kick = 0 and isPeak = false and the flames never fired.
+  if (pyroFireTimer > 0) {
+      pyroFireTimer = Math.max(0, pyroFireTimer - frameDelta);
+      _pyroIsPeak = true;
+      _pyroKick = 1;
+      _pyroBass = Math.max(_pyroBass, 0.9);
+      _pyroEnergy = Math.max(_pyroEnergy, 0.9);
+  }
+  if (pyroEnabled && !isOfflineRendering) {
+      const dt = frameDelta; // real elapsed time
+      pyroSystems.forEach(ps => {
+          const isFlame = ps.type === 'flame';
+          const isSpark = ps.type === 'spark';
+          if ((isFlame && !pyroFlameEnabled) || (isSpark && !pyroSparkEnabled)) {
+              ps.points.visible = false;
+              return;
+          }
+          // Stay visible while the worker computes the next step (the buffers
+          // still hold the last frame). Hiding here made the flames flicker.
+          ps.points.visible = true;
+          if (ps.isUpdating) return;
+          ps.update(
+              dt, t,
+              _pyroEnergy, _pyroBass, _pyroMid, _pyroHigh, _pyroKick,
+              CFG.windX || 0, CFG.windY || 0, CFG.pyroIntensity || 1.0,
+              _pyroIsPeak
+          );
+      });
+  } else if (!pyroEnabled) {
+      pyroSystems.forEach(ps => { ps.points.visible = false; });
+  }
+
   // ── Build-up strength ─────────────────────────────────────────
   const buildUp = (frame && songMap && songMap.buildUpMap)
     ? songMap.buildUpMap[frame.f] : 0;
@@ -7441,11 +7538,7 @@ function animateFrame() {
       variationPhase = 0;
       
       // TV Mode Cut on Section Change
-      if (tvModeEnabled) {
-          currentTvCamIdx = (currentTvCamIdx + 1 + Math.floor(Math.random() * (tvCameras.length - 2))) % tvCameras.length;
-          tvCutCooldown = 1.0; // seconds — long cooldown at section start
-          justCut = true;
-      }
+      if (tvModeEnabled) cutTvCamera('section');
       
       phraseHueShift = 0;
       setSectionHueTargets(section);
@@ -7658,17 +7751,16 @@ function animateFrame() {
       beatState.isPhraseStart = isPhraseStart;
       beatState.isTransient = liveHatDetector.process(hasRt ? rtHigh : drums, frameDelta);
 
-      if (tvCutCooldown > 0) tvCutCooldown = Math.max(0, tvCutCooldown - frameDelta);
 
       if (isBeat) {
         const hit = Math.min(1, beatStrength * 0.6 + kick * 0.6);
         beatState.speedMult  = 1.0 + hit * 1.5;
         beatState.flashDecay = Math.max(beatState.flashDecay, isDownbeat ? 1.0 : 0.45 + hit * 0.55);
         // TV Mode cuts land on the "1"
-        if (tvModeEnabled && tvCutCooldown === 0 && energy > 0.6 && (isDownbeat || !hasGrid) && Math.random() > 0.5) {
-             currentTvCamIdx = (currentTvCamIdx + 1 + Math.floor(Math.random() * (tvCameras.length - 2))) % tvCameras.length;
-             tvCutCooldown = 0.4; // seconds
-             justCut = true;
+        // (at most one cut per CAMERA_RULES.minShotSec; long shots get cut on the next "1")
+        if (tvModeEnabled && (isDownbeat || !hasGrid)) {
+             if (shotOverdue(tvShotClock, camTime)) cutTvCamera('beat');
+             else if (energy > 0.6 && (isPhraseStart || Math.random() < 0.25)) cutTvCamera(isPeakDrop ? 'drop' : 'beat');
         }
       } else {
         beatState.speedMult = THREE.MathUtils.lerp(beatState.speedMult, 1.0, fLerp(0.07));
@@ -7723,7 +7815,7 @@ function animateFrame() {
     _camShake.set(0, 0, 0);
     if (currentMode === 'live' && peakModeEnabled && !droneEnabled) {
         // Organic, mechanical rumble instead of pure random noise
-        const shakeInt = (beatState.isBeat || beatState.isTransient) ? kick * (autoCamEnabled ? 1.8 : 0.6) : 0;
+        const shakeInt = (beatState.isBeat || beatState.isTransient) ? kick * (autoCamEnabled ? 0.5 : 0.3) : 0;
         if (shakeInt > 0.02) {
             const sx = (Math.sin(t * 73) * 0.5 + Math.sin(t * 31) * 0.5) * shakeInt;
             const sy = (Math.cos(t * 62) * 0.5 + Math.sin(t * 47) * 0.5) * shakeInt;
@@ -7733,6 +7825,7 @@ function animateFrame() {
     }
 
     // ── Drone Cam, Auto-Camera & TV Mode ───────────────────────────────────────────────
+    camTime += frameDelta;
     const _camKey = (playing && !liveInputActive) ? features.first('cameraSample', getSyncTime()) : null;
     if (_camKey) {
         // Keyframed camera path (also drives the video export frame by frame)
@@ -7848,95 +7941,66 @@ function animateFrame() {
         let lookX, lookY, lookZ;
         let lerpSpeed = 0.015 + (energy * 0.02) + (beatState.isBeat ? 0.04 : 0);
 
+        if (!camBounds || !tvShots.length) refreshCameraZone();
         if (tvModeEnabled) {
-            // TV Jumps Camera Cuts
-            let camObj = tvCameras[currentTvCamIdx % tvCameras.length];
-            
-            // dynamic slow drift inside the shot, with some variance based on current index
-            let driftAmp = 1.5 + (currentTvCamIdx % 3) * 2.0; // varies from 1.5 to 5.5
-            let driftSpeed = 0.1 + (currentTvCamIdx % 4) * 0.05; // varies from 0.1 to 0.25
+            // TV mode: fixed angles in front of the stage, hard cuts with a
+            // minimum shot length (cut timing lives in cutTvCamera()).
+            const camObj = tvShots[currentTvCamIdx % tvShots.length];
+            const driftAmp = camObj.drift * (1 + (currentTvCamIdx % 3) * 0.5);
+            const driftSpeed = 0.06 + (currentTvCamIdx % 4) * 0.02;
 
-            targetX = camObj.pos.x + Math.sin(t * driftSpeed) * driftAmp;
-            targetY = camObj.pos.y + Math.sin(t * (driftSpeed * 1.47)) * (driftAmp * 0.6);
-            targetZ = camObj.pos.z + Math.cos(t * (driftSpeed * 1.23)) * driftAmp;
-            
-            // Add a little dynamic look drift as well
-            lookX = camObj.look.x + Math.sin(t * 0.1) * 1.5;
-            lookY = camObj.look.y + Math.cos(t * 0.15) * 1.0;
-            lookZ = camObj.look.z + Math.sin(t * 0.12) * 1.5;
-            
-            // Add smooth beat pump for energy
-            let beatPump = beatState.flashDecay * (0.8 + energy * 0.5);
-            targetY += beatPump; // camera jumps up slightly on beat
-            lookY += beatPump * 0.5; // look target also jumps slightly
-            
-            // Ensure camera never goes below the floor
-            targetY = Math.max(0.5, targetY);
-            
+            targetX = camObj.pos.x + Math.sin(camTime * driftSpeed) * driftAmp;
+            targetY = camObj.pos.y + Math.sin(camTime * driftSpeed * 1.47) * driftAmp * 0.3;
+            targetZ = camObj.pos.z + Math.cos(camTime * driftSpeed * 1.23) * driftAmp;
+
+            lookX = camObj.look.x + Math.sin(camTime * 0.1) * camObj.drift * 0.6;
+            lookY = camObj.look.y + Math.cos(camTime * 0.15) * camObj.drift * 0.3;
+            lookZ = camObj.look.z;
+
+            // Gentle beat pump (was a jump of up to 1.3 m on every beat)
+            const beatPump = beatState.flashDecay * 0.25 * (camBounds.scale ?? 1);
+            targetY += beatPump;
+            lookY += beatPump * 0.5;
+
             if (justCut) {
-                camera.position.set(targetX, targetY, targetZ);
+                const p0 = safeCamTarget(targetX, targetY, targetZ);
+                camera.position.copy(p0);
                 autoCamFocus.set(lookX, lookY, lookZ);
                 justCut = false;
-            } else {
-                lerpSpeed = 0.08 + (beatState.flashDecay * 0.04); // moderate tracking speed, snaps faster on beat
             }
+            lerpSpeed = 0.05;
         } else {
-            // Smooth Cinematic Sweeps
-            let camMode = section ? (section.id % 4) : 0;
-            const camOrbitRad = 40 + buildUp * 15;
-
-            if (camMode === 0) {
-                // Orbit wide
-                targetX = Math.sin(t * 0.2) * camOrbitRad;
-                targetZ = Math.max(15, Math.cos(t * 0.2) * camOrbitRad); // kept away from stage
-                targetY = 8 + (energy * 10) + Math.sin(t * 0.4) * 8;
-                lookX = Math.sin(t) * 2 * energy;
-                lookY = 5 + buildUp * 3;
-                lookZ = -10;
-            } else if (camMode === 1) {
-                // Sweeping low & dynamic (fixed distance to not hit screens)
-                targetX = Math.sin(t * 0.3) * 25;
-                targetZ = 16 + Math.cos(t * 0.15) * 12; // Minimum distance Z=4 so screens remain visible
-                targetY = 3.5 + energy * 4;
-                lookX = Math.sin(t * 0.5) * 2;
-                lookY = 6;
-                lookZ = -12;
-            } else if (camMode === 2) {
-                // High overview
-                targetX = Math.sin(t * 0.15) * 30;
-                targetZ = 20 + Math.cos(t * 0.2) * 12;
-                targetY = 22 + buildUp * 12;
-                lookX = Math.sin(t * 0.4) * 4;
-                lookY = 2;
-                lookZ = -10;
-            } else {
-                // Ground tracking / side pan
-                const sideSweep = Math.sin(t * 0.12) > 0 ? 1 : -1;
-                targetX = (22 + buildUp * 5) * sideSweep + Math.sin(t * 0.5) * 4;
-                targetZ = 12 + Math.cos(t * 0.4) * 8; // min Z=4
-                targetY = 6 + energy * 7;
-                lookX = 0;
-                lookY = 5;
-                lookZ = -10;
+            // Smooth cinematic sweeps. The move changes with the song section,
+            // but never before CAMERA_RULES.minShotSec has passed.
+            const wantedMode = section ? (section.id % 4) : 0;
+            if (wantedMode !== cinematicMode && canCut(cinematicClock, camTime, isPeakDrop ? 'drop' : 'section')) {
+                cinematicMode = wantedMode;
+                markCut(cinematicClock, camTime);
             }
+            const tgt = cinematicTarget(cinematicMode, camTime, { energy, buildUp }, camBounds);
+            targetX = tgt.pos.x; targetY = tgt.pos.y; targetZ = tgt.pos.z;
+            lookX = tgt.look.x; lookY = tgt.look.y; lookZ = tgt.look.z;
+            lerpSpeed = 0.012 + energy * 0.01;
         }
 
-        // Apply kick bounce (bump forward and slightly down)
-        targetZ -= kick * 2.0;
-        targetY -= kick * 1.0;
+        // Small kick bounce towards the stage, scaled to the room size
+        const camScale = camBounds.scale ?? 1;
+        targetZ -= kick * 0.8 * camScale;
+        targetY -= kick * 0.4 * camScale;
         if (isPeakDrop) {
-            // Massive camera shake during drop
-            targetX += (Math.random() - 0.5) * 4.0;
-            targetY += (Math.random() - 0.5) * 4.0;
-            targetZ += (Math.random() - 0.5) * 4.0;
+            // Drop: smooth rumble instead of a random jump every frame
+            targetX += Math.sin(camTime * 23) * 0.5 * camScale;
+            targetY += Math.sin(camTime * 31) * 0.4 * camScale;
         }
 
-        camera.position.lerp(_targetPos.set(targetX, targetY, targetZ), fLerp(lerpSpeed));
+        // Keep the camera in front of the stage and out of the laser beams
+        const safe = safeCamTarget(targetX, targetY, targetZ);
+        camera.position.lerp(safe, fLerp(lerpSpeed));
+        // A lerping camera can still cross a beam on its way: correct the
+        // actual position too (smoothly, so it doesn't jitter with scanning beams).
+        const actual = safeCamTarget(camera.position.x, camera.position.y, camera.position.z);
+        camera.position.lerp(actual, fLerp(0.2));
         autoCamFocus.lerp(_lookTarget.set(lookX, lookY, lookZ), fLerp(Math.min(lerpSpeed * 1.5, 0.99)));
-        if (isPeakDrop) {
-            autoCamFocus.x += (Math.random() - 0.5) * 3.0;
-            autoCamFocus.y += (Math.random() - 0.5) * 3.0;
-        }
         camera.lookAt(autoCamFocus);
 
     } else if (crowdPOVEnabled && currentMode === 'live') {
@@ -7945,15 +8009,19 @@ function animateFrame() {
         // Track beat triggers for 4-beat crowd hops
         if (beatState.isBeat) {
             povBeatCount++;
-            if (povBeatCount >= POV_CONFIG.hopTransition.beatInterval || isPeakDrop) {
+            // Hop to another person at most every 4 bars / 8 s (was every 4 beats)
+            if (!povHopActive && canPovHop(povBeatCount, camTime - povLastHopTime, isPeakDrop && beatState.isDownbeat)) {
                 povBeatCount = 0;
                 if (crowdObjects.length > 1) {
+                    if (!camBounds) refreshCameraZone();
                     povCurrentCrowdIdx = povTargetCrowdIdx;
-                    let nextIdx = Math.floor(Math.random() * crowdObjects.length);
-                    if (nextIdx === povCurrentCrowdIdx) {
-                        nextIdx = (nextIdx + 1) % crowdObjects.length;
-                    }
+                    const members = crowdObjects.map(c => c.mesh ? { x: c.mesh.position.x, z: c.mesh.position.z } : null);
+                    const cands = povCandidates(members, camBounds).filter(i => i !== povCurrentCrowdIdx);
+                    const nextIdx = cands.length
+                        ? cands[Math.floor(Math.random() * cands.length)]
+                        : (povCurrentCrowdIdx + 1) % crowdObjects.length;
                     povTargetCrowdIdx = nextIdx;
+                    povLastHopTime = camTime;
                     povHopElapsed = 0.0;
                     povHopActive = true;
                 }
@@ -8005,8 +8073,9 @@ function animateFrame() {
 
         camera.position.set(povFrame.position.x, povFrame.position.y, povFrame.position.z);
         
-        // Look at DJ booth / stage center with yaw variance
-        const stageTarget = { x: 0, y: 2.0, z: 0 };
+        // Look at the DJ booth / stage (per preset) with yaw variance
+        if (!camBounds) refreshCameraZone();
+        const stageTarget = { x: camBounds.focus.x, y: 2.0, z: camBounds.focus.z };
         const yawRad = calculateLookAtYaw(camera.position, stageTarget, povYawVarianceDeg);
         const lookDistance = 25.0;
         const lookX = camera.position.x + Math.sin(yawRad) * lookDistance;
@@ -8197,6 +8266,7 @@ function animateFrame() {
     // ──────────────────────────────────────────────────────────────
     if (!isMappingMode) {
       updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp);
+      snapshotLaserBeams();
     }
 
     // ── MODE B: TIMELINE & MAPPING OVERRIDES ──────────────────────────────────
@@ -8364,6 +8434,10 @@ function animateFrame() {
       needsScreenshot = false;
       saveScreenshot();
   }
+
+  // The shake is only for this frame's picture. Leaving it in made the camera
+  // drift (it was added again every frame and never taken out).
+  camera.position.sub(_camShake);
 }
 
 // The renderer is constructed synchronously above; this only wires up the post
@@ -8447,6 +8521,7 @@ CFG.windY = 0;
 document.getElementById('param-pyro').addEventListener('change', e => {
     pyroEnabled = e.target.checked;
     if (!pyroEnabled) pyroSystems.forEach(ps => { ps.points.visible = false; });
+    else firePyro(1.0); // short test shot, so you see right away that it works
 });
 document.getElementById('param-pyro-flame').addEventListener('change', e => { pyroFlameEnabled = e.target.checked; });
 document.getElementById('param-pyro-spark').addEventListener('change', e => { pyroSparkEnabled = e.target.checked; });
@@ -8998,6 +9073,7 @@ function handleRemoteCommand(action, value) {
             if (elPyro) elPyro.checked = true;
             triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4);
             triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4);
+            firePyro(1.5); // the remote button only switched pyro on before, nothing fired
             break;
         }
         case 'playpause': togglePlay(); break;
@@ -9988,6 +10064,18 @@ function localBpm() {
 
 const appHost = {
   CFG, midiManager, scene, renderer,
+  pyro: {
+    fire: (seconds) => {
+      if (!pyroEnabled) {
+        pyroEnabled = true;
+        const el = document.getElementById('param-pyro');
+        if (el) el.checked = true;
+      }
+      firePyro(seconds);
+    },
+    enabled: () => pyroEnabled,
+    count: () => pyroSystems.length,
+  },
   dmx: {
     fixtures: collectDmxFixtures,
     refreshProfiles: syncDmxUI,
