@@ -7,6 +7,21 @@
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
+/** Patterns that move on the beat grid (ctx.beat). They snap, so they need fast following. */
+export const BEAT_PATTERNS = [
+    'kick-snap', 'bounce', 'mirror-sweep', 'pingpong', 'spiral-out', 'cascade', 'crown', 'ladder',
+    'figure8', 'shutter', 'rain', 'scissors', 'wave-gate', 'heartbeat', 'helix', 'random-hits',
+];
+/** Patterns whose beams should follow their target quickly (no smoothing blur on snaps). */
+export const SNAPPY_PATTERNS = new Set(['kick-snap', 'pingpong', 'cascade', 'crown', 'ladder', 'scissors', 'heartbeat', 'random-hits', 'bounce', 'rain', 'spiral-out']);
+
+const BEAT_SHAPES = [1, 0.35, 0.8, -0.6];
+// fast start, soft landing: the jump happens right on the beat
+const snapEase = f => { const x = Math.min(1, Math.max(0, f) * 3.5); return 1 - (1 - x) * (1 - x) * (1 - x); };
+const smoothEase = f => { const x = Math.min(1, Math.max(0, f)); return x * x * (3 - 2 * x); };
+// deterministic 0..1 noise from an integer
+function hash(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
 /** All pattern names this module knows (the switch below). */
 export const LASER_PATTERNS = [
     'fan',
@@ -40,6 +55,8 @@ export const LASER_PATTERNS = [
     'hexagon',
     'blood-sweep',
     'starlight',
+    // beat-locked (follow the beat grid directly)
+    ...BEAT_PATTERNS,
 ];
 
 export function laserPatternPose(pat, ctx, out) {
@@ -50,6 +67,7 @@ export function laserPatternPose(pat, ctx, out) {
         bass, mid, high, kick, energy, buildUp, isPeakDrop,
         salvoX, salvoZ, tunnelOmega, laserCount,
     } = ctx;
+    const beat = Number.isFinite(ctx.beat) ? ctx.beat : tAnim;
     let localTilt = 0, localPan = 0;
 
     switch (pat) {
@@ -309,6 +327,139 @@ export function laserPatternPose(pat, ctx, out) {
             localTilt = tiltRad + Math.cos(driftY + lyp) * 0.15 * sp - 0.1;
             break;
         }
+        // ════ Beat-locked patterns (Dec 2026) ═══════════════════════════
+        // These follow the beat grid directly (ctx.beat = beat phase, 1 per
+        // beat), so the movement hits on the kick instead of drifting.
+        case 'kick-snap': {
+            // jump to a new fan shape on every beat, then hold
+            const k = Math.floor(beat);
+            const e = snapEase(beat - k);
+            const a = BEAT_SHAPES[k & 3], b = BEAT_SHAPES[(k + 3) & 3];
+            localPan  = norm2 * sp * lerp(b, a, e) * 0.75;
+            localTilt = tiltRad + (k & 1 ? 0.18 : -0.05) * sp * e + bass * 0.15;
+            break;
+        }
+        case 'bounce': {
+            // beams jump up on the beat and fall back like a ball
+            const f = beat - Math.floor(beat);
+            const h = 4 * f * (1 - f);
+            localPan  = norm2 * 0.6 * sp;
+            localTilt = tiltRad + 0.25 * sp - (1 - h) * 0.35 * sp * (0.6 + kick * 0.6);
+            break;
+        }
+        case 'mirror-sweep': {
+            // both halves sweep towards each other, crossing once per bar
+            const s = Math.sin(beat * Math.PI * 0.5);
+            const side = norm2 < 0 ? -1 : 1;
+            localPan  = side * (0.15 + Math.abs(norm2) * 0.35) * sp + s * side * -0.55 * sp;
+            localTilt = tiltRad + 0.1 + Math.cos(beat * Math.PI * 0.5) * 0.12 * sp;
+            break;
+        }
+        case 'pingpong': {
+            // all beams parallel, sweep left→right on one beat, back on the next
+            const k = Math.floor(beat);
+            const e = smoothEase(beat - k);
+            const pos = (k & 1) ? 1 - e : e;
+            localPan  = (pos * 2 - 1) * 0.8 * sp + norm2 * 0.12;
+            localTilt = tiltRad + 0.12 + high * 0.15;
+            break;
+        }
+        case 'spiral-out': {
+            // spiral that opens over a bar and snaps closed on the "1"
+            const bp = beat / 4 - Math.floor(beat / 4);
+            const ang = beat * Math.PI + phaseOff;
+            const r = (0.12 + bp * 0.55) * sp;
+            localPan  = Math.sin(ang) * r;
+            localTilt = tiltRad + 0.15 + Math.cos(ang) * r * 0.6;
+            break;
+        }
+        case 'cascade': {
+            // domino: each beam snaps a bit later than its neighbour
+            const d = beat - wn * 0.75;
+            const k = Math.floor(d);
+            const e = snapEase(d - k);
+            const dir = (k & 1) ? -1 : 1;
+            localPan  = norm2 * 0.45 * sp + dir * lerp(-0.25, 0.25, e) * sp;
+            localTilt = tiltRad + 0.1 + (1 - e) * 0.2 * sp;
+            break;
+        }
+        case 'crown': {
+            // V shape that opens wide on the beat and closes in between
+            const f = beat - Math.floor(beat);
+            const open = 1 - snapEase(f) * 0.6;
+            localPan  = norm2 * sp * (0.25 + 0.7 * open);
+            localTilt = tiltRad + Math.abs(norm2) * 0.3 * sp * open - 0.05 + bass * 0.1;
+            break;
+        }
+        case 'ladder': {
+            // tilt steps through four levels, one per beat of the bar
+            const k = Math.floor(beat);
+            const step = ((k + (iPhase > 0 ? 0 : 2)) & 3) / 3;
+            localPan  = norm2 * 0.55 * sp;
+            localTilt = tiltRad - 0.15 + step * 0.45 * sp;
+            break;
+        }
+        case 'figure8': {
+            // figure eight, one loop per bar
+            const a = beat * Math.PI * 0.5 + wn * 0.6;
+            localPan  = Math.sin(a) * 0.55 * sp + norm2 * 0.2;
+            localTilt = tiltRad + 0.12 + Math.sin(a * 2) * 0.22 * sp;
+            break;
+        }
+        case 'shutter': {
+            // fixed wide fan, odd/even beams blink in turn (gate below)
+            localPan  = norm2 * 0.8 * sp;
+            localTilt = tiltRad + 0.08 + kick * 0.1;
+            break;
+        }
+        case 'rain': {
+            // steep beams over the crowd that flicker per beat (gate below)
+            const k = Math.floor(beat * 2);
+            localPan  = norm2 * 0.9 * sp + (hash(i * 7 + k) - 0.5) * 0.25 * sp;
+            localTilt = tiltRad + 0.45 * sp + (hash(i * 13 + k) - 0.5) * 0.15;
+            break;
+        }
+        case 'scissors': {
+            // two groups cross each other on every beat
+            const f = beat - Math.floor(beat);
+            const k = Math.floor(beat);
+            const e = smoothEase(f);
+            const side = ((k & 1) ? 1 - e : e) * 2 - 1;
+            localPan  = iPhase * side * 0.6 * sp + norm2 * 0.15;
+            localTilt = tiltRad + 0.1 + iPhase * side * 0.08 * sp;
+            break;
+        }
+        case 'wave-gate': {
+            // calm fan; a light wave runs through it with the beat (gate below)
+            localPan  = norm2 * 0.7 * sp + Math.sin(beat * Math.PI * 0.5 + wn * 3) * 0.08 * sp;
+            localTilt = tiltRad + 0.1 + Math.sin(beat * Math.PI - wn * 6) * 0.08 * sp;
+            break;
+        }
+        case 'heartbeat': {
+            // "lub-dub": two quick spreads per beat
+            const f = beat - Math.floor(beat);
+            const p = Math.exp(-f * 14) + 0.7 * Math.exp(-Math.max(0, f - 0.22) * 14) * (f > 0.22 ? 1 : 0);
+            localPan  = norm2 * sp * (0.3 + 0.45 * Math.min(1, p));
+            localTilt = tiltRad + 0.1 - Math.min(1, p) * 0.12 * sp;
+            break;
+        }
+        case 'helix': {
+            // two interwoven strands, one turn per bar
+            const a = beat * Math.PI * 0.5 + wn * Math.PI * 2;
+            localPan  = norm2 * 0.6 * sp + Math.sin(a) * 0.12 * sp * iPhase;
+            localTilt = tiltRad + 0.1 + Math.cos(a) * 0.25 * sp * iPhase;
+            break;
+        }
+        case 'random-hits': {
+            // every beam jumps to a new random spot on every beat
+            const k = Math.floor(beat);
+            const e = snapEase(beat - k);
+            const p0 = hash(i * 31 + k - 1), p1 = hash(i * 31 + k);
+            const t0 = hash(i * 17 + k - 1), t1 = hash(i * 17 + k);
+            localPan  = (lerp(p0, p1, e) * 2 - 1) * 0.85 * sp;
+            localTilt = tiltRad + (lerp(t0, t1, e) - 0.3) * 0.4 * sp;
+            break;
+        }
         default: {
             localTilt = tiltRad;
             localPan  = norm2 * 0.5;
@@ -326,6 +477,7 @@ export function laserPatternPose(pat, ctx, out) {
  */
 export function laserPatternOpacity(pat, ctx) {
     const { i, wn, iPhase, phaseOff, tAnim, strobeOn, playing } = ctx;
+    const beat = Number.isFinite(ctx.beat) ? ctx.beat : tAnim;
     let patternOpMod = 1.0;
     if (pat === 'chase') {
         // Moderate chase based on spatial arrangement
@@ -350,6 +502,21 @@ export function laserPatternOpacity(pat, ctx) {
         patternOpMod = 0.6 + Math.sin(tAnim * 1.5 + phaseOff) * 0.4;
     } else if (pat === 'starlight') {
         patternOpMod = 0.4 + (Math.sin(tAnim * 3.0 + i * 11.0) * Math.sin(tAnim * 1.5 + i * 3.7)) * 0.6;
+    } else if (pat === 'shutter') {
+        // odd and even beams take turns, one group per beat
+        patternOpMod = ((Math.floor(beat) + i) & 1) ? 0.08 : 1.0;
+    } else if (pat === 'rain') {
+        patternOpMod = hash(i * 5 + Math.floor(beat * 2)) > 0.45 ? 1.0 : 0.0;
+    } else if (pat === 'wave-gate') {
+        const w = (beat * 0.5 - Math.floor(beat * 0.5));
+        const dist = Math.abs(wn - w);
+        patternOpMod = 0.15 + 0.85 * Math.max(0, 1 - Math.min(dist, 1 - dist) * 5);
+    } else if (pat === 'cascade') {
+        const d = beat - wn * 0.75;
+        patternOpMod = 0.35 + 0.65 * Math.exp(-(d - Math.floor(d)) * 5);
+    } else if (pat === 'heartbeat') {
+        const f = beat - Math.floor(beat);
+        patternOpMod = 0.3 + 0.7 * Math.min(1, Math.exp(-f * 10) + (f > 0.22 ? 0.7 * Math.exp(-(f - 0.22) * 10) : 0));
     } else if (pat === 'cybertron-scan') {
         const scanPos = (tAnim * 1.5) - Math.floor(tAnim * 1.5);
         patternOpMod = Math.abs(wn - scanPos) < 0.15 ? 1.0 : 0.2;

@@ -3,6 +3,9 @@
 // rules, hysteresis and a minimum hold time, and lands changes on a downbeat
 // when there is a beat grid. Moved out of main.js; pure, so it can be tested.
 
+/** Drop / climax looks. The first two stay scatter/strobe (old behaviour for drop 1 and 2). */
+export const DROP_POOL = ['scatter', 'strobe', 'random-hits', 'kick-snap', 'shutter', 'cascade', 'crown'];
+
 export function createPatternDeciderState() {
     return {
         currentPattern:   'fan',   // pattern currently being rendered
@@ -15,6 +18,15 @@ export function createPatternDeciderState() {
         // patterns more than twice as often).
         HYSTERESIS_SEC: 0.1,       // must want the new pattern this long before switching
         MIN_HOLD_SEC:   0.9,       // after switching, lock in for at least this long
+
+        // Variety: every few bars (or at a new phrase) the next pattern of the
+        // same mood pool is used, so a long part of a song does not stay on one look.
+        variant:        0,         // index into the mood pools
+        downbeats:      0,         // downbeats since the last variant change
+        varTime:        0,         // seconds since the last variant change (no beat grid)
+        BARS_PER_VARIANT_CALM: 8,  // calm parts: new look every 8 bars
+        BARS_PER_VARIANT_HOT:  4,  // energetic parts: every 4 bars
+        SEC_PER_VARIANT: 9,        // without a beat grid
     };
 }
 
@@ -44,6 +56,22 @@ export function decidePattern(st, inp) {
     }
     return st.currentPattern;
   }
+
+  // ── Variety clock: advance the pool index on phrases / every few bars ──
+  if (playing && !isSilent) {
+    const bars = energy > 0.6 || isPeakDrop ? st.BARS_PER_VARIANT_HOT : st.BARS_PER_VARIANT_CALM;
+    if (hasGrid && gridCross) {
+      if (gridCross.downbeat) st.downbeats++;
+      if ((gridCross.phraseStart && st.downbeats >= 2) || st.downbeats >= bars) {
+        st.variant++; st.downbeats = 0; st.varTime = 0;
+      }
+    } else {
+      st.varTime += dt;
+      const sec = st.SEC_PER_VARIANT * (energy > 0.6 ? 0.6 : 1);
+      if (st.varTime >= sec) { st.variant++; st.varTime = 0; }
+    }
+  }
+  const pick = (pool, salt = 0) => pool[(st.variant + salt) % pool.length];
 
   // Themes with two signature patterns alternate them per song section.
   const secAlt = section && section.id !== undefined ? section.id % 2 : 0;
@@ -100,19 +128,19 @@ export function decidePattern(st, inp) {
     // ── DROP / CLIMAX  (energy > 0.85 AND not a build-up) ──────────────
     // Alternate between scatter and strobe so every peak feels different
     // Use the section seed to pick one deterministically per drop section.
-    const dropChoice = section ? (section.id % 2) : 0;
-    wanted = dropChoice === 0 ? 'scatter' : 'strobe';
+    const dropChoice = section ? section.id : 0;
+    wanted = pick(DROP_POOL, dropChoice);
 
   } else if (buildUp > 0.60) {
     // ── INTENSE BUILD-UP  ───────────────────────────────────────────────
     // Salvo converges beams toward a focal point, creating growing tension.
     // If buildUp is extreme (>0.85) switch to tunnel for max claustrophobia.
-    wanted = buildUp > 0.85 ? 'tunnel' : 'salvo';
+    wanted = buildUp > 0.85 ? pick(['tunnel', 'shutter', 'spiral-out']) : pick(['salvo', 'spiral-out', 'cascade']);
 
   } else if (vocal > 0.65 && energy < 0.75) {
     // ── SINGING  ───────────────────────────────────────────────────────
     // Calm, flowing patterns while the voice carries the song
-    wanted = energy > 0.45 ? 'wave' : 'sine';
+    wanted = energy > 0.45 ? pick(['wave', 'mirror-sweep', 'helix', 'wave-gate']) : pick(['sine', 'figure8', 'mirror-sweep']);
 
   } else if (energy < 0.12) {
     // ── NEAR-SILENCE / BREAKDOWN  ──────────────────────────────────────
@@ -121,7 +149,7 @@ export function decidePattern(st, inp) {
   } else if (energy < 0.25) {
     // ── LOW ENERGY  ────────────────────────────────────────────────────
     // Slow sweeping scan works well for intros and quiet passages
-    wanted = mid > bass ? 'sine' : 'sidesweep';
+    wanted = mid > bass ? pick(['sine', 'figure8', 'wave-gate']) : pick(['sidesweep', 'mirror-sweep', 'helix']);
 
   } else {
     // ── NORMAL ENERGY RANGE (0.25–0.85) ─────────────────────────────────
@@ -133,27 +161,30 @@ export function decidePattern(st, inp) {
 
     if (bassDom && energy > 0.55) {
       // Hard bass → fan (maximises width, very visible on beat)
-      wanted = energy > 0.70 ? 'fan' : 'zigzag';
+      wanted = energy > 0.70 ? pick(['fan', 'kick-snap', 'crown', 'pingpong', 'scissors', 'random-hits'])
+                             : pick(['zigzag', 'bounce', 'heartbeat', 'ladder', 'crown']);
 
     } else if (bassDom && kick > 0.50) {
       // Bass + strong kick → salvo bursts (locks then explodes on kick)
-      wanted = 'salvo';
+      wanted = pick(['salvo', 'cascade', 'kick-snap', 'heartbeat']);
 
     } else if (trebleDom && energy > 0.50) {
       // High-frequency dominant → fast chase creates urgency
-      wanted = energy > 0.68 ? 'chase-fast' : 'chase';
+      wanted = energy > 0.68 ? pick(['chase-fast', 'shutter', 'random-hits', 'scissors'])
+                             : pick(['chase', 'wave-gate', 'helix', 'pingpong']);
 
     } else if (trebleDom && energy < 0.50) {
       // Quiet treble → starburst (random twinkling fits hi-hats)
-      wanted = 'starburst';
+      wanted = pick(['starburst', 'rain', 'sparkle']);
 
     } else if (midDom && melHigh) {
       // Melody lead → wave (smooth travelling ripple follows melodic arc) or vortex
-      wanted = energy > 0.65 ? 'vortex' : 'wave';
+      wanted = energy > 0.65 ? pick(['vortex', 'spiral-out', 'figure8', 'cascade'])
+                             : pick(['wave', 'helix', 'mirror-sweep', 'figure8']);
 
     } else if (midDom) {
       // Mid-dominant without clear melody → tunnel (hypnotic, mid-range)
-      wanted = 'tunnel';
+      wanted = pick(['tunnel', 'figure8', 'spiral-out', 'ladder']);
 
     } else {
       // Mixed / ambiguous → fall back to section baseline (offline analysis)
@@ -170,7 +201,7 @@ export function decidePattern(st, inp) {
     st.candidateTime    = 0;
     st.holdTimer        = st.MIN_HOLD_SEC;
   };
-  if (isPeakDrop && wanted !== st.currentPattern && (wanted === 'scatter' || wanted === 'strobe')) {
+  if (isPeakDrop && wanted !== st.currentPattern && DROP_POOL.includes(wanted)) {
     st.candidatePattern = wanted;
     commit();
     return st.currentPattern;

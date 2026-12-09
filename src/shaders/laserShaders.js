@@ -61,6 +61,7 @@ export const laserVertexShader = `
   varying vec4 vColor;
   varying float vAlong;   // metres from the laser
   varying float vEnd;     // where this beam ends (metres)
+  varying float vFacing;  // < 1 when the beam points at the camera
 
   float occBox(vec3 o, vec3 d, vec3 bmin, vec3 bmax) {
       vec3 inv = 1.0 / (d + vec3(equal(d, vec3(0.0))) * 1e-6);
@@ -365,7 +366,14 @@ export const laserVertexShader = `
       }
       
       vColor = vec4(baseColor, op);
-      
+
+      // A beam that points (almost) straight at the camera covers a big part of
+      // the screen and, drawn additively, turned the whole stage white. Fade
+      // those beams the closer they get to the view axis.
+      vec3 worldPos = (modelMatrix * instanceMatrix * vec4(localPos, 1.0)).xyz;
+      float facing = abs(dot(worldDir, normalize(cameraPosition - worldPos)));
+      vFacing = 1.0 - smoothstep(0.80, 0.985, facing) * 0.85;
+
       gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(localPos, 1.0);
   }
 `;
@@ -374,15 +382,17 @@ export const laserFragmentShader = `
   varying vec4 vColor;
   varying float vAlong;
   varying float vEnd;
+  varying float vFacing;
   uniform float opacity;
   uniform float uOpacityMultiplier;
+  uniform float uBrightness; // master laser brightness (slider "Laser-Helligkeit")
 
   void main() {
       // Soft ends: a free beam fades out into the haze over its last third,
       // a blocked one over its last half metre (no hard cut at the truss).
       float k = vAlong / max(vEnd, 0.001);
       float soft = vEnd >= 64.0 ? (1.0 - smoothstep(0.6, 1.0, k)) : (1.0 - smoothstep(max(0.0, 1.0 - 0.5 / max(vEnd, 0.5)), 1.0, k));
-      gl_FragColor = vec4(vColor.rgb, vColor.a * opacity * uOpacityMultiplier * soft);
+      gl_FragColor = vec4(vColor.rgb, vColor.a * opacity * uOpacityMultiplier * uBrightness * vFacing * soft);
   }
 `;
 
