@@ -95,6 +95,7 @@ import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKe
 import { startTour, shouldShowTour, markTourDone, loadUiLevel, saveUiLevel, tagProSections, applyUiLevel } from './Tour.js';
 import { laserPatternPose, laserPatternOpacity, LASER_PATTERNS, SNAPPY_PATTERNS } from './LaserPatterns.js';
 import { laserOutputGain } from './LaserBrightness.js';
+import { extractDrumHits, hitEnvelope, warpBeat, partLook, laserLevel, laserInShare } from './LaserDynamics.js';
 import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
 import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
 import { collectOccluderBoxes, fillOccluderUniforms, makeOccluderUniforms } from './BeamOcclusion.js';
@@ -2226,7 +2227,8 @@ const laserUniforms = {
     uIsPeakDrop: { value: 0 },
     uIsSilent: { value: 0 },
     uPattern: { value: 0 },
-    uBrightness: { value: 0.6 }, // master laser brightness (Laser-Helligkeit), see LaserBrightness.js
+    uBrightness: { value: 0.6 },
+    uOpLevel: { value: 1 },      // brightness level this frame (part + kick/snare punch), see LaserDynamics.js // master laser brightness (Laser-Helligkeit), see LaserBrightness.js
     uSalvoX: { value: 0 },
     uSalvoZ: { value: 0 },
     uTunnelOmega: { value: 0 },
@@ -6822,6 +6824,7 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
 
 // Reused per-laser inputs/outputs for LaserPatterns.js (no garbage per frame)
 const _patCtx = {};
+const laserDyn = { accent: 0, width: 1 }; // smoothed part look (LaserDynamics.partLook)
 const _beamCol = new THREE.Color();
 const _patOut = { pan: 0, tilt: 0 };
 
@@ -6846,7 +6849,9 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     // Theme patterns (liquid, dna, aurora-flow, …) only exist here in JS, not in
     // the beam shader. They go through the same per-laser attribute as custom
     // patterns, otherwise the shader would draw a plain fan for them.
-    const jsOnlyPattern = !customDef && !skipPattern && PATTERN_IDS[pat] === undefined;
+    // Since Dec 2026 every built-in pattern goes this way too: the JS version
+    // snaps all speeds to the beat grid (LaserPatterns.js), the shader one did not.
+    const jsOnlyPattern = !customDef && !skipPattern;
     const poseViaAttr = !!customDef || jsOnlyPattern;
     if (poseViaAttr && customPoseBuf.length < count * 3) customPoseBuf = new Float32Array(count * 3);
     const liss  = section ? section.liss      : { xf: 0.5, yf: 0.5, zf: 0.5, xp:0, yp:0, zp:0 };
@@ -6856,7 +6861,27 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     // Build-up convergence – beams slowly narrow to centre before drop
     const buConverge  = buildUp > 0.45 ? (buildUp - 0.45) * 1.8 : 0;
     const energyBoost = Math.max(0, energy - 0.7) * (isPeakDrop ? 4.5 : 1.5);
-    const sp = CFG.spread * secSpread * (1 + buildUp * 0.6 + energyBoost) * (1 - buConverge * 0.55);
+    // ── Music dynamics: part look, drum hits, beat push ──────────────
+    const look = partLook({ sectionType: section ? section.type : '', energy, buildUp, isPeakDrop, playing, isSilent });
+    const fl = fLerp(0.06); // ~0.3 s settle
+    laserDyn.accent += (look.accent - laserDyn.accent) * fl;
+    laserDyn.width  += (look.width  - laserDyn.width)  * fl;
+    let kickEnv = 0, snareEnv = 0, hatEnv = 0;
+    const drumHits = (playing && songMap && !liveInputActive) ? extractDrumHits(songMap) : null;
+    if (drumHits) {
+        const st = getSyncTime();
+        kickEnv  = hitEnvelope(drumHits.kick,  st, 0.11);
+        snareEnv = hitEnvelope(drumHits.snare, st, 0.13);
+        hatEnv   = hitEnvelope(drumHits.hat,   st, 0.05);
+    } else if (playing) {
+        kickEnv = beatState.flashDecay; // live input: beat flash stands in for the kick
+    }
+    const opLevel = laserLevel(look, { kick: kickEnv, snare: snareEnv, intensity: CFG.intensity });
+    laserDyn.opLevel = opLevel; laserDyn.kick = kickEnv; laserDyn.snare = snareEnv;
+    const mbRaw = (playing && songMap) ? dynamicBeatPhase : tAnim * 8 / (Math.PI * 2);
+    const mb = warpBeat(mbRaw, laserDyn.accent);
+
+    const sp = CFG.spread * secSpread * (1 + buildUp * 0.6 + energyBoost) * (1 - buConverge * 0.55) * laserDyn.width;
 
     // Shared salvo target: all lasers converge on a slowly orbiting point,
     // then the drop explodes them outward again.
@@ -6894,6 +6919,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     laserUniforms.uActivity.value = activity;
     laserUniforms.uVariationPhase.value = variationPhase;
     laserUniforms.uIntensity.value = activeIntensity;
+    laserUniforms.uOpLevel.value = opLevel;
     laserUniforms.uBlackout.value = preDropBlackoutAmt * 0.95;
     laserUniforms.uFlashDecay.value = beatState.flashDecay;
     laserUniforms.uStrobeOn.value = beatState.strobeOn ? 1.0 : 0.0;
@@ -6929,6 +6955,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     _patCtx.salvoX = salvoX; _patCtx.salvoZ = salvoZ; _patCtx.tunnelOmega = tunnelOmega;
     _patCtx.laserCount = CFG.laserCount;
     _patCtx.beat = getBeatPhase(); // beat-locked patterns follow the grid directly
+    _patCtx.mb = mb;                // musical time for the classic patterns
     const snappy = SNAPPY_PATTERNS.has(pat);
 
     for (let i = 0; i < count; i++) {
@@ -6971,6 +6998,12 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
                 localPan = _patOut.pan;
                 localTilt = _patOut.tilt;
             }
+
+            // ── Drum accents: kick dips the beams, snare kicks them apart,
+            //    hi-hats add a tiny shimmer ─────────────────────────────
+            if (kickEnv > 0.01)  localTilt += kickEnv * 0.07 * sp;
+            if (snareEnv > 0.01) localPan  += iPhase * snareEnv * 0.1 * sp;
+            if (hatEnv > 0.02)   localPan  += Math.sin(i * 12.9898) * hatEnv * 0.02;
 
             if (poseViaAttr) {
                 customPoseBuf[i * 3 + 1] = localPan;
@@ -7035,19 +7068,14 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
                 _patCtx.playing = playing;
                 patternOpMod = laserPatternOpacity(pat, _patCtx);
             }
+            // calm parts use only every 2nd / 3rd laser, the drop all of them
+            if (!laserInShare(i, look.share)) patternOpMod = 0;
         }
 
         if (jsOnlyPattern) customPoseBuf[i * 3] = Math.max(0, Math.min(1, patternOpMod));
-        const freqBiasOp = playing ? melody : 0;
         let op = isSilent
             ? ((!playing && isSilent) ? 0.3 : 0.0) // Keep minimum visibility of 0.3 if idle so the app doesn't look black
-            : patternOpMod * Math.min(1, 0.08 * activeIntensity + (freqBiasOp || 0) * 1.1 + energy * 0.6 + buildUp * 0.4 + beatState.flashDecay * 0.9);
-            
-        if (section && section.type === 'intro') {
-            op *= 0.25; // dim, but still following the music
-        } else if (section && section.type === 'outro') {
-            op *= 0.2; // fade out in outro
-        }
+            : patternOpMod * (playing ? opLevel : Math.min(1, 0.85 * activeIntensity));
         
         if (currentMode === 'studio') op = Math.max(op, 0.5);
         // Blackout on the last beat before a drop, so the drop hits harder
@@ -7683,7 +7711,9 @@ function animateFrame() {
                }
            }
        }
-       ledScreenMat.color.multiplyScalar(targetIntensity * (1 - preDropBlackoutAmt * 0.9));
+       // 0.4: at full colour the big screen bloomed into a white wall behind
+       // the stage and hid the lasers (the "Leinwand-Helligkeit" slider still scales it)
+       ledScreenMat.color.multiplyScalar(0.4 * targetIntensity * (1 - preDropBlackoutAmt * 0.9));
     }
 
     // ── Smooth hue lerp toward targets (circular) ─────────────────
@@ -8244,6 +8274,8 @@ function animateFrame() {
             energy,
             bass,
             kick,
+            kickHit: laserDyn.kick || 0,   // drum hit envelopes (LaserDynamics)
+            snareHit: laserDyn.snare || 0,
             isSilent,
             isPeakDrop,
             buildUp,
@@ -8485,6 +8517,7 @@ async function initRenderer() {
                 };
             },
             get cfg() { return CFG; },
+            get laserDyn() { return laserDyn; }, // accent, width, opLevel, kick, snare (debug)
             get bloom() { return glBloomPass; },
             get livePattern() { return livePatternNow; },
             get forcedPattern() { return forcedPatternNow; },

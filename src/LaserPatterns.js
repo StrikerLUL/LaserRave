@@ -6,6 +6,26 @@
 // { pan, tilt } in radians. localTilt > 0 aims down, localPan > 0 swings left.
 
 const lerp = (a, b, t) => a + (b - a) * t;
+const TAU = Math.PI * 2;
+
+// ── Musical time ─────────────────────────────────────────────────────────────
+// The patterns were written as sin(tAnim * c) with tAnim = beats * 2π / 8, so a
+// sweep could take e.g. 29 beats and never lined up with a bar. Every speed c
+// is now snapped to the nearest musical value (1/32 … 4 cycles per beat), so
+// each movement lasts exactly 1/4, 1/2, 1, 2, 4 … beats and turns on the beat.
+// mb = beat position (already scaled by the motion rate, warped so motion
+// pushes on the beat, see warpBeat in LaserDynamics.js).
+
+/** Nearest power of two (1/32 … 4), 0 for 0. */
+export function snapCyclesPerBeat(x) {
+    if (!(x > 0)) return 0;
+    const e = Math.round(Math.log2(x));
+    return Math.pow(2, Math.max(-5, Math.min(2, e)));
+}
+/** Angle for an old "tAnim * c" term, snapped to the beat grid. */
+function A(mb, c) { return TAU * mb * snapCyclesPerBeat(c / 8); }
+/** Linear position for an old "(tAnim * c) % 1" term, snapped to the beat grid. */
+function L(mb, c) { return mb * snapCyclesPerBeat(c * TAU / 8); }
 
 /** Patterns that move on the beat grid (ctx.beat). They snap, so they need fast following. */
 export const BEAT_PATTERNS = [
@@ -68,40 +88,42 @@ export function laserPatternPose(pat, ctx, out) {
         salvoX, salvoZ, tunnelOmega, laserCount,
     } = ctx;
     const beat = Number.isFinite(ctx.beat) ? ctx.beat : tAnim;
+    // musical time: every speed below snaps to 1/32 … 4 cycles per beat (see A / L)
+    const mb = Number.isFinite(ctx.mb) ? ctx.mb : tAnim * 8 / TAU;
     let localTilt = 0, localPan = 0;
 
     switch (pat) {
         // ─── FAN: classic horizontal fan ordered by truss position ───
         case 'fan': {
             // Primary spread: pan across zone width, staggered by position
-            const fanSpeed = tAnim * lxf * 0.55;
+            const fanSpeed = A(mb, lxf * 0.55);
             localPan  = norm2 * 0.7 * sp * (1 - buConverge * 0.6)
                        + Math.sin(fanSpeed + lxp) * 0.18 * sp * (1 - buConverge)
                        + mid * 0.25 * iPhase;
             // Tilt: gently nod up/down following bass beats
             localTilt = tiltRad + 0.12 * sp
-                       + Math.sin(tAnim * lyf * 0.4 + lyp) * 0.15 * sp
+                       + Math.sin(A(mb, lyf * 0.4) + lyp) * 0.15 * sp
                        + bass * 0.22 * (1 + buildUp);
             break;
         }
         // ─── WAVE: travelling left→right ripple ─────────────────────
         case 'wave': {
-            const travelPhase = tAnim * lxf * 0.9 - wn * Math.PI * 3.5;
+            const travelPhase = A(mb, lxf * 0.9) - wn * Math.PI * 3.5;
             localPan  = Math.sin(travelPhase) * 0.75 * sp
                        + mid * 0.2 * norm2;
             localTilt = tiltRad
-                       + Math.cos(tAnim * lyf * 0.5 + lyp) * 0.22 * sp
+                       + Math.cos(A(mb, lyf * 0.5) + lyp) * 0.22 * sp
                        + high * 0.18;
             break;
         }
         // ─── XCROSS: pairs converge & cross, forming X ──────────────
         case 'xcross': {
             // Odd lasers sweep one way, even sweeps other, they cross at centre
-            const xSpeed = tAnim * lxf * 0.65;
+            const xSpeed = A(mb, lxf * 0.65);
             localPan  = iPhase * Math.abs(Math.sin(xSpeed + lxp)) * 0.9 * sp * (1 - buConverge * 0.7)
                        + kick * norm2 * 0.6;
             localTilt = tiltRad + 0.1
-                       + Math.cos(tAnim * lyf * 0.3 + lyp) * 0.12 * sp;
+                       + Math.cos(A(mb, lyf * 0.3) + lyp) * 0.12 * sp;
             break;
         }
         // ─── SALVO: all lock on one point, then burst outward ────────
@@ -131,14 +153,14 @@ export function laserPatternPose(pat, ctx, out) {
         }
         // ─── SIDESWEEP: slow scan across dance floor ─────────────────
         case 'sidesweep': {
-            const sweep = Math.sin(tAnim * lzf * 0.5 + lzp + wn * 0.8) * 0.85 * sp;
+            const sweep = Math.sin(A(mb, lzf * 0.5) + lzp + wn * 0.8) * 0.85 * sp;
             localPan  = sweep + bass * iPhase * 0.35;
-            localTilt = tiltRad + Math.sin(tAnim * lyf * 0.25 + lyp) * 0.15 * sp;
+            localTilt = tiltRad + Math.sin(A(mb, lyf * 0.25) + lyp) * 0.15 * sp;
             break;
         }
         // ─── VORTEX: Spinning motion for synthwave theme / spiral effect ─
         case 'vortex': {
-            const vortexSpeed = tAnim * 2.0;
+            const vortexSpeed = A(mb, 2.0);
             const radius = 0.5 * sp;
             // Creates a spinning circle that spirals slightly with frequency
             localPan  = Math.sin(vortexSpeed + phaseOff) * radius * (1 + bass * 0.5) + norm2 * 0.3;
@@ -152,7 +174,7 @@ export function laserPatternPose(pat, ctx, out) {
         }
         // ─── STROBE: static positions with hard flicker ──────────────
         case 'strobe': {
-            const strobeVar = isPeakDrop ? Math.floor(tAnim * 8) : 0;
+            const strobeVar = isPeakDrop ? Math.floor(L(mb, 8)) : 0;
             localPan  = Math.sin(lxp + vOff + strobeVar * 2.1) * norm2 * (isPeakDrop ? 1.3 : 0.6) * sp;
             localTilt = tiltRad + Math.cos(lzp + wn * Math.PI + vOff + strobeVar * 1.7) * (isPeakDrop ? 0.7 : 0.35) * sp;
             break;
@@ -161,42 +183,42 @@ export function laserPatternPose(pat, ctx, out) {
         case 'scatter': {
             const scatterSpeed = isPeakDrop ? 4.5 : 1.4;
             const scatterWarp = isPeakDrop ? 2.5 : 1.0;
-            localPan  = Math.sin(tAnim * lxf * scatterSpeed + lxp) * 1.2 * sp * scatterWarp
-                       + Math.cos(tAnim * lyf * scatterSpeed * 0.8 + lyp) * 0.6 * sp * scatterWarp
+            localPan  = Math.sin(A(mb, lxf * scatterSpeed) + lxp) * 1.2 * sp * scatterWarp
+                       + Math.cos(A(mb, lyf * scatterSpeed * 0.8) + lyp) * 0.6 * sp * scatterWarp
                        + freqBias * 0.6 * iPhase;
             localTilt = tiltRad
-                       + Math.sin(tAnim * lzf * scatterSpeed * 0.9 + lzp) * 0.9 * sp * scatterWarp;
+                       + Math.sin(A(mb, lzf * scatterSpeed * 0.9) + lzp) * 0.9 * sp * scatterWarp;
             break;
         }
         // ─── LIQUID: Fluid, overlapping sine waves for Ocean theme ───
         case 'liquid': {
-            const liquidSpeed = tAnim * 0.8;
+            const liquidSpeed = A(mb, 0.8);
             const wave1 = Math.sin(liquidSpeed + wn * Math.PI * 2.0);
-            const wave2 = Math.cos(liquidSpeed * 1.3 + phaseOff * 0.5);
+            const wave2 = Math.cos(liquidSpeed + phaseOff * 0.5);
             localPan = (wave1 * 0.6 + wave2 * 0.4) * sp;
-            localTilt = tiltRad + (Math.sin(liquidSpeed * 0.7 + phaseOff) * 0.3) * sp + (mid * 0.1);
+            localTilt = tiltRad + (Math.sin(liquidSpeed * 0.5 + phaseOff) * 0.3) * sp + (mid * 0.1);
             break;
         }
         // ─── DNA: Double Helix for neoncity theme ────────────────────
         case 'dna': {
             const strand = i % 2 === 0 ? 1 : -1;
-            const dnaPhase = tAnim * lxf * 1.5 + wn * Math.PI * 6.0;
+            const dnaPhase = A(mb, lxf * 1.5) + wn * Math.PI * 6.0;
             localPan  = Math.sin(dnaPhase) * 0.6 * sp * strand + mid * 0.1;
             localTilt = tiltRad + Math.cos(dnaPhase) * 0.4 * sp * strand + bass * 0.2;
             break;
         }
         // ─── CYBERTRON-SCAN: Grid scanning effect for cybertron theme ───
         case 'cybertron-scan': {
-            const scanSpeed = tAnim * 2.0;
+            const scanSpeed = A(mb, 2.0);
             const scanWidth = 0.6 * sp;
             const sweep = Math.sin(scanSpeed + wn * Math.PI) * scanWidth;
             localPan = sweep;
-            localTilt = tiltRad + Math.cos(scanSpeed * 1.5 + wn * Math.PI) * 0.2 * sp * (1 + bass * 0.4);
+            localTilt = tiltRad + Math.cos(scanSpeed * 2 + wn * Math.PI) * 0.2 * sp * (1 + bass * 0.4);
             break;
         }
         // ─── SUPERNOVA: Cosmic expanding/contracting effect ──────────
         case 'supernova': {
-            const novaSpeed = tAnim * 2.5;
+            const novaSpeed = A(mb, 2.5);
             const expandRadius = 0.3 + Math.sin(novaSpeed * 0.5) * 0.7; // Breathing expansion
             const angle = novaSpeed + (i / laserCount) * Math.PI * 8; // Bursting angles
             localPan = Math.cos(angle) * expandRadius * sp * (1 + buildUp * 0.5);
@@ -210,7 +232,7 @@ export function laserPatternPose(pat, ctx, out) {
         }
         // ─── QUASAR-SPIN: Fast expanding/contracting spin for quasar theme ──
         case 'quasar-spin': {
-            const spinSpeed = tAnim * 3.5;
+            const spinSpeed = A(mb, 3.5);
             const expandRadius = 0.3 * sp + bass * 0.8 * sp;
             const angle = spinSpeed + (i / laserCount) * Math.PI * 8.0;
             localPan = Math.cos(angle) * expandRadius + (kick * (Math.random() - 0.5) * 0.5);
@@ -219,95 +241,95 @@ export function laserPatternPose(pat, ctx, out) {
         }
         // ─── RADIOACTIVE: Jittery, oozing motion for toxic theme ─────────
         case 'radioactive': {
-            const oozeSpeed = tAnim * 1.5;
+            const oozeSpeed = A(mb, 1.5);
             const jitterX = energy > 0.6 ? (Math.random() - 0.5) * 0.1 * sp : 0;
             const jitterY = energy > 0.6 ? (Math.random() - 0.5) * 0.1 * sp : 0;
             localPan = norm2 * 0.7 * sp + Math.sin(oozeSpeed + phaseOff * 2.0) * 0.3 * sp + jitterX;
-            localTilt = tiltRad + Math.cos(oozeSpeed * 0.8 + norm2 * Math.PI) * 0.3 * sp + jitterY + bass * 0.2;
+            localTilt = tiltRad + Math.cos(oozeSpeed + norm2 * Math.PI) * 0.3 * sp + jitterY + bass * 0.2;
             break;
         }
         // ─── OCEAN-WAVE: Gentle rolling wave for ocean theme ─────────
         case 'ocean-wave': {
-            const waveSpeed = tAnim * 1.5;
+            const waveSpeed = A(mb, 1.5);
             const waveAmplitude = 0.8 * sp;
             // Creates a rolling wave effect across the lasers
             localPan = norm2 * 0.8 * sp + Math.sin(waveSpeed + phaseOff * 0.5) * waveAmplitude * 0.3;
-            localTilt = tiltRad + Math.sin(waveSpeed * 0.8 + norm2 * Math.PI) * waveAmplitude * (1 + bass * 0.3);
+            localTilt = tiltRad + Math.sin(waveSpeed + norm2 * Math.PI) * waveAmplitude * (1 + bass * 0.3);
             break;
         }
         // ─── AURORA-FLOW: Ethereal flowing pattern for aurora theme ─────────
         case 'aurora-flow': {
-            const flowSpeed = tAnim * 0.5;
+            const flowSpeed = A(mb, 0.5);
             // Creates a smooth, sweeping vertical/horizontal ribbon effect
             localPan = norm2 * sp + Math.sin(flowSpeed + lxf * 2.0) * 0.6 * sp;
-            localTilt = tiltRad + (Math.sin(flowSpeed * 1.2 + lyf * Math.PI) * 0.4 + Math.cos(flowSpeed * 0.8 + lzf * 2.0) * 0.3) * sp * (1 + energy * 0.2);
+            localTilt = tiltRad + (Math.sin(flowSpeed + lyf * Math.PI) * 0.4 + Math.cos(flowSpeed + lzf * 2.0) * 0.3) * sp * (1 + energy * 0.2);
             break;
         }
         // ─── TOXIC-SPILL: Oozing, irregular bubbling movement ────────
         case 'toxic-spill': {
-            const spillSpeed = tAnim * 0.6;
+            const spillSpeed = A(mb, 0.6);
             // Chaotic oozing effect combining multiple frequencies
-            const bubble = Math.sin(spillSpeed * 2.5 + phaseOff * 3.0) * 0.2 * bass;
+            const bubble = Math.sin(spillSpeed * 2 + phaseOff * 3.0) * 0.2 * bass;
             localPan = norm2 * 0.7 * sp + Math.sin(spillSpeed + phaseOff) * 0.4 * sp + bubble;
-            localTilt = tiltRad + Math.cos(spillSpeed * 0.7 + wn * Math.PI) * 0.3 * sp + bubble;
+            localTilt = tiltRad + Math.cos(spillSpeed * 0.5 + wn * Math.PI) * 0.3 * sp + bubble;
             break;
         }
         // ─── SINE: Smooth mathematical sine wave ───────────────────
         case 'sine': {
-            const waveT = tAnim * lxf * 1.2 + wn * Math.PI * 4.0;
+            const waveT = A(mb, lxf * 1.2) + wn * Math.PI * 4.0;
             localPan = Math.sin(waveT) * 0.6 * sp;
-            localTilt = tiltRad + Math.cos(waveT * 0.8) * 0.2 * sp;
+            localTilt = tiltRad + Math.cos(waveT) * 0.2 * sp;
             break;
         }
         // ─── CHASE etc. movements ──────────────────────────────
         case 'chase':
         case 'chase-fast': {
             localPan = norm2 * 0.6 * sp;
-            localTilt = tiltRad + Math.sin(tAnim * lyf * 0.5 + wn * Math.PI * 2) * 0.15 * sp;
+            localTilt = tiltRad + Math.sin(A(mb, lyf * 0.5) + wn * Math.PI * 2) * 0.15 * sp;
             break;
         }
         // ─── ZIGZAG: sharp alternating tilts ─────────────────────
         case 'zigzag': {
-            localPan = norm2 * 0.8 * sp + iPhase * Math.sin(tAnim * 2.5) * 0.2 * sp;
+            localPan = norm2 * 0.8 * sp + iPhase * Math.sin(A(mb, 2.5)) * 0.2 * sp;
             localTilt = tiltRad + iPhase * 0.25 * sp;
             break;
         }
         // ─── SPARKLE / PULSE ─────────────────────────────────────
         case 'sparkle':
         case 'pulse': {
-            localPan = Math.sin(lxp + vOff + tAnim * 0.1) * norm2 * 0.7 * sp;
+            localPan = Math.sin(lxp + vOff + A(mb, 0.1)) * norm2 * 0.7 * sp;
             localTilt = tiltRad + Math.cos(lzp + wn * Math.PI) * 0.3 * sp;
             break;
         }
         // ─── STARBURST ───────────────────────────────────────────
         case 'starburst': {
-            localPan = Math.sin(tAnim * lxf * 3.0 + lxp) * 1.5 * sp * (isPeakDrop ? 2.0 : 1.0);
-            localTilt = tiltRad + Math.cos(tAnim * lyf * 3.0 + lyp) * 0.8 * sp;
+            localPan = Math.sin(A(mb, lxf * 3.0) + lxp) * 1.5 * sp * (isPeakDrop ? 2.0 : 1.0);
+            localTilt = tiltRad + Math.cos(A(mb, lyf * 3.0) + lyp) * 0.8 * sp;
             break;
         }
         // ─── FLAME: Fire-like movement for Inferno theme ─────────────
         case 'flame': {
-            const flameSpeed = tAnim * 2.0;
+            const flameSpeed = A(mb, 2.0);
             localPan = norm2 * 0.5 * sp + Math.sin(flameSpeed + wn * 10.0) * 0.1 * sp;
-            localTilt = tiltRad + (Math.sin(flameSpeed * 2.5 + wn * 5.0) * 0.5 + 0.5) * 0.3 * sp;
+            localTilt = tiltRad + (Math.sin(flameSpeed * 2 + wn * 5.0) * 0.5 + 0.5) * 0.3 * sp;
             break;
         }
         case 'eclipse': {
-            const eclipseSpeed = tAnim * 1.5;
+            const eclipseSpeed = A(mb, 1.5);
             const eclipseRadius = 0.4 * sp;
             localPan = Math.sin(eclipseSpeed + i * 0.5) * eclipseRadius + norm2 * 0.5 * sp;
             localTilt = tiltRad + Math.cos(eclipseSpeed + i * 0.5) * eclipseRadius;
             break;
         }
         case 'glacier': {
-            const iceSpeed = tAnim * 0.4;
+            const iceSpeed = A(mb, 0.4);
             const freezeRadius = 0.5 * sp;
             localPan = Math.sin(iceSpeed + i * 0.2) * freezeRadius + norm2 * 0.3 * sp;
-            localTilt = tiltRad + Math.cos(iceSpeed * 0.8 + lyp) * freezeRadius * 0.5 + 0.1 * sp;
+            localTilt = tiltRad + Math.cos(iceSpeed + lyp) * freezeRadius * 0.5 + 0.1 * sp;
             break;
         }
         case 'hexagon': {
-            const hexSpeed = tAnim * 1.5;
+            const hexSpeed = A(mb, 1.5);
             const radius = 0.4 * sp * (1.0 + kick * 0.5);
             const angle = hexSpeed + Math.floor(wn * 6.0) * (Math.PI / 3.0);
             localPan = Math.cos(angle) * radius + norm2 * 0.2 * sp;
@@ -315,14 +337,14 @@ export function laserPatternPose(pat, ctx, out) {
             break;
         }
         case 'blood-sweep': {
-            const sweep = Math.sin(tAnim * 2.0 + norm2 * Math.PI);
+            const sweep = Math.sin(A(mb, 2.0) + norm2 * Math.PI);
             localPan = sweep * sp * 1.5;
-            localTilt = tiltRad + Math.cos(tAnim * 4.0) * 0.2 + bass * 0.3;
+            localTilt = tiltRad + Math.cos(A(mb, 4.0)) * 0.2 + bass * 0.3;
             break;
         }
         case 'starlight': {
-            const driftX = tAnim * lxf * 0.1;
-            const driftY = tAnim * lyf * 0.15;
+            const driftX = A(mb, lxf * 0.1);
+            const driftY = A(mb, lyf * 0.15);
             localPan = norm2 * 0.9 * sp + Math.sin(driftX + lxp) * 0.2 * sp;
             localTilt = tiltRad + Math.cos(driftY + lyp) * 0.15 * sp - 0.1;
             break;
@@ -478,30 +500,31 @@ export function laserPatternPose(pat, ctx, out) {
 export function laserPatternOpacity(pat, ctx) {
     const { i, wn, iPhase, phaseOff, tAnim, strobeOn, playing } = ctx;
     const beat = Number.isFinite(ctx.beat) ? ctx.beat : tAnim;
+    const mb = Number.isFinite(ctx.mb) ? ctx.mb : tAnim * 8 / TAU;
     let patternOpMod = 1.0;
     if (pat === 'chase') {
         // Moderate chase based on spatial arrangement
-        const chasePos = (tAnim * 0.45) % 1.0;
+        const chasePos = L(mb, 0.45) % 1.0;
         patternOpMod = Math.abs(wn - chasePos) < 0.15 ? 1.0 : 0.0;
     } else if (pat === 'chase-fast') {
         // Extremely fast chase
-        const chasePos = (tAnim * 1.8) % 1.0;
+        const chasePos = L(mb, 1.8) % 1.0;
         patternOpMod = Math.abs(wn - chasePos) < 0.25 ? 1.0 : 0.0;
     } else if (pat === 'sparkle') {
         // Random sparkle per laser
-        patternOpMod = (Math.sin(tAnim * 17.3 + i * 21.1) > 0.85) ? 1.0 : 0.0;
+        patternOpMod = (Math.sin(A(mb, 17.3) + i * 21.1) > 0.85) ? 1.0 : 0.0;
     } else if (pat === 'pulse') {
         // Alternate breathing
-        patternOpMod = 0.5 + Math.sin(tAnim * 2.0 + iPhase * Math.PI) * 0.5;
+        patternOpMod = 0.5 + Math.sin(A(mb, 2.0) + iPhase * Math.PI) * 0.5;
     } else if (pat === 'starburst') {
-        patternOpMod = (Math.sin(tAnim * 12.0 + i * 5.0) > 0.5) ? 1.0 : 0.2;
+        patternOpMod = (Math.sin(A(mb, 12.0) + i * 5.0) > 0.5) ? 1.0 : 0.2;
     } else if (pat === 'strobe' && !strobeOn && playing) {
         patternOpMod = 0.0;
     } else if (pat === 'liquid') {
         // Smooth undulating opacity
-        patternOpMod = 0.6 + Math.sin(tAnim * 1.5 + phaseOff) * 0.4;
+        patternOpMod = 0.6 + Math.sin(A(mb, 1.5) + phaseOff) * 0.4;
     } else if (pat === 'starlight') {
-        patternOpMod = 0.4 + (Math.sin(tAnim * 3.0 + i * 11.0) * Math.sin(tAnim * 1.5 + i * 3.7)) * 0.6;
+        patternOpMod = 0.4 + (Math.sin(A(mb, 3.0) + i * 11.0) * Math.sin(A(mb, 1.5) + i * 3.7)) * 0.6;
     } else if (pat === 'shutter') {
         // odd and even beams take turns, one group per beat
         patternOpMod = ((Math.floor(beat) + i) & 1) ? 0.08 : 1.0;
@@ -518,7 +541,7 @@ export function laserPatternOpacity(pat, ctx) {
         const f = beat - Math.floor(beat);
         patternOpMod = 0.3 + 0.7 * Math.min(1, Math.exp(-f * 10) + (f > 0.22 ? 0.7 * Math.exp(-(f - 0.22) * 10) : 0));
     } else if (pat === 'cybertron-scan') {
-        const scanPos = (tAnim * 1.5) - Math.floor(tAnim * 1.5);
+        const scanPos = L(mb, 1.5) - Math.floor(L(mb, 1.5));
         patternOpMod = Math.abs(wn - scanPos) < 0.15 ? 1.0 : 0.2;
     }
     return patternOpMod;
