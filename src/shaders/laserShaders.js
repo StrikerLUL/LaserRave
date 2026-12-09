@@ -38,6 +38,7 @@ export const laserVertexShader = `
   uniform float uActivity;
   uniform float uVariationPhase;
   uniform float uIntensity;
+  uniform float uOpLevel;   // brightness level (part + drum punch), computed in JS
   uniform float uBlackout;
   uniform float uFlashDecay;
   uniform float uStrobeOn;
@@ -341,7 +342,7 @@ export const laserVertexShader = `
           ? (0.85 * uIntensity)
           : (uIsSilent > 0.5
               ? 0.20
-              : patternOpMod * min(1.0, 0.35 * uIntensity + freqBiasOp * 1.1 + uEnergy * 0.6 + uBuildUp * 0.4 + uFlashDecay * 0.9));
+              : patternOpMod * uOpLevel);
           
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.70);
@@ -429,6 +430,7 @@ export const laserSpotsVertexShader = `
   uniform float uActivity;
   uniform float uVariationPhase;
   uniform float uIntensity;
+  uniform float uOpLevel;   // brightness level (part + drum punch), computed in JS
   uniform float uBlackout;
   uniform float uFlashDecay;
   uniform float uStrobeOn;
@@ -690,7 +692,7 @@ export const laserSpotsVertexShader = `
       float freqBiasOp = (uPlaying > 0.5) ? uMelody : 0.0;
       float op = (uIsSilent > 0.5)
           ? ((uPlaying < 0.5) ? 0.3 : 0.0)
-          : patternOpMod * min(1.0, 0.08 * uIntensity + freqBiasOp * 1.1 + uEnergy * 0.6 + uBuildUp * 0.4 + uFlashDecay * 0.9);
+          : patternOpMod * uOpLevel;
           
       if (uIsStudioMode > 0.5) {
           op = max(op, 0.5);

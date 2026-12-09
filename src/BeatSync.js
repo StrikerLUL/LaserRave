@@ -226,8 +226,10 @@ export class LiveOnsetDetector {
  */
 export function pickMotionRate(energy, isPeakDrop, buildUp) {
     if (isPeakDrop) return 2;
+    if (buildUp > 0.88) return 4;  // last bars before the drop: double again
     if (buildUp > 0.7) return 2;
     if (energy > 0.55) return 1;
+    if (energy < 0.15) return 0.25; // breakdowns / intros: slow and wide
     return 0.5;
 }
 

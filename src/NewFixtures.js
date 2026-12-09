@@ -192,17 +192,22 @@ export class FixtureManager {
                 sb.mesh.visible = isEnabled;
                 if (!isEnabled) return;
 
-                let intensity = 0;
+                // Blinders hit on the drums now: on every kick in the drop, on
+                // the snares in a build-up. They used to flicker randomly in 70 %
+                // of all frames of a drop, which turned the picture into a white wall.
+                const kh = state.kickHit || 0, sh = state.snareHit || 0;
+                let amount = 0;
                 if (playing && isPeakDrop) {
-                    intensity = Math.random() > 0.3 ? strobeMax : 0.0;
+                    amount = kh > 0.35 ? kh : 0;
                 } else if (playing && buildUp > 0.7) {
-                    intensity = Math.random() > (1.1 - buildUp) ? (strobeMax * 0.5) : 0.0;
+                    amount = sh > 0.35 ? sh * 0.6 : 0;
                 } else if (playing && secPat === 'strobe' && beatState.strobeOn) {
-                    intensity = strobeMax * 0.8;
+                    amount = 0.6;
                 }
+                const intensity = strobeMax * amount;
                 sb.mat.emissiveIntensity = intensity;
-                sb.light.intensity = intensity * 20.0; // Massively lights up the whole stage
-                sb.glareMat.opacity = intensity > 0 ? (intensity / strobeMax * 0.9) : 0; // Creates a huge flare on camera
+                sb.light.intensity = intensity * 8.0;  // lights up the stage on the hit
+                sb.glareMat.opacity = amount * 0.3;    // flare on camera, short and not blinding
             });
         }
 
