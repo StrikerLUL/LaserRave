@@ -77,7 +77,7 @@ export function init(host) {
         bar.id = 'autosave-bar';
         bar.style.cssText = 'position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:1500; background:rgba(15,18,28,0.97); border:1px solid var(--accent, #00ffcc); border-radius:10px; padding:0.6rem 0.8rem; color:#eee; font-size:0.85rem; display:flex; gap:8px; align-items:center; max-width:94vw;';
         const txt = doc.createElement('span');
-        txt.textContent = '💾 ' + describeSnapshot(previous);
+        txt.textContent = describeSnapshot(previous);
         const yes = doc.createElement('button');
         yes.id = 'btn-autosave-restore'; yes.className = 'tl-btn'; yes.textContent = 'Wiederherstellen';
         const no = doc.createElement('button');
@@ -87,7 +87,7 @@ export function init(host) {
         const done = () => { bar.remove(); bar = null; paused = false; save(); };
         yes.addEventListener('click', async () => {
             yes.disabled = no.disabled = true;
-            txt.textContent = '💾 Stelle wieder her …';
+            txt.textContent = 'Stelle wieder her …';
             try { await restore(previous); } catch (e) { console.warn('[Autosave]', e); }
             done();
         });

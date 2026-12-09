@@ -12,7 +12,7 @@ export const TOUR_STEPS = [
     { target: ['param-sync-offset'], title: '4 · Synchron halten', text: 'Laufen die Laser bei Bluetooth-Boxen hinterher, schiebe den Sync-Offset nach rechts.' },
     { target: ['btn-cue-add', 'cue-list'], tab: 'studio', title: '5 · Show programmieren', text: 'Setze am Abspielkopf Cues für Muster, Farben, Blackout, Strobo oder Drops. Sie werden pro Song gespeichert.' },
     { target: ['param-dmx-enabled'], tab: 'live', title: '6 · Echte Laser', text: 'Mit der DMX-Brücke (npm run bridge) steuert LaserRave echte Laser und Moving Heads über Art-Net.' },
-    { target: ['btn-help-tour'], title: 'Fertig', text: 'Mit „?“ siehst du alle Tastenkürzel, mit „Einfach/Profi“ blendest du die vielen Profi-Einstellungen aus oder ein. Die Tour startest du hier jederzeit neu.' },
+    { target: ['btn-help-tour'], title: 'Fertig', text: 'Unter „Tasten“ siehst du alle Tastenkürzel, mit „Einfach/Profi“ blendest du die vielen Profi-Einstellungen aus oder ein. Die Tour startest du hier jederzeit neu.' },
 ];
 
 /** Ids inside a panel section that mark it as a "pro" section. */

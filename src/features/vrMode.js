@@ -17,7 +17,7 @@ export function init(host) {
     const btn = doc.createElement('button');
     btn.id = 'btn-vr';
     btn.className = 'tl-btn';
-    btn.textContent = '🥽 VR';
+    btn.textContent = 'VR';
     btn.title = 'VR-Brille: mitten im Publikum stehen (WebXR)';
     btn.style.display = 'none';
     const bar = doc.getElementById('help-bar');
@@ -47,13 +47,13 @@ export function init(host) {
                 const t = xrOffsetTransform(spot);
                 renderer.xr.setReferenceSpace(base.getOffsetReferenceSpace(new XRRigidTransform(t.position, t.orientation)));
             }
-            s.addEventListener('end', () => { session = null; renderer.xr.enabled = false; btn.textContent = '🥽 VR'; });
-            btn.textContent = '🥽 VR beenden';
+            s.addEventListener('end', () => { session = null; renderer.xr.enabled = false; btn.textContent = 'VR'; });
+            btn.textContent = 'VR beenden';
             return true;
         } catch (e) {
             console.warn('[VR]', e);
-            btn.textContent = '🥽 VR (nicht verfügbar)';
-            setTimeout(() => { btn.textContent = '🥽 VR'; }, 2500);
+            btn.textContent = 'VR (nicht verfügbar)';
+            setTimeout(() => { btn.textContent = 'VR'; }, 2500);
             return false;
         }
     }

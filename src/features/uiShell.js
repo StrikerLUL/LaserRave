@@ -68,7 +68,7 @@ export function init(host) { // eslint-disable-line no-unused-vars
     tools.id = 'ui-tools';
     tools.innerHTML = `
       <div class="ui-search-wrap">
-        <span class="ui-search-icon" aria-hidden="true">🔍</span>
+        <span class="ui-search-icon" aria-hidden="true"></span>
         <input type="search" id="ui-search" placeholder="Einstellung suchen …  ( / )" autocomplete="off" spellcheck="false" aria-label="Einstellung suchen">
       </div>
       <button id="btn-ui-foldall" class="tl-btn" title="Alle Bereiche ein- oder ausklappen">⇕</button>`;

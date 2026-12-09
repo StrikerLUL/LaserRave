@@ -16,11 +16,11 @@ export function init(host) {
     box.className = 'control-group';
     box.id = 'ilda-panel';
     box.innerHTML = `
-      <label>🎞️ ILDA-Export (für Laser-Software und Projektoren)</label>
+      <label>ILDA-Export (für Laser-Software und Projektoren)</label>
       <div style="display:flex; gap:6px; align-items:flex-end;">
         <label style="flex:1;">Sekunden<input type="number" id="param-ilda-seconds" min="1" max="120" value="10" style="width:100%;"></label>
         <label style="flex:1;" title="Ablenkwinkel des Projektors (voller Bereich)">Scanwinkel (°)<input type="number" id="param-ilda-scan" min="10" max="90" value="60" style="width:100%;"></label>
-        <button id="btn-ilda-record" class="tl-btn" style="flex:1;">⏺ Aufnehmen</button>
+        <button id="btn-ilda-record" class="tl-btn" style="flex:1;">Aufnehmen</button>
       </div>
       <small id="ilda-status" style="color:#aaa; font-size:0.7rem;">Spielt die Show ab und speichert sie als .ild-Datei (30 Bilder pro Sekunde).</small>`;
     if (grid) grid.appendChild(box);
@@ -33,12 +33,12 @@ export function init(host) {
         const sec = Math.max(1, Math.min(120, +box.querySelector('#param-ilda-seconds').value || 10));
         const scanDeg = Math.max(10, Math.min(90, +box.querySelector('#param-ilda-scan').value || 60));
         rec = { until: performance.now() + sec * 1000, frames: [], last: 0, scanDeg };
-        btn.textContent = '⏹ Stopp';
+        btn.textContent = 'Stopp';
         status.textContent = 'Nehme auf …';
     }
     function stop() {
         const r = rec; rec = null;
-        btn.textContent = '⏺ Aufnehmen';
+        btn.textContent = 'Aufnehmen';
         if (!r || !r.frames.length) { status.textContent = 'Nichts aufgenommen.'; return; }
         const data = encodeIlda(r.frames, { name: 'LaserRv', company: 'LaserRv' });
         const name = (host.song && host.song.name ? host.song.name() : '') || 'show';

@@ -4062,10 +4062,10 @@ function handleBpmTap() {
     
     const btn = document.getElementById('btn-tap-bpm');
     if (btn) {
-      btn.textContent = `🥁 Tap: ${tappedBPM}`;
+      btn.textContent = `Tap: ${tappedBPM}`;
       btn.style.boxShadow = '0 0 15px #ff00ff';
       setTimeout(() => {
-        btn.textContent = '🥁 Tap BPM';
+        btn.textContent = 'Tap';
         btn.style.boxShadow = 'none';
       }, 1500);
     }
@@ -4153,7 +4153,7 @@ function updatePlaylistUI() {
     
     // Remove button
     const removeEl = document.createElement('button');
-    removeEl.textContent = '🗑️';
+    removeEl.textContent = '✕';
     removeEl.style.background = 'none';
     removeEl.style.border = 'none';
     removeEl.style.cursor = 'pointer';
@@ -4444,7 +4444,7 @@ async function analyzeSong(audioBuf, fileName) {
     const sr = audioBuf.sampleRate || 44100;
     const len = audioBuf.length;
 
-    setProgress(15, '⏳ Extracting audio features… 15%');
+    setProgress(15, 'Audio wird analysiert … 15 %');
 
     // Downmix to mono
     const numChannels = audioBuf.numberOfChannels || 1;
@@ -4472,7 +4472,7 @@ async function analyzeSong(audioBuf, fileName) {
     if (!result) {
         await new Promise(r => setTimeout(r, 0));
         result = analyzeAudioData(rawData, sr, {
-            onProgress: (pct, label) => setProgress(pct, `⏳ ${label}… ${pct}%`),
+            onProgress: (pct, label) => setProgress(pct, `${label} … ${pct} %`),
         });
     }
 
@@ -4524,7 +4524,7 @@ async function analyzeSong(audioBuf, fileName) {
 
 // Analysis and lyrics workers live in src/AnalysisJobs.js
 function runAnalysisWorker(mono, sampleRate) {
-  return runAnalysisWorkerJob(mono, sampleRate, (pct, msg) => setProgress(pct, `⏳ ${msg}… ${pct}%`));
+  return runAnalysisWorkerJob(mono, sampleRate, (pct, msg) => setProgress(pct, `${msg} … ${pct} %`));
 }
 setLyricsUiHook((map, lyrics) => {
   if (songMap !== map) return;
@@ -4727,9 +4727,9 @@ let liveBeatPhase = 0;
 let liveInputKind = 'mic'; // 'mic' | 'tab'
 function setLiveInputButton() {
   const btn = document.getElementById('btn-live-input');
-  if (btn) btn.textContent = liveInputActive && liveInputKind === 'mic' ? '⏹ Live-Eingang stoppen' : '🎤 Live-Eingang';
+  if (btn) btn.textContent = liveInputActive && liveInputKind === 'mic' ? '■ Live-Eingang stoppen' : 'Live-Eingang';
   const tab = document.getElementById('btn-tab-audio');
-  if (tab) tab.textContent = liveInputActive && liveInputKind === 'tab' ? '⏹ Tab-Ton stoppen' : '🔊 Ton aus Tab';
+  if (tab) tab.textContent = liveInputActive && liveInputKind === 'tab' ? '■ Tab-Ton stoppen' : 'Ton aus Tab';
 }
 
 /** Sound of another browser tab or the whole screen (YouTube, Spotify Web …) via screen sharing. */
@@ -4927,7 +4927,7 @@ function toggleRecording() {
     }
     if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
     isRecording = false;
-    btn.textContent = '🔴 Record Video';
+    btn.textContent = '● Video aufnehmen';
     btn.style.backgroundColor = '#aa2222';
     if (playing) {
        try { analyser.disconnect(); } catch(e){}
@@ -4942,10 +4942,10 @@ function toggleRecording() {
     const tiktokDurationVal = document.getElementById('param-tiktok-duration')?.value ?? 'full';
     
     if (tiktokSilentMode) {
-      btn.textContent = '⏹️ Stop (⚠️ MUTED — add the music in the TikTok app!)';
+      btn.textContent = '■ Stopp (ohne Ton: Musik in der TikTok-App hinzufügen)';
       btn.style.backgroundColor = '#d9534f';
     } else {
-      btn.textContent = '⏹️ Stop Recording (Recording...)';
+      btn.textContent = '■ Aufnahme stoppen';
       btn.style.backgroundColor = '#666666';
     }
 
@@ -5032,7 +5032,7 @@ function toggleRecording() {
       console.error("Error starting recording:", error);
       alert("Recording could not be started. A fallback or unsupported browser might be in use.");
       isRecording = false;
-      btn.textContent = '🔴 Record Video';
+      btn.textContent = '● Video aufnehmen';
       btn.style.backgroundColor = '#aa2222';
       if (playing) {
          try { analyser.disconnect(); } catch(e){}
@@ -9036,8 +9036,8 @@ function showRoomLinks(id) {
         });
         box.appendChild(b);
     };
-    mk('🔗 Zuschauer-Link', viewerUrl, 'Andere sehen die Show synchron mit');
-    mk('📱 Fernbedienung', remoteUrl, 'Auf dem Handy öffnen: Drop, Blackout, Strobo, Farben');
+    mk('Zuschauer-Link', viewerUrl, 'Andere sehen die Show synchron mit');
+    mk('Handy-Fernbedienung', remoteUrl, 'Auf dem Handy öffnen: Drop, Blackout, Strobo, Farben');
 }
 
 if (btnMpHost) {
@@ -9243,7 +9243,7 @@ const midiTableEl = document.getElementById('midi-mapping-table');
 function updateMidiStatusUI() {
     if (midiIndicatorEl) {
         midiIndicatorEl.style.display = midiManager.isConnected ? 'block' : 'none';
-        midiIndicatorEl.textContent = midiManager.isConnected ? '🎹 MIDI Connected' : '🎹 MIDI Offline';
+        midiIndicatorEl.textContent = midiManager.isConnected ? 'MIDI verbunden' : 'MIDI offline';
     }
     if (midiDeviceListEl) {
         if (midiManager.inputs.length > 0) {
@@ -9792,7 +9792,7 @@ function updateUndoButtons() {
   };
   const clear = document.getElementById('btn-builder-clear');
   if (clear) {
-    clear.textContent = '🗑️ Leeren';
+    clear.textContent = 'Leeren';
     clear.before(mkBtn('btn-builder-undo', '↶', 'Rückgängig (Strg+Z)', () => stageBuilder.undoRedo('undo')),
       mkBtn('btn-builder-redo', '↷', 'Wiederholen (Strg+Y)', () => stageBuilder.undoRedo('redo')));
   }
@@ -9835,11 +9835,11 @@ function updateUndoButtons() {
       uiLevel = uiLevel === 'simple' ? 'pro' : 'simple';
       saveUiLevel(store, uiLevel);
       applyUiLevel(document, uiLevel);
-      lvl.textContent = uiLevel === 'simple' ? '🟢 Einfach' : '🛠 Profi';
+      lvl.textContent = uiLevel === 'simple' ? 'Ansicht: Einfach' : 'Ansicht: Profi';
     });
-    lvl.textContent = uiLevel === 'simple' ? '🟢 Einfach' : '🛠 Profi';
-    mk('btn-help-keys', '⌨️ ?', 'Tastenkürzel anzeigen und ändern', () => toggleShortcutOverlay());
-    mk('btn-help-tour', '🧭 Tour', 'Kurze Einführung starten', () => runTour());
+    lvl.textContent = uiLevel === 'simple' ? 'Ansicht: Einfach' : 'Ansicht: Profi';
+    mk('btn-help-keys', 'Tasten', 'Tastenkürzel anzeigen und ändern', () => toggleShortcutOverlay());
+    mk('btn-help-tour', 'Tour', 'Kurze Einführung starten', () => runTour());
     header.appendChild(bar);
   }
   function runTour() {
