@@ -4524,6 +4524,7 @@ function livePatternDecider(bass, mid, high, energy, kick, buildUp, melody, drum
   return decidePattern(_lpd, {
     bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
     hasGrid, gridCross, dt, vocal, forced: forcedPatternNow, playing, theme: CFG.theme,
+    variety: CFG.laserVariety,
   });
 }
 
@@ -6864,19 +6865,22 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     // ── Music dynamics: part look, drum hits, beat push ──────────────
     const look = partLook({ sectionType: section ? section.type : '', energy, buildUp, isPeakDrop, playing, isSilent });
     const fl = fLerp(0.06); // ~0.3 s settle
-    laserDyn.accent += (look.accent - laserDyn.accent) * fl;
+    // "Schub auf dem Beat" slider: 0.4 (default) keeps the push subtle
+    const push = Number.isFinite(CFG.laserBeatPush) ? CFG.laserBeatPush : 0.4;
+    laserDyn.accent += (look.accent * push - laserDyn.accent) * fl;
     laserDyn.width  += (look.width  - laserDyn.width)  * fl;
     let kickEnv = 0, snareEnv = 0, hatEnv = 0;
-    const drumHits = (playing && songMap && !liveInputActive) ? extractDrumHits(songMap) : null;
+    const drumHits = (playing && songMap && !liveInputActive) ? extractDrumHits(songMap, CFG.laserSensitivity ?? 0.35) : null;
     if (drumHits) {
         const st = getSyncTime();
-        kickEnv  = hitEnvelope(drumHits.kick,  st, 0.11);
-        snareEnv = hitEnvelope(drumHits.snare, st, 0.13);
-        hatEnv   = hitEnvelope(drumHits.hat,   st, 0.05);
+        kickEnv  = hitEnvelope(drumHits.kick,  st, 0.11, 0.01, drumHits.kickStrength);
+        snareEnv = hitEnvelope(drumHits.snare, st, 0.13, 0.01, drumHits.snareStrength);
+        hatEnv   = hitEnvelope(drumHits.hat,   st, 0.05, 0.01, drumHits.hatStrength);
     } else if (playing) {
         kickEnv = beatState.flashDecay; // live input: beat flash stands in for the kick
     }
-    const opLevel = laserLevel(look, { kick: kickEnv, snare: snareEnv, intensity: CFG.intensity });
+    const punchScale = (Number.isFinite(CFG.laserPunch) ? CFG.laserPunch : 0.6) / 0.6; // "Reaktion auf Schläge"
+    const opLevel = laserLevel({ ...look, punch: look.punch * punchScale }, { kick: kickEnv, snare: snareEnv, intensity: CFG.intensity });
     laserDyn.opLevel = opLevel; laserDyn.kick = kickEnv; laserDyn.snare = snareEnv;
     const mbRaw = (playing && songMap) ? dynamicBeatPhase : tAnim * 8 / (Math.PI * 2);
     const mb = warpBeat(mbRaw, laserDyn.accent);
@@ -7001,9 +7005,11 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
 
             // ── Drum accents: kick dips the beams, snare kicks them apart,
             //    hi-hats add a tiny shimmer ─────────────────────────────
-            if (kickEnv > 0.01)  localTilt += kickEnv * 0.07 * sp;
-            if (snareEnv > 0.01) localPan  += iPhase * snareEnv * 0.1 * sp;
-            if (hatEnv > 0.02)   localPan  += Math.sin(i * 12.9898) * hatEnv * 0.02;
+            if (CFG.laserDrumMoves !== false) {
+                if (kickEnv > 0.01)  localTilt += kickEnv * 0.04 * sp;
+                if (snareEnv > 0.01) localPan  += iPhase * snareEnv * 0.06 * sp;
+                if (hatEnv > 0.02)   localPan  += Math.sin(i * 12.9898) * hatEnv * 0.012;
+            }
 
             if (poseViaAttr) {
                 customPoseBuf[i * 3 + 1] = localPan;
@@ -7069,7 +7075,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
                 patternOpMod = laserPatternOpacity(pat, _patCtx);
             }
             // calm parts use only every 2nd / 3rd laser, the drop all of them
-            if (!laserInShare(i, look.share)) patternOpMod = 0;
+            if (CFG.laserCalmShare !== false && !laserInShare(i, look.share)) patternOpMod = 0;
         }
 
         if (jsOnlyPattern) customPoseBuf[i * 3] = Math.max(0, Math.min(1, patternOpMod));
@@ -7533,7 +7539,11 @@ function animateFrame() {
   // The first two bars of every detected drop always count as peak.
   const dropBeatSec = songMap && songMap.bpm ? 60 / songMap.bpm : 0.5;
   const inDropHit = !!(section && section.isDropStart && syncT - section.startTime < dropBeatSec * 8);
-  const isPeakDrop = (playing && peakModeEnabled && (energy > 0.85 || subBass > 0.8 || inDropHit) && buildUp < 0.2)
+  // Peak mode: the first bars of a drop, or a really loud moment inside a drop.
+  // It used to fire on every kick (subBass is the kick level of the song map,
+  // > 0.8 on each hit), so normal parts kept jumping to the drop looks.
+  const loudInDrop = energy > 0.85 && (!section || section.type === 'drop' || hasRt);
+  const isPeakDrop = (playing && peakModeEnabled && (inDropHit || loudInDrop || (hasRt && subBass > 0.8 && energy > 0.7)) && buildUp < 0.2)
                   || (playing && performance.now() < manualDropUntil);
 
   // ── Pre-drop blackout: lasers fade out over the last beat before a drop ──
