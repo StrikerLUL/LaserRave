@@ -11,7 +11,10 @@ export const CFG = {
   customStageLayout: null,
   laserCount:    180,      // Massive stage scale
   movingHeadCount: 120,    // Massive stage scale
-  intensity:     1.0,
+  intensity:     1.0,      // base level in quiet parts (slider "Grundpegel")
+  laserBrightness: 0.6,    // master brightness of the beams, 0–1.5 (was effectively 1.0: too bright)
+  laserGlow:     0.75,     // bloom/glow around the beams, 0–2
+  laserAutoLimit: true,    // dim automatically when many beams overlap
   speed:         1.0,
   mhIntensity:   1.0,
   mhSpeed:       1.0,

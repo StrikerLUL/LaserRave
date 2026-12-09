@@ -93,7 +93,8 @@ import { UndoStack, undoKey } from './UndoStack.js';
 import { createStageBuilderController } from './StageBuilderController.js';
 import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey, keyLabel } from './Shortcuts.js';
 import { startTour, shouldShowTour, markTourDone, loadUiLevel, saveUiLevel, tagProSections, applyUiLevel } from './Tour.js';
-import { laserPatternPose, laserPatternOpacity } from './LaserPatterns.js';
+import { laserPatternPose, laserPatternOpacity, LASER_PATTERNS, SNAPPY_PATTERNS } from './LaserPatterns.js';
+import { laserOutputGain } from './LaserBrightness.js';
 import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
 import { laserVertexShader, laserFragmentShader, laserSpotsVertexShader } from './shaders/laserShaders.js';
 import { collectOccluderBoxes, fillOccluderUniforms, makeOccluderUniforms } from './BeamOcclusion.js';
@@ -2208,6 +2209,9 @@ const PATTERN_IDS = {
     'starburst': 15, 'flame': 16, 'supernova': 17, 'phantom': 18, 'eclipse': 19,
     'glacier': 20, 'hexagon': 21, 'blood-sweep': 22, 'starlight': 23
 };
+// Every pattern name for menus (cues, remote, MIDI "next pattern"): the shader
+// patterns plus the ones only LaserPatterns.js knows (themes, beat-locked).
+const ALL_PATTERN_NAMES = [...new Set([...Object.keys(PATTERN_IDS), ...LASER_PATTERNS])];
 
 const laserUniforms = {
     uTime: { value: 0 },
@@ -2222,6 +2226,7 @@ const laserUniforms = {
     uIsPeakDrop: { value: 0 },
     uIsSilent: { value: 0 },
     uPattern: { value: 0 },
+    uBrightness: { value: 0.6 }, // master laser brightness (Laser-Helligkeit), see LaserBrightness.js
     uSalvoX: { value: 0 },
     uSalvoZ: { value: 0 },
     uTunnelOmega: { value: 0 },
@@ -3709,9 +3714,10 @@ function initLaserSpots(count = CFG.laserCount) {
                 varying vec2 vUv;
                 varying vec4 vColor;
                 uniform sampler2D map;
+                uniform float uBrightness;
                 void main() {
                     vec4 texColor = texture2D(map, vUv);
-                    gl_FragColor = vec4(vColor.rgb * texColor.rgb, vColor.a * texColor.a);
+                    gl_FragColor = vec4(vColor.rgb * texColor.rgb, vColor.a * texColor.a * uBrightness);
                 }
             `,
             transparent: true,
@@ -5761,7 +5767,7 @@ function fillCueValues() {
   const a = cueActionSel.value;
   cueValueSel.innerHTML = '';
   let opts = [];
-  if (a === 'pattern') opts = [['auto', 'Auto'], ...Object.keys(PATTERN_IDS).map(k => [k, k]),
+  if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, k]),
                                ...customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
   for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; cueValueSel.appendChild(o); }
@@ -5874,7 +5880,7 @@ function runShortcut(action, down = true) {
     case 'blackout': handleRemoteCommand('blackout', down); break;
     case 'strobe': handleRemoteCommand('strobe', down); break;
     case 'nextpattern': if (down) {
-      const all = [...Object.keys(PATTERN_IDS), ...customPatterns.filter(p => p.id !== '__live__').map(p => CUSTOM_PREFIX + p.id)];
+      const all = [...ALL_PATTERN_NAMES, ...customPatterns.filter(p => p.id !== '__live__').map(p => CUSTOM_PREFIX + p.id)];
       const cur = showOverride.pattern || livePatternNow;
       showOverride.pattern = all[(all.indexOf(cur) + 1) % all.length];
     } break;
@@ -6816,6 +6822,7 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
 
 // Reused per-laser inputs/outputs for LaserPatterns.js (no garbage per frame)
 const _patCtx = {};
+const _beamCol = new THREE.Color();
 const _patOut = { pan: 0, tilt: 0 };
 
 function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, skipPattern = false) {
@@ -6899,6 +6906,10 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     laserUniforms.uLissYp.value = liss.yp;
     laserUniforms.uLissZp.value = liss.zp;
     laserUniforms.uLaserCount.value = count;
+    laserUniforms.uBrightness.value = laserOutputGain({
+        brightness: CFG.laserBrightness, autoLimit: CFG.laserAutoLimit,
+        beamCount: count * (CFG.beamsPerLaser || 1),
+    });
 
     if (occludersDirty || (++_occFrame % 180) === 0) refreshBeamOccluders();
     // Sync the cloned uniforms to the actual materials so the shaders get them
@@ -6917,6 +6928,8 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
     _patCtx.energy = energy; _patCtx.buildUp = buildUp; _patCtx.isPeakDrop = isPeakDrop;
     _patCtx.salvoX = salvoX; _patCtx.salvoZ = salvoZ; _patCtx.tunnelOmega = tunnelOmega;
     _patCtx.laserCount = CFG.laserCount;
+    _patCtx.beat = getBeatPhase(); // beat-locked patterns follow the grid directly
+    const snappy = SNAPPY_PATTERNS.has(pat);
 
     for (let i = 0; i < count; i++) {
         const l    = laserObjects[i];
@@ -6981,6 +6994,7 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
                    + (freqBias || 0) * 0.08
                    + (beatState.isBeat ? 0.18 : 0)
                    + (energy > 0.78 ? 0.2 * kick : 0);
+            if (snappy) ls = Math.max(ls, 0.45); // beat patterns jump on the kick, don't blur them
             ls = Math.min(ls, 0.92);
 
             if (section && section.type === 'buildup') {
@@ -7079,7 +7093,9 @@ function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDr
         }
 
         if (op > 0.05) {
-            pushBeam(l.pos.x, l.pos.y, l.pos.z, l.rot.x, l.rot.y, _col1, true);
+            // the light the beam throws on crowd / rain follows the brightness slider too
+            _beamCol.copy(_col1).multiplyScalar(laserUniforms.uBrightness.value);
+            pushBeam(l.pos.x, l.pos.y, l.pos.z, l.rot.x, l.rot.y, _beamCol, true);
         }
     }
 
@@ -8218,7 +8234,7 @@ function animateFrame() {
     // A laser show lives on its glow: pump it on the kick and open it right up
     // on a drop, so beams bloom instead of sitting flat on the screen.
     if (glBloomPass) {
-        const pump = glBloomStrength * (1.0 + energy * 0.30 + beatState.flashDecay * 0.35 + (isPeakDrop ? 0.25 : 0));
+        const pump = glBloomStrength * (CFG.laserGlow ?? 1) * (1.0 + energy * 0.30 + beatState.flashDecay * 0.35 + (isPeakDrop ? 0.25 : 0));
         glBloomPass.strength += (pump - glBloomPass.strength) * fLerp(0.25);
     }
 
@@ -9931,7 +9947,7 @@ function updateUndoButtons() {
 function remotePatternList() {
   return [
     { value: 'auto', label: 'Auto' },
-    ...Object.keys(PATTERN_IDS).map(k => ({ value: k, label: k })),
+    ...ALL_PATTERN_NAMES.map(k => ({ value: k, label: k })),
     ...customPatterns.filter(p => p.id !== '__live__').map(p => ({ value: CUSTOM_PREFIX + p.id, label: '★ ' + p.name })),
   ];
 }

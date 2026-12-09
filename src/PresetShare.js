@@ -19,6 +19,8 @@ export const SCENE_CONTROLS = [
     { key: 'beamSpread', id: 'param-beam-spread', ev: 'input', toInput: v => Math.round(v * 180 / Math.PI) },
     { key: 'theme', id: 'param-theme', ev: 'change' },
     { key: 'intensity', id: 'param-intensity', ev: 'input' },
+    { key: 'laserBrightness', id: 'param-laser-brightness', ev: 'input', toInput: v => Math.round(v * 100) },
+    { key: 'laserGlow', id: 'param-laser-glow', ev: 'input', toInput: v => Math.round(v * 100) },
     { key: 'speed', id: 'param-speed', ev: 'input' },
     { key: 'spread', id: 'param-spread', ev: 'input' },
     { key: 'thickness', id: 'param-thickness', ev: 'input' },
