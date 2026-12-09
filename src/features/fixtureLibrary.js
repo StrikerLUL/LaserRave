@@ -27,7 +27,7 @@ export function init(host) {
     box.className = 'control-group';
     box.id = 'fixture-library-panel';
     box.innerHTML = `
-      <label>📚 Geräte-Bibliothek</label>
+      <label>Geräte-Bibliothek</label>
       <small style="color:#aaa; font-size:0.7rem;">Eingebaute Profile stehen in den Listen oben. Eigenes Gerät: Kanäle in der Reihenfolge aus der Anleitung eintragen.</small>
       <div style="display:flex; gap:6px;">
         <input type="text" id="fx-name" placeholder="Name, z. B. Mein Laser" style="flex:2;">
@@ -36,9 +36,9 @@ export function init(host) {
       <input type="text" id="fx-channels" placeholder="const:255, dimmer, red, green, blue, pan, tilt, strobe" spellcheck="false" style="font-family:monospace; font-size:0.75rem;">
       <small style="color:#888; font-size:0.65rem;">Kanäle: ${CHANNEL_TYPES.join(', ')}, const:0–255 (fester Wert)</small>
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        <button id="fx-add" class="tl-btn">➕ Speichern</button>
-        <button id="fx-export" class="tl-btn">⬇️ Exportieren</button>
-        <button id="fx-import" class="tl-btn">⬆️ Importieren</button>
+        <button id="fx-add" class="tl-btn">Speichern</button>
+        <button id="fx-export" class="tl-btn">Exportieren</button>
+        <button id="fx-import" class="tl-btn">Importieren</button>
         <input type="file" id="fx-file" accept=".json,application/json" style="display:none;">
       </div>
       <div id="fx-list" style="display:flex; flex-direction:column; gap:3px; font-size:0.75rem;"></div>
@@ -57,7 +57,7 @@ export function init(host) {
             t.style.flex = '1';
             t.textContent = `★ ${p.label} (${p.channels.length} Kanäle)`;
             const del = doc.createElement('button');
-            del.className = 'tl-btn'; del.textContent = '🗑'; del.title = 'Profil löschen';
+            del.className = 'tl-btn'; del.textContent = '✕'; del.title = 'Profil löschen';
             del.addEventListener('click', () => { set(custom.filter(c => c.id !== p.id)); msg(`„${p.label}“ gelöscht.`); });
             row.append(t, del);
             list.appendChild(row);

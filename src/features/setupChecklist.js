@@ -79,7 +79,7 @@ export function init(host) {
     btn.id = 'btn-setup-checklist';
     btn.className = 'tl-btn';
     btn.title = 'Was muss noch gestartet, installiert oder erlaubt werden?';
-    btn.textContent = '🧰 Checkliste';
+    btn.textContent = 'Checkliste';
     btn.addEventListener('click', () => open());
     const bar = doc.getElementById('help-bar');
     const header = doc.querySelector('#ui-container header') || doc.querySelector('header');
@@ -134,7 +134,7 @@ export function init(host) {
             listEl.appendChild(row);
         }
         const n = openCount(checks);
-        btn.textContent = n ? `🧰 Checkliste (${n})` : '🧰 Checkliste';
+        btn.textContent = n ? `Checkliste (${n})` : 'Checkliste';
         btn.classList.toggle('setup-has-todo', n > 0);
     }
 

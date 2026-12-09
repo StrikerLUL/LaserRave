@@ -23,7 +23,7 @@ export function init(host) {
     box.id = 'safety-panel';
     box.innerHTML = `
       <label style="cursor:pointer; display:flex; align-items:center; gap:0.4rem;">
-        <input type="checkbox" id="param-safety-enabled" style="accent-color: var(--accent);"> 🛡️ Publikums-Schutz an
+        <input type="checkbox" id="param-safety-enabled" style="accent-color: var(--accent);"> Publikums-Schutz an
         <span id="safety-status" style="margin-left:auto; font-size:0.7rem; color:#888;"></span>
       </label>
       <small style="color:#aaa; font-size:0.7rem;">Echte Laser dürfen nie ins Publikum strahlen. Strahlen, die unter die sichere Höhe kommen, werden für DMX dunkel geschaltet.</small>

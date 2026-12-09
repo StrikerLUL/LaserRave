@@ -81,18 +81,18 @@
           </div>
         </div>
         <div class="mode-tabs">
-          <button id="tab-live" class="active">🎛️ Live</button>
-          <button id="tab-studio">🎬 Studio</button>
+          <button id="tab-live" class="active">Live</button>
+          <button id="tab-studio">Studio</button>
         </div>
-        <div id="midi-status-indicator" class="status-pill" style="display:none;">🎹 MIDI verbunden</div>
+        <div id="midi-status-indicator" class="status-pill" style="display:none;">MIDI verbunden</div>
       </header>
 
       <div class="control-panel" id="panel-live">
         <!-- Song & playback -->
         <div class="card song-card">
-          <div class="card-title">🎵 Song &amp; Wiedergabe</div>
+          <div class="card-title">Song &amp; Wiedergabe</div>
           <label for="audio-upload" class="upload-btn upload-main">
-            <span>🎵 Song laden <small>MP3 / WAV, mehrere = Playlist</small></span>
+            <span>Song laden <small>MP3 / WAV, mehrere = Playlist</small></span>
             <input type="file" id="audio-upload" accept="audio/*" multiple>
           </label>
           <div class="now-playing">
@@ -106,17 +106,17 @@
 
           <div class="transport">
             <button id="btn-play-pause" disabled>Abspielen</button>
-            <button id="btn-tap-bpm" class="btn" title="Im Takt klicken, um das Tempo vorzugeben">🥁 Tap</button>
+            <button id="btn-tap-bpm" class="btn" title="Im Takt klicken, um das Tempo vorzugeben">Tap</button>
           </div>
           <div class="btn-row">
-            <button id="btn-live-input" class="btn" title="Mikrofon oder Line-In als Quelle verwenden (z. B. DJ-Set, Spotify über ein Loopback-Gerät)">🎤 Live-Eingang</button>
-            <button id="btn-tab-audio" class="btn" title="Ton aus einem anderen Browser-Tab (z. B. YouTube, Spotify im Browser) als Quelle verwenden. Beim Teilen „Tab-Audio teilen“ anhaken.">🔊 Ton aus Tab</button>
+            <button id="btn-live-input" class="btn" title="Mikrofon oder Line-In als Quelle verwenden (z. B. DJ-Set, Spotify über ein Loopback-Gerät)">Live-Eingang</button>
+            <button id="btn-tab-audio" class="btn" title="Ton aus einem anderen Browser-Tab (z. B. YouTube, Spotify im Browser) als Quelle verwenden. Beim Teilen „Tab-Audio teilen“ anhaken.">Ton aus Tab</button>
           </div>
 
           <!-- Playlist Queue -->
           <div id="playlist-container" style="display: none;">
             <div class="playlist-head">
-              <span>📋 Playlist (<span id="playlist-count">0</span>)</span>
+              <span>Playlist (<span id="playlist-count">0</span>)</span>
               <button id="btn-clear-playlist" class="link-danger">Alles leeren</button>
             </div>
             <div id="playlist-list"></div>
@@ -127,31 +127,31 @@
               </select>
             </label>
             <div class="btn-row">
-              <button id="btn-prev-song" class="btn">⏮ Vorheriger</button>
-              <button id="btn-next-song" class="btn">Nächster ⏭</button>
+              <button id="btn-prev-song" class="btn">‹ Vorheriger</button>
+              <button id="btn-next-song" class="btn">Nächster ›</button>
             </div>
           </div>
 
           <details class="more">
             <summary>Mehr: Presets, Video, Analyse</summary>
             <div class="btn-row">
-              <button id="btn-save-preset" class="btn btn-accent">💾 Preset speichern</button>
+              <button id="btn-save-preset" class="btn btn-accent">Preset speichern</button>
               <label class="btn">
-                📂 Preset laden
+                Preset laden
                 <input type="file" id="btn-load-preset" accept=".json" style="display: none;">
               </label>
             </div>
             <label for="video-upload" class="upload-btn">
-              <span>📺 Hintergrundvideo laden (optional)</span>
+              <span>Hintergrundvideo laden (optional)</span>
               <input type="file" id="video-upload" accept="video/*">
             </label>
             <label class="toggle" title="Ohne KI geht die Analyse viel schneller. Songtexte werden dann nicht erkannt.">
-              <input type="checkbox" id="param-fast-analysis" checked> ⚡ Schnelle Analyse (ohne KI)
+              <input type="checkbox" id="param-fast-analysis" checked> Schnelle Analyse (ohne KI)
             </label>
           </details>
         </div>
 
-        <div class="controls-section-label">⚡ Laser</div>
+        <div class="controls-section-label">Laser</div>
         <div class="controls-grid">
           <div class="control-group">
             <label>Laser-Helligkeit</label>
@@ -206,7 +206,7 @@
               <option value="eclipse">Eclipse (Schwarz/Weiß/Rot)</option>
               <option value="glacier">Gletscher (Eisblau/Weiß/Cyan)</option>
               <option value="hexagon">Hexagon (Neon/Cyber)</option>
-              <optgroup label="🔥 Anime &amp; AMV">
+              <optgroup label="Anime &amp; AMV">
                 <option value="evangelion">Evangelion (Lila/Neongrün)</option>
                 <option value="demonslayer">Hinokami (Dunkelrot/Gold)</option>
                 <option value="edgerunners">Edgerunners (Neongelb/Cyan)</option>
@@ -218,97 +218,97 @@
           </div>
         </div>
 
-        <div class="controls-section-label">🎥 Kamera &amp; Effekte</div>
+        <div class="controls-section-label">Kamera &amp; Effekte</div>
         <div class="controls-grid chip-grid">
             <label class="chip">
-               <input type="checkbox" id="param-autocam"> 🎥 Auto-Kamera
+               <input type="checkbox" id="param-autocam"> Auto-Kamera
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-tvmode"> 📺 TV-Modus
+               <input type="checkbox" id="param-tvmode"> TV-Modus
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-dronecam"> 🎮 Drohne
+               <input type="checkbox" id="param-dronecam"> Drohne
             </label>
             <label class="chip" title="Show aus Sicht des Publikums auf Augenhöhe (1,75 m)">
-               <input type="checkbox" id="param-crowdpov"> 👥 Publikumssicht
+               <input type="checkbox" id="param-crowdpov"> Publikumssicht
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-movingheads" checked> 💡 Moving Heads
+               <input type="checkbox" id="param-movingheads" checked> Moving Heads
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-livecrowd" checked> 🕺 Publikum
+               <input type="checkbox" id="param-livecrowd" checked> Publikum
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-dynamiccrowd" checked> 👥 Dyn. Licht
+               <input type="checkbox" id="param-dynamiccrowd" checked> Dyn. Licht
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-uplights" checked> 🎇 Up-Lights
+               <input type="checkbox" id="param-uplights" checked> Up-Lights
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-bounce"> 🪞 Spiegelung
+               <input type="checkbox" id="param-bounce"> Spiegelung
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-fx-vhs"> 📼 VHS-Effekt
+               <input type="checkbox" id="param-fx-vhs"> VHS-Effekt
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-fx-blur"> 🌪️ Unschärfe
+               <input type="checkbox" id="param-fx-blur"> Unschärfe
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-fx-flare" checked> ✨ Lichthöfe
+               <input type="checkbox" id="param-fx-flare" checked> Lichthöfe
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-peakmode" checked> 🧨 Peak-Modus
+               <input type="checkbox" id="param-peakmode" checked> Peak-Modus
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-fx-dof"> 📸 Tiefenschärfe
+               <input type="checkbox" id="param-fx-dof"> Tiefenschärfe
             </label>
             <label class="chip">
-               <input type="checkbox" id="param-weather-rain"> 🌧️ Regen
+               <input type="checkbox" id="param-weather-rain"> Regen
             </label>
             <label class="chip" title="Animierten 3D-DJ hinter dem Pult zeigen">
-               <input type="checkbox" id="param-djavatar" checked> 🎧 DJ
+               <input type="checkbox" id="param-djavatar" checked> DJ
             </label>
             <div class="control-group span-all" id="group-rain-intensity">
-               <label>🌧️ Regenstärke <span class="val" id="val-rain-intensity">4000</span></label>
+               <label>Regenstärke <span class="val" id="val-rain-intensity">4000</span></label>
                <input type="range" id="param-rain-intensity" min="2000" max="8000" step="500" value="4000">
             </div>
             <div class="btn-row span-all">
-              <button id="btn-stage-builder" class="btn btn-accent">🏗️ Bühnen-Editor</button>
-              <button id="btn-midi-panel" class="btn btn-magenta">🎹 MIDI</button>
+              <button id="btn-stage-builder" class="btn btn-accent">Bühnen-Editor</button>
+              <button id="btn-midi-panel" class="btn btn-magenta">MIDI</button>
             </div>
         </div>
 
-        <div class="controls-section-label">🏟️ Bühne &amp; Aufbau</div>
+        <div class="controls-section-label">Bühne &amp; Aufbau</div>
         <div class="controls-grid">
           <div class="control-group">
             <label>Bühnen-Preset / Location</label>
             <select id="param-stage-preset">
-              <option value="openair" selected>🎪 Open-Air-Festival (40 m + Regen)</option>
-              <option value="berghain">🏢 Berghain Bunker (Industrial 5m)</option>
-              <option value="arena">🏟️ Arena 360 (rundum)</option>
-              <option value="basement">🚪 Basement Club (8x8m + Neon)</option>
-              <option value="custom">🏗️ Eigener Aufbau (Bühnen-Editor)</option>
+              <option value="openair" selected>Open-Air-Festival (40 m + Regen)</option>
+              <option value="berghain">Berghain Bunker (Industrial 5m)</option>
+              <option value="arena">Arena 360 (rundum)</option>
+              <option value="basement">Basement Club (8x8m + Neon)</option>
+              <option value="custom">Eigener Aufbau (Bühnen-Editor)</option>
             </select>
           </div>
           <div class="field-row">
             <div class="control-group">
               <label>Bühnengröße</label>
               <select id="param-stage-size">
-                <option value="large" selected>🏟️ Festival (groß)</option>
-                <option value="small">⬛ Club (klein)</option>
+                <option value="large" selected>Festival (groß)</option>
+                <option value="small">Club (klein)</option>
               </select>
             </div>
             <div class="control-group">
               <label>Aufbau</label>
               <select id="param-formation">
-                <option value="front" selected>🟦 Front-Traversen</option>
-                <option value="twin">🔲 Doppel-Truss</option>
+                <option value="front" selected>Front-Traversen</option>
+                <option value="twin">Doppel-Truss</option>
                 <option value="sides">◀▶ Seitenwände</option>
-                <option value="surround">🔁 Surround (vorne + Seiten)</option>
+                <option value="surround">Surround (vorne + Seiten)</option>
                 <option value="corners">★ Ecktürme (4 Ecken zur Mitte)</option>
-                <option value="aerial">✦ Luft-Mix (Bühne, Seiten, diagonal)</option>
-                <option value="dancefloor">💃 Tanzflächen-Ring</option>
-                <option value="vshape">🔺 V-Form</option>
+                <option value="aerial">Luft-Mix (Bühne, Seiten, diagonal)</option>
+                <option value="dancefloor">Tanzflächen-Ring</option>
+                <option value="vshape">V-Form</option>
               </select>
             </div>
           </div>
@@ -330,30 +330,30 @@
           </div>
           <div class="control-group">
             <label for="svg-upload" class="upload-btn">
-              <span>🔲 Projektion laden (SVG/PNG)</span>
+              <span>Projektion laden (SVG/PNG)</span>
               <input type="file" id="svg-upload" accept=".svg,.png,.jpg">
             </label>
             <label class="toggle" title="Die Laser teilen sich die Umrisse der Projektion auf">
-              <input type="checkbox" id="param-mapping-divide" checked> 🧩 Umrisse auf Laser aufteilen
+              <input type="checkbox" id="param-mapping-divide" checked> Umrisse auf Laser aufteilen
             </label>
             <button id="btn-clear-projection" class="btn" style="display:none;">✕ Projektion entfernen</button>
           </div>
         </div>
 
-        <div class="controls-section-label">💡 Bühnenlicht</div>
+        <div class="controls-section-label">Bühnenlicht</div>
         <div class="controls-grid">
           <div class="toggle-list">
             <label class="toggle">
-              <input type="checkbox" id="param-ledbars" checked> 🚦 LED-Leisten
+              <input type="checkbox" id="param-ledbars" checked> LED-Leisten
             </label>
             <label class="toggle">
-              <input type="checkbox" id="param-kinetics" checked> 🎈 Kinetische Lichter
+              <input type="checkbox" id="param-kinetics" checked> Kinetische Lichter
             </label>
             <label class="toggle">
-              <input type="checkbox" id="param-pixeltubes" checked> 🧪 Pixel-Röhren
+              <input type="checkbox" id="param-pixeltubes" checked> Pixel-Röhren
             </label>
             <label class="toggle">
-              <input type="checkbox" id="param-strobes" checked> 💥 Strobo-Blinder
+              <input type="checkbox" id="param-strobes" checked> Strobo-Blinder
             </label>
           </div>
           <div class="control-group">
@@ -384,7 +384,7 @@
           </div>
         </div>
 
-        <div class="controls-section-label">🌫️ Nebel &amp; Leinwände</div>
+        <div class="controls-section-label">Nebel &amp; Leinwände</div>
         <div class="controls-grid">
           <div class="control-group">
             <label>Nebel <span class="val" id="val-haze">50%</span></label>
@@ -400,10 +400,10 @@
           </div>
         </div>
 
-        <div class="controls-section-label">🔥 Pyrotechnik</div>
+        <div class="controls-section-label">Pyrotechnik</div>
         <div class="controls-grid pyro-grid">
           <label class="toggle pyro-toggle-label">
-            <input type="checkbox" id="param-pyro"> 🔥 Pyro aktiv
+            <input type="checkbox" id="param-pyro"> Pyro aktiv
           </label>
           <div class="control-group">
             <label>Stärke <span class="val" id="val-pyro-intensity">100%</span></label>
@@ -421,22 +421,22 @@
           </div>
           <div class="toggle-list">
             <label class="toggle">
-              <input type="checkbox" id="param-pyro-flame" checked> 🔥 Flammen
+              <input type="checkbox" id="param-pyro-flame" checked> Flammen
             </label>
             <label class="toggle">
-              <input type="checkbox" id="param-pyro-spark" checked> ✨ Funken
+              <input type="checkbox" id="param-pyro-spark" checked> Funken
             </label>
             <label class="toggle">
-              <input type="checkbox" id="param-confetti" checked> 🎉 Konfetti beim Drop
+              <input type="checkbox" id="param-confetti" checked> Konfetti beim Drop
             </label>
           </div>
           <div class="btn-row">
-            <button id="btn-fire-confetti" class="btn btn-glow">🎉 Konfetti!</button>
-            <button id="btn-fire-fog" class="btn">💨 Nebelstoß</button>
+            <button id="btn-fire-confetti" class="btn btn-glow">Konfetti!</button>
+            <button id="btn-fire-fog" class="btn">Nebelstoß</button>
           </div>
         </div>
 
-        <div class="controls-section-label">🔮 Laser-Schreiben</div>
+        <div class="controls-section-label">Laser-Schreiben</div>
         <div class="controls-grid">
           <div class="field-row center">
             <label class="toggle">
@@ -502,24 +502,24 @@
           </div>
         </div>
 
-        <div class="controls-section-label">🎬 Aufnahme &amp; Export</div>
+        <div class="controls-section-label">Aufnahme &amp; Export</div>
         <div class="controls-grid" id="recording-settings-panel">
           <div class="btn-grid">
-            <button id="btn-record" class="btn btn-rec">🔴 Video aufnehmen</button>
-            <button id="btn-render" class="btn" disabled>🎬 4K-Export</button>
-            <button id="btn-screenshot" class="btn">📸 Screenshot</button>
-            <button id="btn-photo-mode" class="btn btn-glow">📸 Fotomodus</button>
-            <button id="btn-fullscreen" class="btn span-all">🔲 Vollbild (F)</button>
+            <button id="btn-record" class="btn btn-rec">● Video aufnehmen</button>
+            <button id="btn-render" class="btn" disabled>4K-Export</button>
+            <button id="btn-screenshot" class="btn">Screenshot</button>
+            <button id="btn-photo-mode" class="btn btn-glow">Fotomodus</button>
+            <button id="btn-fullscreen" class="btn span-all">Vollbild (F)</button>
           </div>
           <div class="toggle-list">
             <label class="toggle">
-              <input type="checkbox" id="param-tiktok"> 📱 Auto-TikTok (9:16)
+              <input type="checkbox" id="param-tiktok"> Auto-TikTok (9:16)
             </label>
             <label class="toggle" title="Nimmt nur das Bild ohne Ton auf, damit TikTok nicht wegen Urheberrecht / Content-ID sperrt.">
-              <input type="checkbox" id="param-tiktok-silent"> 🔇 TikTok-Modus (ohne Ton)
+              <input type="checkbox" id="param-tiktok-silent"> TikTok-Modus (ohne Ton)
             </label>
             <label class="toggle" title="Macht die Musik 3 % schneller, damit die automatische Content-ID-Erkennung auf YouTube / TikTok seltener greift">
-              <input type="checkbox" id="param-anti-copyright"> ⚡ Anti-Copyright-Tempo (+3 %)
+              <input type="checkbox" id="param-anti-copyright"> Anti-Copyright-Tempo (+3 %)
             </label>
           </div>
           <div class="control-group">
@@ -527,16 +527,16 @@
             <div class="segmented">
               <label title="Springt beim Start der Aufnahme 3 s vor den stärksten Drop">
                 <input type="radio" name="recording-start" id="recording-start-drop" value="drop" checked>
-                <span>⚡ 3 s vor dem Drop</span>
+                <span>3 s vor dem Drop</span>
               </label>
               <label>
                 <input type="radio" name="recording-start" id="recording-start-beginning" value="beginning">
-                <span>⏮️ Vom Anfang</span>
+                <span>Vom Anfang</span>
               </label>
             </div>
           </div>
           <div class="control-group" title="Beendet die Aufnahme automatisch nach der eingestellten Dauer">
-            <label>⏱️ Höchstdauer</label>
+            <label>Höchstdauer</label>
             <select id="param-tiktok-duration">
               <option value="15">15 Sekunden (kurzer Clip)</option>
               <option value="30">30 Sekunden (optimal für den Drop)</option>
@@ -549,7 +549,7 @@
           </div>
         </div>
 
-        <div class="controls-section-label">⚙️ Leistung</div>
+        <div class="controls-section-label">Leistung</div>
         <div class="controls-grid">
           <div class="control-group" title="Automatisch passt Schatten und Auflösung an die Bildrate an. Niedrig hilft auf schwachen Laptops.">
             <label>Grafik-Stufe <span class="val" id="val-perf-fps"></span></label>
@@ -557,7 +557,7 @@
           </div>
         </div>
 
-        <div class="controls-section-label">🔌 DMX / Art-Net (echte Laser &amp; Lampen)</div>
+        <div class="controls-section-label">DMX / Art-Net (echte Laser &amp; Lampen)</div>
         <div class="controls-grid">
           <div class="control-group">
             <label class="toggle">
@@ -598,19 +598,19 @@
         <p class="studio-intro">Laser in der 3D-Ansicht anklicken, um sie einzustellen.</p>
 
         <div class="card">
-          <div class="card-title">🧩 Szene</div>
+          <div class="card-title">Szene</div>
           <div class="btn-grid">
-            <button id="btn-save-scene" class="btn btn-accent">💾 Speichern</button>
+            <button id="btn-save-scene" class="btn btn-accent">Speichern</button>
             <label class="btn">
-              📂 Laden
+              Laden
               <input type="file" id="btn-load-scene" accept=".json" style="display: none;">
             </label>
-            <button id="btn-add-laser" class="btn btn-green">➕ Laser hinzufügen</button>
-            <button id="btn-remove-laser" class="btn btn-danger">🗑️ Löschen</button>
+            <button id="btn-add-laser" class="btn btn-green">Laser hinzufügen</button>
+            <button id="btn-remove-laser" class="btn btn-danger">Löschen</button>
           </div>
         </div>
 
-        <div class="controls-section-label">🎬 Cue-Liste (Show programmieren)</div>
+        <div class="controls-section-label">Cue-Liste (Show programmieren)</div>
         <div class="controls-grid">
           <div class="control-group">
             <div class="cue-add-row">
@@ -624,27 +624,27 @@
               <select id="cue-value" title="Wert"></select>
               <input id="cue-beats" type="number" min="1" max="64" value="4" title="Länge in Beats (Blackout/Strobo)">
             </div>
-            <button id="btn-cue-add" class="btn btn-accent" title="Setzt den Cue am Abspielkopf (auf den nächsten Beat gerundet)">➕ Cue am Abspielkopf</button>
+            <button id="btn-cue-add" class="btn btn-accent" title="Setzt den Cue am Abspielkopf (auf den nächsten Beat gerundet)">Cue am Abspielkopf</button>
             <div id="cue-list"></div>
             <div class="btn-row">
-              <button id="btn-cue-export" class="btn">⬇ Export</button>
-              <label class="btn">⬆ Import<input type="file" id="btn-cue-import" accept=".json" style="display: none;"></label>
+              <button id="btn-cue-export" class="btn">Export</button>
+              <label class="btn">Import<input type="file" id="btn-cue-import" accept=".json" style="display: none;"></label>
               <button id="btn-cue-clear" class="btn btn-danger">Alle löschen</button>
             </div>
             <div class="btn-row" title="Sichert die Cues und Beat-Korrekturen aller Songs, deine eigenen Muster und Einstellungen in einer Datei">
-              <button id="btn-project-export" class="btn">📦 Projekt sichern</button>
-              <label class="btn">📂 Projekt laden<input type="file" id="btn-project-import" accept=".json" style="display: none;"></label>
+              <button id="btn-project-export" class="btn">Projekt sichern</button>
+              <label class="btn">Projekt laden<input type="file" id="btn-project-import" accept=".json" style="display: none;"></label>
             </div>
             <small id="project-status" class="hint">Cues werden pro Song dauerhaft gespeichert, auch wenn der Analyse-Cache geleert wird.</small>
           </div>
         </div>
 
-        <div class="controls-section-label">✏️ Pattern-Editor (eigene Muster)</div>
+        <div class="controls-section-label">Pattern-Editor (eigene Muster)</div>
         <div class="controls-grid">
           <div class="control-group">
             <div class="btn-row">
               <select id="pe-list" title="Gespeicherte Muster"></select>
-              <button id="pe-new" class="btn" title="Neues Muster">➕ Neu</button>
+              <button id="pe-new" class="btn" title="Neues Muster">Neu</button>
             </div>
             <canvas id="pe-preview" width="320" height="150"></canvas>
             <input type="text" id="pe-name" maxlength="40" placeholder="Name">
@@ -657,19 +657,19 @@
               <input type="checkbox" id="pe-beat" checked> Im Takt (1 Bewegung pro Takt bei Tempo 1)
             </label>
             <div class="btn-row">
-              <button id="pe-save" class="btn btn-accent">💾 Speichern</button>
+              <button id="pe-save" class="btn btn-accent">Speichern</button>
               <button id="pe-live" class="btn" title="Muster sofort in der Show benutzen, solange die Musik läuft">▶ Live testen</button>
               <button id="pe-delete" class="btn btn-danger">Löschen</button>
             </div>
             <div class="btn-row">
-              <button id="pe-export" class="btn">⬇ Export</button>
-              <label class="btn">⬆ Import<input type="file" id="pe-import" accept=".json" style="display:none;"></label>
+              <button id="pe-export" class="btn">Export</button>
+              <label class="btn">Import<input type="file" id="pe-import" accept=".json" style="display:none;"></label>
             </div>
             <small class="hint">Gespeicherte Muster tauchen in der Cue-Liste unter „Muster“ mit ★ auf.</small>
           </div>
         </div>
 
-        <div class="controls-section-label">🎯 Auswahl</div>
+        <div class="controls-section-label">Auswahl</div>
         <div class="controls-grid">
           <div class="control-group">
             <label>Ausgewählt: <span class="val" id="lbl-selected-laser">Keine</span></label>
@@ -682,7 +682,7 @@
           </div>
           <div class="control-group">
             <label class="toggle">
-               <input type="checkbox" id="param-targeting-mode"> 🎯 Zielmodus aktiv
+               <input type="checkbox" id="param-targeting-mode"> Zielmodus aktiv
             </label>
             <small class="hint">In die Szene klicken, um die ausgewählten Laser auf diesen Punkt zu richten.</small>
           </div>
@@ -692,7 +692,7 @@
         <div id="inspector-panel" style="display: none;">
           <div class="card">
             <div class="card-title split">
-              <span>🔧 Laser-Inspektor</span>
+              <span>Laser-Inspektor</span>
               <label class="toggle small">
                 <input type="checkbox" id="insp-override"> Manuell
               </label>
@@ -740,7 +740,7 @@
 
       <!-- Multiplayer & phone remote (visible in both modes) -->
       <div class="side-section">
-        <div class="controls-section-label">📡 Gemeinsam &amp; Handy-Fernbedienung</div>
+        <div class="controls-section-label">Gemeinsam &amp; Handy-Fernbedienung</div>
         <div class="controls-grid" id="multiplayer-lobby">
           <div class="btn-row">
             <button id="btn-mp-host" class="btn btn-accent">Raum öffnen</button>

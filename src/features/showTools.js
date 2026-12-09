@@ -126,9 +126,9 @@ export function init(host) {
     }
     const tbtn = (id, txt, title, fn) => el('button', { id, className: 'tl-btn', textContent: txt, title, style: 'flex:1; padding:0.35rem; font-size:0.7rem; margin:0;', onclick: fn });
     const setlistBox = el('div', { id: 'setlist-box', style: 'margin-top:0.6rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.5rem;' }, [
-        el('div', { textContent: '🎫 Setlist (Playlist als Show)', style: 'font-size:0.75rem; color:var(--accent); font-weight:600; margin-bottom:4px;' }),
+        el('div', { textContent: 'Setlist (Playlist als Show)', style: 'font-size:0.75rem; color:var(--accent); font-weight:600; margin-bottom:4px;' }),
         el('div', { style: 'display:flex; gap:5px;' }, [
-            tbtn('btn-setlist-save', '💾 Speichern', 'Speichert Reihenfolge, Übergänge, Cues und die Audiodateien in diesem Browser', async () => {
+            tbtn('btn-setlist-save', 'Speichern', 'Speichert Reihenfolge, Übergänge, Cues und die Audiodateien in diesem Browser', async () => {
                 const pl = host.playlist.get();
                 if (!pl.length) { slStatus.textContent = 'Erst Songs in die Playlist laden.'; return; }
                 const name = prompt('Name der Setlist:', slSelect.value || 'Mein Set');
@@ -139,12 +139,12 @@ export function init(host) {
                     slStatus.textContent = `„${name}“ gespeichert (${pl.length} Songs).`;
                 } catch (e) { slStatus.textContent = 'Speichern fehlgeschlagen: ' + e.message; }
             }),
-            tbtn('btn-setlist-export', '⬇ Export', 'Setlist ohne Audio als Datei (Reihenfolge, Übergänge, Cues)', () => {
+            tbtn('btn-setlist-export', 'Export', 'Setlist ohne Audio als Datei (Reihenfolge, Übergänge, Cues)', () => {
                 const pl = host.playlist.get();
                 if (!pl.length) return;
                 download('setlist.laserrave-setlist.json', JSON.stringify(buildSetlist(slSelect.value || 'Setlist', pl, { withAudio: false }), null, 2));
             }),
-            tbtn('btn-setlist-import', '⬆ Import', 'Wendet eine exportierte Setlist auf die geladenen Songs an (Zuordnung über den Dateinamen)', async () => {
+            tbtn('btn-setlist-import', 'Import', 'Wendet eine exportierte Setlist auf die geladenen Songs an (Zuordnung über den Dateinamen)', async () => {
                 const f = await pickFile('.json');
                 if (!f) return;
                 try {
@@ -172,7 +172,7 @@ export function init(host) {
                     slStatus.textContent = `„${name}“ geladen (${items.length} Songs).`;
                 } catch (e) { slStatus.textContent = 'Laden fehlgeschlagen: ' + e.message; }
             }),
-            tbtn('btn-setlist-delete', '🗑', 'Gespeicherte Setlist löschen', async () => {
+            tbtn('btn-setlist-delete', '✕', 'Gespeicherte Setlist löschen', async () => {
                 const name = slSelect.value;
                 if (!name || !confirm(`Setlist „${name}“ löschen?`)) return;
                 await deleteSetlist(name).catch(() => {});
@@ -233,7 +233,7 @@ export function init(host) {
     const applyLink = () => { if (sync.link) linkClient.connect(sync.linkUrl); else linkClient.disconnect(); };
 
     const syncSection = [
-        sectionLabel('⏱️ Timecode & Sync (DJ-Software, DAW, Lichtpult)', true),
+        sectionLabel('Timecode & Sync (DJ-Software, DAW, Lichtpult)', true),
         el('div', { className: 'controls-grid pro-only', id: 'sync-section' }, [
             el('div', { className: 'control-group' }, [
                 check('param-mtc-in', 'MIDI-Timecode (MTC) folgen', 'mtcIn', 'Der Song springt, startet und stoppt mit dem eingehenden Timecode', ensureMidi),
@@ -360,12 +360,12 @@ export function init(host) {
         });
     }
     const camSection = [
-        sectionLabel('🎥 Kamerafahrt (Live & Video-Export)', true),
+        sectionLabel('Kamerafahrt (Live & Video-Export)', true),
         el('div', { className: 'controls-grid pro-only', id: 'campath-section' }, [
             el('div', { className: 'control-group' }, [
                 el('label', { style: 'cursor:pointer; display:flex; align-items:center; gap:0.4rem;' }, [camEnable, 'Kamerafahrt abspielen (auch im 4K-Export)']),
                 el('div', { style: 'display:flex; gap:5px; align-items:center; margin-top:4px;' }, [
-                    el('button', { id: 'btn-campath-add', className: 'tl-btn', textContent: '📍 Punkt setzen', title: 'Speichert die aktuelle Kameraansicht an der Abspielposition',
+                    el('button', { id: 'btn-campath-add', className: 'tl-btn', textContent: 'Punkt setzen', title: 'Speichert die aktuelle Kameraansicht an der Abspielposition',
                         onclick: () => {
                             if (!map()) { camStatus.textContent = 'Erst einen Song laden.'; return; }
                             const v = host.camera.get();
@@ -423,12 +423,12 @@ export function init(host) {
         prStatus.textContent = `Preset „${p.name}“ ${source} übernommen.` + (notes.length ? ' ' + notes.join('. ') + '.' : '');
     }
     const presetSection = [
-        sectionLabel('🔗 Szene teilen (Preset als Link oder Datei)'),
+        sectionLabel('Szene teilen (Preset als Link oder Datei)'),
         el('div', { className: 'controls-grid', id: 'preset-section' }, [
             el('div', { className: 'control-group' }, [
                 el('div', { style: 'display:flex; gap:8px; flex-wrap:wrap;' }, [incBox('stage', 'Bühne & Look'), incBox('patterns', 'Eigene Muster'), incBox('cues', 'Cues'), incBox('camera', 'Kamerafahrt')]),
                 el('div', { style: 'display:flex; gap:5px; margin-top:5px;' }, [
-                    el('button', { id: 'btn-preset-link', className: 'tl-btn', style: 'flex:1;', textContent: '🔗 Link kopieren', onclick: async () => {
+                    el('button', { id: 'btn-preset-link', className: 'tl-btn', style: 'flex:1;', textContent: 'Link kopieren', onclick: async () => {
                         const p = currentPreset();
                         const code = await encodePreset(p);
                         const url = `${location.origin}${location.pathname}#preset=${code}`;
@@ -436,11 +436,11 @@ export function init(host) {
                         try { await navigator.clipboard.writeText(url); if (url.length <= MAX_LINK_LENGTH) prStatus.textContent = 'Link kopiert. Wer ihn öffnet, bekommt die Szene angeboten.'; }
                         catch (_) { prompt('Link kopieren:', url); }
                     } }),
-                    el('button', { id: 'btn-preset-file', className: 'tl-btn', style: 'flex:1;', textContent: '⬇ Datei', onclick: () => {
+                    el('button', { id: 'btn-preset-file', className: 'tl-btn', style: 'flex:1;', textContent: 'Datei', onclick: () => {
                         const p = currentPreset();
                         download(`${p.name.replace(/[^\w\-äöüÄÖÜß ]+/g, '_')}.laserrave-preset.json`, JSON.stringify(p, null, 2));
                     } }),
-                    el('button', { id: 'btn-preset-open', className: 'tl-btn', style: 'flex:1;', textContent: '⬆ Öffnen', onclick: async () => {
+                    el('button', { id: 'btn-preset-open', className: 'tl-btn', style: 'flex:1;', textContent: 'Öffnen', onclick: async () => {
                         const f = await pickFile('.json');
                         if (!f) return;
                         try { await applyPreset(parsePreset(await f.text()), 'aus Datei'); } catch (e) { prStatus.textContent = 'Kein gültiges Preset: ' + e.message; }

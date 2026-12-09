@@ -21,13 +21,13 @@ export function init(host) {
 
     const banner = doc.createElement('div');
     banner.id = 'panic-banner';
-    banner.textContent = '⛔ NOT-AUS aktiv: alles dunkel. Zum Freigeben X drücken oder hier klicken.';
+    banner.textContent = 'NOT-AUS aktiv: alles dunkel. Zum Freigeben X drücken oder hier klicken.';
     banner.style.cssText = 'display:none; position:fixed; top:0; left:0; right:0; z-index:2000; background:#b00020; color:#fff; text-align:center; font-weight:700; padding:6px; cursor:pointer;';
     banner.addEventListener('click', () => set(false));
     doc.body.appendChild(banner);
 
     function render() {
-        btn.textContent = active ? '⛔ NOT-AUS aktiv' : '⛔ NOT-AUS';
+        btn.textContent = active ? 'NOT-AUS aktiv' : 'NOT-AUS';
         btn.style.boxShadow = active ? '0 0 12px #ff4d6d' : '';
         banner.style.display = active ? 'block' : 'none';
         doc.body.classList.toggle('panic-active', active);
