@@ -608,12 +608,21 @@ export function analyzeAudioData(mono, sr, opts = {}) {
 export function classifySections(sections, buildUpMap, songDuration) {
     let maxSecEnergy = 0;
     for (const s of sections) if (s.avgEnergy > maxSecEnergy) maxSecEnergy = s.avgEnergy;
+    // The energy curve is normalised per song, so absolute thresholds made
+    // almost every part of a real song a "drop" (every look was the drop look).
+    // A drop now has to stand out from the song's typical level.
+    const sortedE = sections.map(x => x.avgEnergy).sort((a, b) => a - b);
+    const medE = sortedE.length ? sortedE[Math.floor(sortedE.length / 2)] : 0;
+    const range = maxSecEnergy - medE;
+    const dropLine = medE + 0.5 * range;
 
     for (let si = 0; si < sections.length; si++) {
         const s = sections[si];
         const prev = sections[si - 1];
         let type = 'strophe';
-        const loud = s.avgEnergy > 0.48 || s.avgEnergy > maxSecEnergy * 0.72;
+        const loud = sections.length < 3
+            ? (s.avgEnergy > 0.48 || s.avgEnergy > maxSecEnergy * 0.72)
+            : (range > 0.06 && s.avgEnergy >= dropLine && s.avgEnergy > maxSecEnergy * 0.8);
         const bassReturn = prev && s.avgBass > Math.max(0.15, prev.avgBass * 1.6) && s.avgEnergy > maxSecEnergy * 0.55;
         if (si === 0 && !loud) type = 'intro';
         else if (si === sections.length - 1 && sections.length > 1 && !loud) type = 'outro';
@@ -639,7 +648,7 @@ export function classifySections(sections, buildUpMap, songDuration) {
         let bu = 0;
         for (let f = s.startFrame; f < s.endFrame; f++) bu += buildUpMap[f] || 0;
         bu /= Math.max(1, s.endFrame - s.startFrame);
-        if (bu > 0.22) s.type = 'buildup';
+        if (bu > 0.38) s.type = 'buildup'; // was 0.22: half of every real song became a build-up
     }
     for (let si = 0; si < sections.length; si++) {
         const s = sections[si];

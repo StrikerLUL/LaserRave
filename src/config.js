@@ -15,6 +15,13 @@ export const CFG = {
   laserBrightness: 0.6,    // master brightness of the beams, 0–1.5 (was effectively 1.0: too bright)
   laserGlow:     0.75,     // bloom/glow around the beams, 0–2
   laserAutoLimit: true,    // dim automatically when many beams overlap
+  // "Laser & Musik" (src/LaserReaction.js): how the lasers react to the music
+  laserPunch:    0.6,      // flash strength on drum hits
+  laserSensitivity: 0.35,  // how easily a drum hit counts
+  laserBeatPush: 0.4,      // motion push on the beat (0 = smooth)
+  laserVariety:  0.5,      // how often the look changes
+  laserDrumMoves: true,    // kick / snare move the beams a little
+  laserCalmShare: true,    // calm parts use only every 2nd laser
   speed:         1.0,
   mhIntensity:   1.0,
   mhSpeed:       1.0,

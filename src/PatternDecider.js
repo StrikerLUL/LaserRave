@@ -6,6 +6,9 @@
 /** Drop / climax looks. The first two stay scatter/strobe (old behaviour for drop 1 and 2). */
 export const DROP_POOL = ['scatter', 'strobe', 'random-hits', 'kick-snap', 'shutter', 'cascade', 'crown'];
 
+/** Looks that are reserved for drops. */
+const DROP_ONLY = new Set(['strobe', 'scatter', 'random-hits']);
+
 export function createPatternDeciderState() {
     return {
         currentPattern:   'fan',   // pattern currently being rendered
@@ -27,6 +30,15 @@ export function createPatternDeciderState() {
         BARS_PER_VARIANT_CALM: 8,  // calm parts: new look every 8 bars
         BARS_PER_VARIANT_HOT:  4,  // energetic parts: every 4 bars
         SEC_PER_VARIANT: 9,        // without a beat grid
+
+        // The mood (which pool) is chosen from smoothed band levels. Raw frame
+        // values flicker between "bass" and "treble" many times a second; the
+        // wanted look then changed every frame, no candidate ever won, and the
+        // last drop look (strobe / random hits) stayed on in the next verse.
+        sm:             null,      // { bass, mid, high, energy, melody, vocal, kick } smoothed
+        SMOOTH_SEC:     0.35,
+        unwantedTime:   0,         // seconds the current look has not been wanted
+        MAX_UNWANTED_SEC: 2.5,     // then the latest wanted look wins at the next downbeat
     };
 }
 
@@ -39,10 +51,20 @@ export function createPatternDeciderState() {
  */
 export function decidePattern(st, inp) {
   const {
-    bass, mid, high, energy, kick, buildUp, melody, section, isPeakDrop, isSilent,
-    hasGrid = false, gridCross = null, dt = 1 / 60, vocal = 0,
+    buildUp, section, isPeakDrop, isSilent,
+    hasGrid = false, gridCross = null, dt = 1 / 60,
     forced: forcedPatternNow = null, playing = false, theme = 'dynamic',
   } = inp;
+  // Smoothed mood inputs (reset in silence so a new part starts fresh)
+  const raw = { bass: inp.bass, mid: inp.mid, high: inp.high, energy: inp.energy,
+                melody: inp.melody, vocal: inp.vocal || 0, kick: inp.kick };
+  if (!playing || isSilent) st.sm = null;
+  else if (!st.sm) st.sm = { ...raw };
+  else {
+    const a = 1 - Math.exp(-dt / st.SMOOTH_SEC);
+    for (const k in raw) st.sm[k] += ((Number.isFinite(raw[k]) ? raw[k] : 0) - st.sm[k]) * a;
+  }
+  const { bass, mid, high, energy, melody, vocal, kick } = st.sm || raw;
   // ── 1. Determine what pattern is WANTED right now ───────────────────
   let wanted;
 
@@ -58,6 +80,13 @@ export function decidePattern(st, inp) {
   }
 
   // ── Variety clock: advance the pool index on phrases / every few bars ──
+  if (Number.isFinite(inp.variety)) {
+    // "Abwechslung" slider: 0 → every 16/8 bars, 0.5 → 8/4, 1 → 4/2
+    const v = Math.min(1, Math.max(0, inp.variety));
+    st.BARS_PER_VARIANT_CALM = Math.max(2, Math.round(16 / Math.pow(2, v * 2)));
+    st.BARS_PER_VARIANT_HOT = Math.max(2, Math.round(st.BARS_PER_VARIANT_CALM / 2));
+    st.SEC_PER_VARIANT = 4 + (1 - v) * 10;
+  }
   if (playing && !isSilent) {
     const bars = energy > 0.6 || isPeakDrop ? st.BARS_PER_VARIANT_HOT : st.BARS_PER_VARIANT_CALM;
     if (hasGrid && gridCross) {
@@ -161,7 +190,7 @@ export function decidePattern(st, inp) {
 
     if (bassDom && energy > 0.55) {
       // Hard bass → fan (maximises width, very visible on beat)
-      wanted = energy > 0.70 ? pick(['fan', 'kick-snap', 'crown', 'pingpong', 'scissors', 'random-hits'])
+      wanted = energy > 0.70 ? pick(['fan', 'kick-snap', 'crown', 'pingpong', 'scissors'])
                              : pick(['zigzag', 'bounce', 'heartbeat', 'ladder', 'crown']);
 
     } else if (bassDom && kick > 0.50) {
@@ -170,7 +199,7 @@ export function decidePattern(st, inp) {
 
     } else if (trebleDom && energy > 0.50) {
       // High-frequency dominant → fast chase creates urgency
-      wanted = energy > 0.68 ? pick(['chase-fast', 'shutter', 'random-hits', 'scissors'])
+      wanted = energy > 0.68 ? pick(['chase-fast', 'shutter', 'scissors', 'cascade'])
                              : pick(['chase', 'wave-gate', 'helix', 'pingpong']);
 
     } else if (trebleDom && energy < 0.50) {
@@ -188,7 +217,9 @@ export function decidePattern(st, inp) {
 
     } else {
       // Mixed / ambiguous → fall back to section baseline (offline analysis)
-      wanted = section ? section.pattern : 'fan';
+      // (strobe / scatter only belong to drops: in a normal part they looked wild)
+      const base = section && section.pattern;
+      wanted = base && !DROP_ONLY.has(base) ? base : pick(['fan', 'wave', 'kick-snap', 'crown', 'helix']);
     }
   }
 
@@ -200,6 +231,7 @@ export function decidePattern(st, inp) {
     st.candidatePattern = null;
     st.candidateTime    = 0;
     st.holdTimer        = st.MIN_HOLD_SEC;
+    st.unwantedTime     = 0;
   };
   if (isPeakDrop && wanted !== st.currentPattern && DROP_POOL.includes(wanted)) {
     st.candidatePattern = wanted;
@@ -207,26 +239,34 @@ export function decidePattern(st, inp) {
     return st.currentPattern;
   }
 
+  if (wanted === st.currentPattern) {
+    st.candidatePattern = null;
+    st.candidateTime    = 0;
+    st.unwantedTime     = 0;
+    if (st.holdTimer > 0) st.holdTimer = Math.max(0, st.holdTimer - dt);
+    return st.currentPattern;
+  }
+  st.unwantedTime += dt;
+
   if (st.holdTimer > 0) {
     st.holdTimer = Math.max(0, st.holdTimer - dt);
     return st.currentPattern; // locked in, don't even consider switching
   }
 
-  if (wanted === st.currentPattern) {
-    st.candidatePattern = null;
-    st.candidateTime    = 0;
-    return st.currentPattern;
-  }
-
+  const onTheOne = !hasGrid || (gridCross && gridCross.downbeat);
+  // A drop look outside the drop, or a look nobody wants any more (even if
+  // the wish keeps changing): leave it at the next "1".
+  const stale = (DROP_ONLY.has(st.currentPattern) && !isPeakDrop) || st.unwantedTime > st.MAX_UNWANTED_SEC;
   if (wanted === st.candidatePattern) {
     st.candidateTime += dt;
-    const onTheOne = !hasGrid || (gridCross && gridCross.downbeat);
     // never wait longer than ~2 bars for a downbeat
     if (st.candidateTime >= st.HYSTERESIS_SEC && (onTheOne || st.candidateTime > 4)) commit();
+    else if (stale && (onTheOne || st.unwantedTime > 4)) commit();
   } else {
     // New candidate — start counting
     st.candidatePattern = wanted;
     st.candidateTime    = 0;
+    if (stale && (onTheOne || st.unwantedTime > 4)) commit();
   }
 
   return st.currentPattern;}

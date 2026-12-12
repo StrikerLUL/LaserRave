@@ -72,7 +72,7 @@ test('drum hits are found on the kicks and snares of a synthetic loop', () => {
     }
     assert.ok(Math.abs(hits.snare.length - 16 / beat / 2) <= 2, `snares ${hits.snare.length}`);
     assert.equal(extractDrumHits(map), hits, 'cached');
-    assert.equal(pickHits(null, 0.02).length, 0);
+    assert.equal(pickHits(null, 0.02).times.length, 0);
 });
 
 test('hit envelope: 1 on the hit, fades, 0 before the first', () => {
@@ -132,4 +132,60 @@ test('real analysis: kicks of a 128 BPM loop land within a few ms of the beat', 
     assert.ok(offs.reduce((a, b) => a + b, 0) / offs.length < 0.03);
     const onTwoFour = [...hits.snare].filter(t => Math.abs(((t / beat) % 2) - 1) < 0.12).length;
     assert.ok(onTwoFour >= hits.snare.length * 0.6, `snares ${onTwoFour}/${hits.snare.length}`);
+});
+
+test('reaction settings: cleaned, stored, variety maps to bars', async () => {
+    const { sanitizeReaction, loadReaction, saveReaction, varietyBars, REACTION_DEFAULTS } = await import('../src/LaserReaction.js');
+    assert.deepEqual(sanitizeReaction({ laserPunch: 7, laserDrumMoves: 'x', laserVariety: -1 }),
+        { ...REACTION_DEFAULTS, laserPunch: 1, laserVariety: 0 });
+    const mem = new Map();
+    const store = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+    assert.deepEqual(loadReaction(store), { ...REACTION_DEFAULTS });
+    saveReaction(store, { ...REACTION_DEFAULTS, laserPunch: 0.2, laserCalmShare: false });
+    assert.equal(loadReaction(store).laserPunch, 0.2);
+    assert.equal(loadReaction(store).laserCalmShare, false);
+    assert.deepEqual(varietyBars(0), { calm: 16, hot: 8 });
+    assert.deepEqual(varietyBars(0.5), { calm: 8, hot: 4 });
+    assert.deepEqual(varietyBars(1), { calm: 4, hot: 2 });
+});
+
+test('variety slider changes how often the decider switches', async () => {
+    const { createPatternDeciderState, decidePattern } = await import('../src/PatternDecider.js');
+    const base = {
+        bass: 0.6, mid: 0.2, high: 0.2, energy: 0.8, kick: 0.2, buildUp: 0, melody: 0, drums: 0,
+        section: { id: 0, pattern: 'fan' }, isPeakDrop: false, isSilent: false,
+        hasGrid: true, dt: 1 / 60, vocal: 0, forced: null, playing: true, theme: 'dynamic',
+    };
+    const changes = variety => {
+        const st = createPatternDeciderState();
+        let prev = null, n = 0;
+        for (let k = 0; k < 60 * 120; k++) {
+            const p = decidePattern(st, { ...base, variety, gridCross: { downbeat: k % 113 === 0 } });
+            if (prev && p !== prev) n++;
+            prev = p;
+        }
+        return n;
+    };
+    assert.ok(changes(1) > changes(0.5) && changes(0.5) > changes(0), `${changes(0)} ${changes(0.5)} ${changes(1)}`);
+});
+
+test('sensitivity: lower = fewer hits, all hits on the beat grid', () => {
+    const beat = 60 / 128, hop = 0.023, sec = 16, n = Math.round(sec / hop);
+    const kickMap = new Float32Array(n), snareMap = new Float32Array(n), hatMap = new Float32Array(n);
+    let seed = 3;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let f = 0; f < n; f++) {
+        const t = f * hop, tb = t % beat;
+        // kicks of random loudness on the beats, plus a wobbling bass line in the same band
+        kickMap[f] = 0.3 + 0.15 * Math.sin(t * 9) + Math.exp(-tb * 30) * (0.3 + 0.7 * ((Math.floor(t / beat) * 7919) % 10) / 10);
+        snareMap[f] = 0.05 + rnd() * 0.05;
+        hatMap[f] = 0.05 + rnd() * 0.05;
+    }
+    const beats = [];
+    for (let t = 0; t < sec; t += beat) beats.push({ time: t });
+    const map = { kickMap, snareMap, hatMap, hopSec: hop, beats };
+    const lo = extractDrumHits(map, 0.1), mid = extractDrumHits(map, 0.5), hi = extractDrumHits(map, 0.9);
+    assert.ok(lo.kick.length <= mid.kick.length && mid.kick.length <= hi.kick.length, `${lo.kick.length} ${mid.kick.length} ${hi.kick.length}`);
+    for (const t of hi.kick) assert.ok(beats.some(b => Math.abs(b.time - t) < 1e-9), 'snapped to a beat');
+    for (const s of mid.kickStrength) assert.ok(s > 0 && s <= 1);
 });
