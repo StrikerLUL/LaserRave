@@ -546,3 +546,14 @@ export function laserPatternOpacity(pat, ctx) {
     }
     return patternOpMod;
 }
+
+/** Pattern ids of the laser shader (uPattern). */
+export const SHADER_PATTERN_IDS = {
+    'fan': 0, 'wave': 1, 'xcross': 2, 'salvo': 3, 'tunnel': 4,
+    'sidesweep': 5, 'vortex': 6, 'strobe': 7, 'scatter': 8, 'sine': 9,
+    'chase': 10, 'chase-fast': 11, 'zigzag': 12, 'sparkle': 13, 'pulse': 14,
+    'starburst': 15, 'flame': 16, 'supernova': 17, 'phantom': 18, 'eclipse': 19,
+    'glacier': 20, 'hexagon': 21, 'blood-sweep': 22, 'starlight': 23
+};
+/** Every pattern name a cue may use: shader patterns plus the JS-only ones. */
+export const ALL_PATTERN_NAMES = [...new Set([...Object.keys(SHADER_PATTERN_IDS), ...LASER_PATTERNS])];

@@ -213,6 +213,20 @@ npm run bridge -- --link
 - **Kamerafahrt** (Studio tab): set camera points on the song timeline; the camera flies a smooth curve through them during playback and in the 4K export.
 - **Szene teilen**: stage & look, custom patterns, cues and camera path as a link (`#preset=…`, compressed, never uploaded) or as a file.
 
+## 🎼 Show files: a whole show for one song
+
+A show file (`*.laserrave-show.json`, format in `src/ShowFile.js`) holds the programmed cues of one song plus the beat grid they were written against. In the app: **Studio → Cues → „Song + Show laden“**, pick the audio file and the show file together; „Show-Datei speichern“ exports the current song's show.
+
+Generate one from a song on the command line (needs ffmpeg for MP3 etc.):
+
+```bash
+node scripts/song-to-show.mjs song.mp3 --bars --style normal   # analysis, parts per bar, first draft
+node scripts/song-to-show.mjs song.mp3 --parts "1:intro,17:strophe,33:buildup,41:drop,57:break,73:buildup,81:drop,97:outro"
+node scripts/validate-show.mjs song.laserrave-show.json song.mp3
+```
+
+The generator lives in `src/ShowGenerator.js`. The Claude skill `.claude/skills/song-zu-lasershow/SKILL.md` walks through the whole flow (analyse → check parts → refine → validate).
+
 ## 🧰 Setup checklist
 
 The **🧰 Checkliste** button in the header shows what still has to be started, installed or allowed, and checks it live: song loaded, the Art-Net bridge running (`npm run bridge`), DMX output, the Ableton Link module (`npm install abletonlink`, then `npm run bridge -- --link`), MIDI permission and devices, phone remote, 4K export support and persistent storage. Items you switched on but that are not ready are marked ⚠️ and counted on the button; commands can be copied with one click.

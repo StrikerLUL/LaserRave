@@ -93,7 +93,7 @@ import { UndoStack, undoKey } from './UndoStack.js';
 import { createStageBuilderController } from './StageBuilderController.js';
 import { SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey, keyLabel } from './Shortcuts.js';
 import { startTour, shouldShowTour, markTourDone, loadUiLevel, saveUiLevel, tagProSections, applyUiLevel } from './Tour.js';
-import { laserPatternPose, laserPatternOpacity, LASER_PATTERNS, SNAPPY_PATTERNS } from './LaserPatterns.js';
+import { laserPatternPose, laserPatternOpacity, LASER_PATTERNS, SNAPPY_PATTERNS, SHADER_PATTERN_IDS, ALL_PATTERN_NAMES } from './LaserPatterns.js';
 import { laserOutputGain } from './LaserBrightness.js';
 import { extractDrumHits, hitEnvelope, warpBeat, partLook, laserLevel, laserInShare } from './LaserDynamics.js';
 import { createPatternDeciderState, decidePattern } from './PatternDecider.js';
@@ -2203,16 +2203,9 @@ function initMovingHeads(count = CFG.movingHeadCount) {
     }
 }
 
-const PATTERN_IDS = {
-    'fan': 0, 'wave': 1, 'xcross': 2, 'salvo': 3, 'tunnel': 4,
-    'sidesweep': 5, 'vortex': 6, 'strobe': 7, 'scatter': 8, 'sine': 9,
-    'chase': 10, 'chase-fast': 11, 'zigzag': 12, 'sparkle': 13, 'pulse': 14,
-    'starburst': 15, 'flame': 16, 'supernova': 17, 'phantom': 18, 'eclipse': 19,
-    'glacier': 20, 'hexagon': 21, 'blood-sweep': 22, 'starlight': 23
-};
-// Every pattern name for menus (cues, remote, MIDI "next pattern"): the shader
-// patterns plus the ones only LaserPatterns.js knows (themes, beat-locked).
-const ALL_PATTERN_NAMES = [...new Set([...Object.keys(PATTERN_IDS), ...LASER_PATTERNS])];
+// Shader pattern ids and the full name list live in LaserPatterns.js, so
+// tools outside the app (show files, scripts) can check pattern names too.
+const PATTERN_IDS = SHADER_PATTERN_IDS;
 
 const laserUniforms = {
     uTime: { value: 0 },
@@ -4728,6 +4721,8 @@ async function loadAudio(file) {
         updateTimeline();
         console.log(`[Background Analysis] Hot-swapped map for ${playlistItem.name}`);
       }
+      // features (setlist cues, show files) get the real map, not the placeholder
+      if (playlistItem) features.call('songPrepared', playlistItem, fullMap);
     }).catch(err => {
       console.error("Background analysis failed:", err);
     });
@@ -10181,6 +10176,8 @@ const appHost = {
     playAt: async t => { if (!audioBuffer) return; playbackStartOffset = Math.max(0, Math.min(t, audioBuffer.duration - 0.1)); if (!playing) await togglePlay(); },
     pause: async () => { if (playing) await togglePlay(); },
     saveMap: () => saveCues(),
+    /** After the beat grid / drops of the current song were replaced (e.g. by a show file). */
+    gridChanged: () => { beatCrossing.reset(); _dropTimesCache = { map: null, times: [] }; waveformValid = false; },
   },
   camera: {
     get: () => {
