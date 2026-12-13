@@ -22,7 +22,7 @@ export function extractShow(map, name = '') {
     if (!map) return null;
     const cues = sanitizeCues(map.cues || []);
     const grid = map.gridEdited && Array.isArray(map.beats)
-        ? { beats: map.beats.map(b => ({ ...b })), bpm: map.bpm, drops: (map.sections || []).filter(s => s.isDropStart).map(s => s.start) }
+        ? { beats: map.beats.map(b => ({ ...b })), bpm: map.bpm, drops: (map.sections || []).filter(s => s.isDropStart).map(s => s.startTime ?? s.start) }
         : null;
     const cameraPath = Array.isArray(map.cameraPath) && map.cameraPath.length ? map.cameraPath.map(k => ({ ...k })) : null;
     if (!cues.length && !grid && !cameraPath) return null;
@@ -39,13 +39,48 @@ export function applyShow(map, show) {
     if (show.grid && Array.isArray(show.grid.beats) && show.grid.beats.length > 1) {
         map.beats = show.grid.beats.map(b => ({ ...b }));
         if (show.grid.bpm) map.bpm = show.grid.bpm;
-        if (Array.isArray(show.grid.drops) && Array.isArray(map.sections)) {
-            const drops = new Set(show.grid.drops.map(t => Math.round(t * 10)));
-            for (const s of map.sections) s.isDropStart = drops.has(Math.round(s.start * 10));
-        }
+        if (Array.isArray(show.grid.drops) && Array.isArray(map.sections)) placeDrops(map.sections, show.grid.drops, map.hopSec);
         map.gridEdited = true;
     }
     return map;
+}
+
+/**
+ * Marks the drop starts of a stored show on the song's parts. A fresh
+ * analysis can put a part boundary a little off the stored drop: such a
+ * boundary is moved onto the drop (within 4 s), otherwise the part the drop
+ * falls into is split there.
+ */
+export function placeDrops(sections, drops, hopSec = 0.023) {
+    const st = s => s.startTime ?? s.start;
+    const setStart = (s, t) => {
+        if ('startTime' in s || !('start' in s)) s.startTime = t; else s.start = t;
+        if ('startFrame' in s) s.startFrame = Math.round(t / hopSec);
+    };
+    const setEnd = (s, t) => {
+        if ('endTime' in s || !('end' in s)) s.endTime = t; else s.end = t;
+        if ('endFrame' in s) s.endFrame = Math.round(t / hopSec);
+    };
+    for (const s of sections) s.isDropStart = false;
+    for (const t of drops.filter(Number.isFinite).sort((a, b) => a - b)) {
+        let best = -1;
+        sections.forEach((s, i) => { if (i > 0 && Math.abs(st(s) - t) < 4 && (best < 0 || Math.abs(st(s) - t) < Math.abs(st(sections[best]) - t))) best = i; });
+        if (best > 0 && !(sections[best - 1].isDropStart && st(sections[best - 1]) >= t - 0.05)) {
+            setStart(sections[best], t);
+            setEnd(sections[best - 1], t);
+            sections[best].type = 'drop';
+            sections[best].isDropStart = true;
+            continue;
+        }
+        const i = sections.findIndex(s => st(s) <= t && (s.endTime ?? s.end ?? Infinity) > t);
+        if (i < 0) continue;
+        if (Math.abs(st(sections[i]) - t) < 0.05) { sections[i].type = 'drop'; sections[i].isDropStart = true; continue; }
+        const part = { ...sections[i], type: 'drop', isDropStart: true };
+        setStart(part, t);
+        setEnd(sections[i], t);
+        sections.splice(i + 1, 0, part);
+    }
+    return sections;
 }
 
 function openDb(idb) {
