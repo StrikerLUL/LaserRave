@@ -218,33 +218,51 @@
           </div>
         </div>
 
-        <div class="controls-section-label">Kamera &amp; Effekte</div>
+        <div class="controls-section-label">Kamera</div>
         <div class="controls-grid chip-grid">
-            <label class="chip">
+            <label class="chip" title="Die Kamera bewegt sich von selbst zur Musik">
                <input type="checkbox" id="param-autocam"> Auto-Kamera
             </label>
-            <label class="chip">
+            <label class="chip" title="Harte Schnitte zwischen festen Kamera-Positionen wie im Fernsehen">
                <input type="checkbox" id="param-tvmode"> TV-Modus
             </label>
-            <label class="chip">
+            <label class="chip" title="Frei fliegen mit W A S D">
                <input type="checkbox" id="param-dronecam"> Drohne
             </label>
             <label class="chip" title="Show aus Sicht des Publikums auf Augenhöhe (1,75 m)">
                <input type="checkbox" id="param-crowdpov"> Publikumssicht
             </label>
-            <label class="chip">
-               <input type="checkbox" id="param-movingheads" checked> Moving Heads
-            </label>
+        </div>
+
+        <div class="controls-section-label">Publikum &amp; Bühne</div>
+        <div class="controls-grid chip-grid">
             <label class="chip">
                <input type="checkbox" id="param-livecrowd" checked> Publikum
             </label>
-            <label class="chip">
+            <label class="chip" title="Die Leute leuchten in der Farbe der Strahlen, die sie treffen">
                <input type="checkbox" id="param-dynamiccrowd" checked> Dyn. Licht
+            </label>
+            <label class="chip" title="Animierten 3D-DJ hinter dem Pult zeigen">
+               <input type="checkbox" id="param-djavatar" checked> DJ
+            </label>
+            <label class="chip">
+               <input type="checkbox" id="param-movingheads" checked> Moving Heads
             </label>
             <label class="chip">
                <input type="checkbox" id="param-uplights" checked> Bodenlichter
             </label>
             <label class="chip">
+               <input type="checkbox" id="param-weather-rain"> Regen
+            </label>
+            <div class="control-group span-all" id="group-rain-intensity">
+               <label>Regenstärke <span class="val" id="val-rain-intensity">4000</span></label>
+               <input type="range" id="param-rain-intensity" min="2000" max="8000" step="500" value="4000">
+            </div>
+        </div>
+
+        <div class="controls-section-label">Bild-Effekte</div>
+        <div class="controls-grid chip-grid">
+            <label class="chip" title="Strahlen spiegeln sich im Boden">
                <input type="checkbox" id="param-bounce"> Spiegelung
             </label>
             <label class="chip">
@@ -256,30 +274,20 @@
             <label class="chip">
                <input type="checkbox" id="param-fx-flare" checked> Lichthöfe
             </label>
-            <label class="chip">
+            <label class="chip" title="Im Drop wird alles wilder: mehr Glühen, Wackeln, Strobo">
                <input type="checkbox" id="param-peakmode" checked> Peak-Modus
             </label>
             <label class="chip">
                <input type="checkbox" id="param-fx-dof"> Tiefenschärfe
             </label>
-            <label class="chip">
-               <input type="checkbox" id="param-weather-rain"> Regen
-            </label>
-            <label class="chip" title="Animierten 3D-DJ hinter dem Pult zeigen">
-               <input type="checkbox" id="param-djavatar" checked> DJ
-            </label>
-            <div class="control-group span-all" id="group-rain-intensity">
-               <label>Regenstärke <span class="val" id="val-rain-intensity">4000</span></label>
-               <input type="range" id="param-rain-intensity" min="2000" max="8000" step="500" value="4000">
-            </div>
-            <div class="btn-row span-all">
-              <button id="btn-stage-builder" class="btn btn-accent">Bühnen-Editor</button>
-              <button id="btn-midi-panel" class="btn btn-magenta">MIDI</button>
-            </div>
         </div>
 
         <div class="controls-section-label">Bühne &amp; Aufbau</div>
         <div class="controls-grid">
+          <div class="btn-row">
+            <button id="btn-stage-builder" class="btn btn-accent">Bühnen-Editor</button>
+            <button id="btn-midi-panel" class="btn btn-magenta">MIDI</button>
+          </div>
           <div class="control-group">
             <label>Bühnen-Preset / Location</label>
             <select id="param-stage-preset">

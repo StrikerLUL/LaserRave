@@ -3695,6 +3695,7 @@ function updateLEDCanvas(dt, energy, bass, mid, high, isPeakDrop) {
     
     if (customVideoElement && !customVideoElement.paused && !customVideoElement.ended) {
         ledCtx.drawImage(customVideoElement, 0, 0, w, h);
+        features.call('ledOverlay', ledCtx, w, h, frameDelta);
         // Paint physical LED grid mask overlay on top of custom video
         ledCtx.fillStyle = ledPattern;
         ledCtx.fillRect(0, 0, w, h);
@@ -3769,6 +3770,7 @@ function updateLEDCanvas(dt, energy, bass, mid, high, isPeakDrop) {
         ledCtx.fillRect(p.x, p.y, p.size, p.size);
     }
     
+    features.call('ledOverlay', ledCtx, w, h, frameDelta);
     // Paint physical LED grid mask overlay on top of equalizers/ring/particles
     ledCtx.fillStyle = ledPattern;
     ledCtx.fillRect(0, 0, w, h);
@@ -6425,6 +6427,7 @@ function quantizeMotionRate(raw) {
 }
 
 let preDropBlackoutAmt = 0;
+let flashGuard = null; // set each frame by the flashGuard hook (Blitz-Schutz)
 let lightCue = makeLightCue(); // shared state for all non-laser lights (src/FloorLightShow.js)
 /** Colour of floor light i: cue/remote colour, else the lasers' colours, else the theme. */
 function floorLightColor(i, n, hueShift, target) {
@@ -6546,7 +6549,7 @@ function updateTimeline() {
       ctx.strokeStyle = b.isPhraseStart ? 'rgba(255,255,255,0.45)' : b.isDownbeat ? 'rgba(0,255,204,0.45)' : 'rgba(255,255,255,0.15)';
       ctx.beginPath(); ctx.moveTo(x, H); ctx.lineTo(x, H - h); ctx.stroke();
     }
-    for (const c of (songMap.cues || [])) {
+    for (const c of (CFG.cueMarkers ? [] : (songMap.cues || []))) { // with the marker layer on, src/features/cueTimeline.js draws them
       const x = Math.round(c.time * pxPerSec) + 0.5;
       ctx.strokeStyle = 'rgba(255,220,0,0.9)';
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H * 0.6); ctx.stroke();
@@ -7653,7 +7656,11 @@ function animateFrame() {
            ? ((!playing && isSilent) ? 0.25 : 0.0) 
            : (mixedIntensity * CFG.screenBrightness);
        
-       if (videoObj) {
+       // song title / drop countdown on the wall (src/features/ledWallInfo.js): keep it readable
+       const ledHold = features.first('ledHold');
+       if (ledHold) {
+           ledScreenMat.color.setRGB(1.0, 1.0, 1.0);
+       } else if (videoObj) {
            ledScreenMat.color.setRGB(1.0, 1.0, 1.0);
        } else {
            if (CFG.theme === 'dynamic') {
@@ -7672,7 +7679,8 @@ function animateFrame() {
        }
        // 0.4: at full colour the big screen bloomed into a white wall behind
        // the stage and hid the lasers (the "Leinwand-Helligkeit" slider still scales it)
-       ledScreenMat.color.multiplyScalar(0.4 * targetIntensity * (1 - preDropBlackoutAmt * 0.9));
+       if (ledHold) ledScreenMat.color.multiplyScalar(0.45 * Math.max(0.6, CFG.screenBrightness));
+       else ledScreenMat.color.multiplyScalar(0.4 * targetIntensity * (1 - preDropBlackoutAmt * 0.9));
     }
 
     // ── Smooth hue lerp toward targets (circular) ─────────────────
@@ -7793,6 +7801,9 @@ function animateFrame() {
       beatState.speedMult = 1.0; beatState.flashDecay = 0; beatState.strobeOn = true;
       beatState.isBeat = false; beatState.isDownbeat = false; beatState.isPhraseStart = false;
     }
+    // Blitz-Schutz (src/features/flashGuard.js): at most 3 flashes per second
+    flashGuard = features.first('flashGuard');
+    if (flashGuard) beatState.strobeOn = flashGuard.filter(beatState.strobeOn, performance.now() / 1000);
 
     // ── Playlist: beat-matched crossfade into the next song ──────
     const _plan = currentTransitionPlan();
@@ -8161,6 +8172,8 @@ function animateFrame() {
         hue: overrideHue, time: t,
     });
 
+    if (!isOfflineRendering) features.call('lightFrame', lightCue, { dt: frameDelta, isPeakDrop, section, playing });
+
     // ── Floor lights (uplights + pixel tubes) ─────────────────────
     if (floorRig) {
         floorRig.update(lightCue, {
@@ -8217,6 +8230,7 @@ function animateFrame() {
             hueToHex,
             cue: lightCue,
             colorAt: floorLightColor,
+            flashGuard,
             dt: frameDelta,
         });
     }
@@ -8454,6 +8468,8 @@ async function initRenderer() {
             get livePattern() { return livePatternNow; },
             get forcedPattern() { return forcedPatternNow; },
             get playing() { return playing; },
+            get songMap() { return songMap; }, // debug / screenshot scripts
+            get time() { return getPlaybackTime(); },
             /**
              * Live brightness trim for the additive beams, relative to the
              * calibrated BEAM_HDR_SCALE. 1 = as shipped, >1 brighter, <1 dimmer.
@@ -9930,7 +9946,8 @@ setInterval(sendRemoteInfo, 3000);
   const KEY = 'laserrave.collapsed.v1';
   let folded = [];
   try { folded = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { folded = []; }
-  const labelKey = l => (l.textContent || '').trim().slice(0, 60);
+  // without the section icon (src/features/uiShell.js adds it as a .sec-icon span)
+  const labelKey = l => [...l.childNodes].filter(n => !(n.classList && n.classList.contains('sec-icon'))).map(n => n.textContent).join('').trim().slice(0, 60);
   document.querySelectorAll('.controls-section-label').forEach(label => {
     const grid = label.nextElementSibling;
     if (folded.includes(labelKey(label)) && grid && grid.classList.contains('controls-grid')) {
@@ -10067,6 +10084,13 @@ const appHost = {
     cueState.strobe = false;
   },
   outputLatency: () => (audioCtx ? getOutputLatency(audioCtx) : 0),
+  audio: { ctx: () => audioCtx },
+  canvas: () => renderer.domElement,
+  lights: { ambient: ambientLight, sun: sunLight },
+  crowd: () => crowdObjects,
+  lasers: {
+    setVisible: v => { for (const im of [laserCoreIM, laserTubeIM, laserSpotsIM]) if (im) im.visible = !!v; },
+  },
   remoteCount: () => (window.mpSystem && window.mpSystem.remotes ? window.mpSystem.remotes.length : 0),
   ensureMidi: connectMIDI,
   sanitizeCues,
@@ -10078,6 +10102,7 @@ const appHost = {
     setIndex: i => { playlistIndex = i; },
     refresh: updatePlaylistUI,
     next: playNextSong,
+    prepare: preparePlaylistItem,
     play: i => playPlaylistItem(i),
     set: async (items, play) => {
       if (play) await clearPlaylist();
@@ -10099,6 +10124,7 @@ const appHost = {
     position: () => (playing ? getSyncTime() : playbackStartOffset),
     beatPhase: () => getBeatPhase(),
     bpm: localBpm,
+    dropTimes: () => getDropTimes(),
     seek: t => seekTo(t),
     playAt: async t => { if (!audioBuffer) return; playbackStartOffset = Math.max(0, Math.min(t, audioBuffer.duration - 0.1)); if (!playing) await togglePlay(); },
     pause: async () => { if (playing) await togglePlay(); },

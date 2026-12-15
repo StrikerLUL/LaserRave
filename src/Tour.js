@@ -18,7 +18,7 @@ export const TOUR_STEPS = [
 /** Ids inside a panel section that mark it as a "pro" section. */
 export const PRO_SECTION_ANCHORS = [
     'param-performance-tier', 'param-dmx-enabled', 'param-ledbars', 'param-haze', 'param-autocam',
-    'param-pyro', 'param-laserwriter-enable', 'pe-list', 'btn-select-all',
+    'param-pyro', 'param-laserwriter-enable', 'pe-list', 'btn-select-all', 'param-fx-vhs',
 ];
 
 export function shouldShowTour(storage) {

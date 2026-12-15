@@ -656,3 +656,122 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 #playlist-list > div { border-radius: 2px !important; }
 #playlist-list > div[style*="0, 255, 204"] { background: var(--ui-raised) !important; color: #fff !important; }
 #playlist-list > div[style*="0, 255, 204"] * { color: #fff !important; }
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   Bereichsfarben (Dec 2026): every section has its own colour (--sec, set by
+   uiShell.js from src/UiSections.js) and icon, a quick-jump bar sits under the
+   search, and on/off settings are real switches. Before, every section looked
+   the same (one amber accent everywhere).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+#ui-container .controls-section-label,
+#ui-container .controls-grid,
+#ui-container .card { --sec: var(--amber); }
+
+/* Section header: coloured bar, icon tile, title in the section colour */
+#ui-container .controls-section-label {
+  margin-top: 8px;
+  padding: 10px 12px 10px 10px;
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--sec) 55%, #fff);
+  background: color-mix(in srgb, var(--sec) 9%, var(--ui-bg));
+  border-top: 1px solid color-mix(in srgb, var(--sec) 30%, transparent);
+  box-shadow: inset 4px 0 0 var(--sec) !important;
+}
+#ui-container .controls-section-label:hover { background: color-mix(in srgb, var(--sec) 16%, var(--ui-bg)); color: #fff; }
+#ui-container .controls-section-label.collapsed { box-shadow: inset 4px 0 0 color-mix(in srgb, var(--sec) 45%, transparent) !important; color: color-mix(in srgb, var(--sec) 35%, #c9c9cd); }
+#ui-container .controls-section-label .sec-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px; height: 24px;
+  margin-left: 2px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sec) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sec) 45%, transparent);
+  font-size: 0.85rem;
+  letter-spacing: 0;
+  line-height: 1;
+}
+#ui-container .controls-section-label + .controls-grid {
+  background: color-mix(in srgb, var(--sec) 3.5%, var(--ui-panel));
+  box-shadow: inset 4px 0 0 color-mix(in srgb, var(--sec) 28%, transparent), 0 1px 0 var(--ui-line);
+  padding-left: 16px;
+}
+
+/* Colour of the section on its controls */
+#ui-container input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(var(--sec, var(--amber)), var(--sec, var(--amber))) 0 / var(--fill) 100% no-repeat, #2c2d33;
+}
+#ui-container input[type="range"]::-moz-range-progress { background: var(--sec, var(--amber)); }
+#ui-container .chip:has(input:checked)::before { background: var(--sec, var(--amber)); box-shadow: 0 0 6px var(--sec, var(--amber)); }
+#ui-container .chip:has(input:checked) { border-color: color-mix(in srgb, var(--sec) 50%, #000); background: color-mix(in srgb, var(--sec) 12%, var(--ui-raised)); }
+#ui-container .btn-accent { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), inset 0 -2px 0 var(--sec, var(--amber)); }
+#ui-container select:focus,
+#ui-container input[type="text"]:focus,
+#ui-container input[type="number"]:focus { border-color: var(--sec, var(--amber)); }
+
+/* ── Switches: every checkbox outside the chip keys is a real on/off switch ─ */
+#ui-container input[type="checkbox"] {
+  width: 30px; height: 17px;
+  border-radius: 9px;
+  background: #2a2b31;
+  border: 1px solid #000;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: background 0.12s;
+}
+#ui-container input[type="checkbox"]::before {
+  inset: auto;
+  top: 2px; left: 2px;
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: #8a8b93;
+  transition: transform 0.12s, background 0.12s;
+}
+#ui-container input[type="checkbox"]:checked { background: var(--sec, var(--amber)); border-color: color-mix(in srgb, var(--sec, var(--amber)) 60%, #000); }
+#ui-container input[type="checkbox"]:checked::before { background: #fff; transform: translateX(13px); }
+#ui-container .toggle-list { gap: 9px; }
+#ui-container .toggle { min-height: 20px; }
+
+/* ── Quick-jump bar under the search ──────────────────────────────────────── */
+#ui-jump { display: flex; flex-wrap: wrap; gap: 4px; }
+#ui-jump .jump-btn {
+  --sec: var(--amber);
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--sec) 40%, transparent);
+  background: color-mix(in srgb, var(--sec) 10%, transparent);
+  color: color-mix(in srgb, var(--sec) 45%, #fff);
+  font: 600 0.68rem/1.2 inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+#ui-jump .jump-btn:hover { background: color-mix(in srgb, var(--sec) 22%, transparent); color: #fff; }
+#ui-jump .jump-btn.active { background: var(--sec); color: #111; border-color: var(--sec); }
+#ui-jump .jump-icon { font-size: 0.78rem; }
+
+/* ── Extras ───────────────────────────────────────────────────────────────── */
+.setlist-order { display: flex; flex-direction: column; gap: 6px; }
+.pl-tag { font-family: var(--mono); font-size: 0.62rem; color: var(--ui-muted); border: 1px solid var(--ui-line-2); border-radius: 2px; padding: 0 4px; margin-left: 6px; white-space: nowrap; flex: none; }
+
+#cue-marker-layer { position: absolute; left: 0; top: 0; height: 100%; pointer-events: none; z-index: 3; }
+.cue-marker {
+  position: absolute; top: 0;
+  transform: translateX(-50%);
+  min-width: 15px; height: 15px; padding: 0 2px;
+  display: grid; place-items: center;
+  border-radius: 3px 3px 3px 0;
+  background: var(--cue, #ffd400);
+  color: #111;
+  font: 700 10px/1 system-ui, sans-serif;
+  pointer-events: auto;
+  cursor: grab;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  user-select: none;
+  touch-action: none;
+}
+.cue-marker::after { content: ''; position: absolute; left: 50%; top: 15px; width: 1px; height: 60px; background: var(--cue, #ffd400); opacity: 0.7; }
+.cue-marker:hover { filter: brightness(1.2); }
+.cue-marker.dragging { cursor: grabbing; outline: 1px solid #fff; }

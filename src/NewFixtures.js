@@ -174,6 +174,14 @@ export class FixtureManager {
             const elSlider = document.getElementById('param-strobe-intensity');
             const strobeMax = elSlider ? parseInt(elSlider.value) : 50;
 
+            // Blitz-Schutz: a new blinder hit only when the guard allows a flash
+            let blinderGate = 1;
+            if (state.flashGuard && playing) {
+                const wants = (isPeakDrop && (state.kickHit || 0) > 0.35) || (buildUp > 0.7 && (state.snareHit || 0) > 0.35);
+                if (wants && !this._blinderHeld) this._blinderHeld = state.flashGuard.allow(performance.now() / 1000) ? 'on' : 'off';
+                else if (!wants) this._blinderHeld = null;
+                if (this._blinderHeld === 'off') blinderGate = 0;
+            }
             this.strobeBlinderObjects.forEach((sb) => {
                 sb.mesh.visible = isEnabled;
                 if (!isEnabled) return;
@@ -189,7 +197,7 @@ export class FixtureManager {
                 } else if (playing && secPat === 'strobe' && beatState && beatState.strobeOn) {
                     amount = 0.6;
                 }
-                amount *= cue.master;
+                amount *= cue.master * blinderGate;
                 const intensity = strobeMax * amount;
                 sb.mat.emissiveIntensity = intensity;
                 sb.light.intensity = intensity * 8.0;  // lights up the stage on the hit

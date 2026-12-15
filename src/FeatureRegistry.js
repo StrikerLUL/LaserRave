@@ -25,6 +25,10 @@ export const HOOKS = {
     cameraSample: 'first: (songTime) → {pos, target, fov} to drive the camera, or null',
     dmxFixtures: 'call: ({lasers, heads}) before DMX goes out; may lower intensities (safety zones, panic)',
     forceBlackout: 'first: () → true to keep the show dark (panic)',
+    lightFrame: 'call: (lightCue, {dt, isPeakDrop, section, playing}) once per frame after the shared light cue is built',
+    ledOverlay: 'call: (ctx2d, w, h, dt) to draw on top of the LED-wall picture, before the LED-grid mask',
+    ledHold: 'first: () → true while the LED walls show text that must stay readable (no dimming, no tint)',
+    flashGuard: 'first: () → {filter(on, tSec), allow(tSec)} to limit strobe/blinder flashes, or null',
 };
 
 export function createFeatureRegistry({ onError = (id, e) => console.error(`[Feature ${id}]`, e) } = {}) {
