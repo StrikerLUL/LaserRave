@@ -44,7 +44,9 @@ const bars = barTable(map);
 const file = buildShowFile({
     song: { name: nameArg || basename(song), duration, bpm: map.bpm },
     cues,
-    grid: noGrid ? null : gridFromSongMap(map),
+    // the show's own drops (after refinement or --parts), so the app's
+    // pre-drop effects fire where the show has its drops
+    grid: noGrid ? null : { ...gridFromSongMap(map), drops: parts.filter((p, i) => p.type === 'drop' && i > 0 && parts[i - 1].type !== 'drop').map(p => p.start) },
     sections: parts,
     generator: { tool: 'scripts/song-to-show.mjs', style, parts: partsArg || 'auto', seed: seedArg !== null ? +seedArg : null, createdAt: new Date().toISOString() },
 });
