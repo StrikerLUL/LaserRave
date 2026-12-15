@@ -26,6 +26,7 @@ export const CFG = {
   mhIntensity:   1.0,
   mhSpeed:       1.0,
   ulIntensity:   1.0,
+  floorMode:     'auto', // floor lights: auto | chase | fan | pulse | calm (src/FloorLightShow.js)
   spread:        1.2,
   thickness:     1.0,
   tilt:          30,

@@ -291,3 +291,87 @@ export function getPyroLayout(presetKey, stageSize = 'large', preset = null) {
             };
     }
 }
+
+/**
+ * Where the lights on the floor stand, per stage: uplights (beams that shoot
+ * up through the haze), pixel tubes, plus the height of the LED bars and the
+ * ceiling. Before, every stage got the same 70 m row of uplights at z = −28,
+ * which stood inside the walls of the Berghain bunker and far outside the
+ * arena, and the pixel tubes stood inside the LED stage decks.
+ *
+ * @returns {{ uplights: Array<{x,y,z,beamLen,aimOut?}>, tubes: Array<{x,y,z,h}>,
+ *   bars: {y,z,halfW,count}, ceiling: number|null }}
+ */
+export function getFloorRigLayout(presetKey, stageSize = 'large', preset = null, custom = null) {
+    const big = stageSize !== 'small';
+    const row = (n, x0, x1, y, z, beamLen) => Array.from({ length: n }, (_, i) => ({
+        x: n > 1 ? x0 + (i / (n - 1)) * (x1 - x0) : (x0 + x1) / 2, y, z, beamLen,
+    }));
+    const arc = (n, cx, cz, r, y, h, a0 = Math.PI * 0.1, a1 = Math.PI * 0.9) => Array.from({ length: n }, (_, i) => {
+        const a = a0 + (n > 1 ? i / (n - 1) : 0.5) * (a1 - a0);
+        return { x: cx + Math.cos(a) * r, y, z: cz - Math.sin(a) * r * 0.5, h };
+    });
+    const ceiling = preset && preset.bounds && preset.bounds.height ? preset.bounds.height : null;
+
+    if (presetKey === 'custom' && custom && custom.uplights && custom.uplights.length) {
+        return {
+            uplights: custom.uplights.map(u => ({ x: u.position.x, y: u.position.y || 0, z: u.position.z, beamLen: 24 })),
+            tubes: arc(8, 0, -17, 6, 0, 3.5),
+            bars: { y: 10, z: -5, halfW: 28, count: 8 },
+            ceiling: null,
+        };
+    }
+    if (preset && preset.layout && preset.layout.deck) {
+        const d = preset.layout.deck;
+        const djZ = preset.layout.dj ? preset.layout.dj.z : d.z + 3;
+        const half = d.w * 0.44;
+        return {
+            // on the deck, along its back edge, shooting up past the trusses
+            uplights: row(big ? 10 : 6, -half, half, d.h, d.z - d.d / 2 + 1.2, 26),
+            // an arc behind the DJ, standing on the deck
+            tubes: arc(big ? 10 : 6, 0, djZ - 1.5, Math.min(7, d.w * 0.2), d.h, 3.5),
+            bars: { y: 10, z: -5, halfW: Math.min(28, d.w * 0.7), count: 8 },
+            ceiling,
+        };
+    }
+    switch (presetKey) {
+        case 'berghain': // 30 m wide bunker, walls at x = ±15, back wall z = −30, ceiling 5 m
+            return {
+                uplights: row(8, -12, 12, 0, -27.5, 4.6),
+                tubes: arc(8, 0, -17.5, 4.5, 0, 2.6),
+                bars: { y: 4.4, z: -6, halfW: 12, count: 8 },
+                ceiling: 5,
+            };
+        case 'basement': // 8 × 8 m room, ceiling 3 m, DJ at z = −3
+            return {
+                uplights: [
+                    { x: -3.5, y: 0, z: -3.6, beamLen: 2.8 }, { x: 3.5, y: 0, z: -3.6, beamLen: 2.8 },
+                    { x: -3.6, y: 0, z: 3.5, beamLen: 2.8 }, { x: 3.6, y: 0, z: 3.5, beamLen: 2.8 },
+                ],
+                tubes: [-3, -2.2, 2.2, 3].map(x => ({ x, y: 0, z: -3.75, h: 2.2 })),
+                bars: { y: 2.7, z: 0, halfW: 3, count: 4 },
+                ceiling: 3,
+            };
+        case 'arena': { // round centre stage, radius 7 m, platform top y = 1.2
+            const n = big ? 12 : 8;
+            const uplights = [];
+            const tubes = [];
+            for (let i = 0; i < n; i++) {
+                const a = (i / n) * Math.PI * 2;
+                uplights.push({ x: Math.cos(a) * 8.6, y: 0, z: Math.sin(a) * 8.6, beamLen: 22, aimOut: a });
+            }
+            for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+                tubes.push({ x: Math.cos(a) * 6.2, y: 1.2, z: Math.sin(a) * 6.2, h: 3 });
+            }
+            return { uplights, tubes, bars: { y: 12, z: 14, halfW: 20, count: 8 }, ceiling: 25 };
+        }
+        default: // open-air festival: DJ table at z = −15, truss rows z −16 … −28
+            return {
+                uplights: big ? row(10, -18, 18, 0, -25, 30) : row(6, -12, 12, 0, -21, 22),
+                tubes: arc(big ? 10 : 6, 0, -17.5, big ? 7 : 5, 0, 3.5),
+                bars: { y: 10, z: -5, halfW: big ? 28 : 16, count: 8 },
+                ceiling: null,
+            };
+    }
+}
