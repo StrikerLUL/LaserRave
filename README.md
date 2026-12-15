@@ -50,6 +50,9 @@ Videos and photos of the simulator in action are on TikTok:
 | 🔦 **Instanced Moving Heads** | Spring-physics pan/tilt with an ADSR envelope and gobo textures. |
 | 🌑 **Real-Time Shadows** | A pool of shadow-casting spotlights is re-aimed each frame at the brightest active heads, so structures block light instead of glowing through it. Resolution scales down automatically when the frame rate drops. |
 | 🎇 **Bodenlichter (floor lights)** | Uplights with soft beams and light pools plus pixel tubes, placed per stage. They follow the song part (calm intro, chase on the beat in verses, faster chase in build-ups, fan with a wave in drops) and share one light cue with LED bars, blinders and moving heads: same beat grid, blackout and colours as the lasers. Mode select „Bodenlicht-Modus“. |
+| 🪩 **Discokugel** | Mirror ball above the crowd: turns slowly and throws light spots over the floor and the people, bright in calm parts, almost gone in a drop. Switch + brightness in „Bühnenlicht“. |
+| 📱 **Handylichter & Jubel** | In calm parts people hold up phones and lighters; on a drop the crowd cheers (synthesised, quiet under the music, own volume). |
+| 🎆 **Feuerwerk & Sonnenuntergang** | On open-air stages the set starts at sunset and gets darker song by song until night (or a fixed time of day); fireworks go up at the strongest drop of each song, at the end of the playlist or by button. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
 | 🌫️ **Haze & CO₂ Jets** | Volumetric haze plus cryo-jet bursts that fire on drops. |
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
@@ -74,6 +77,12 @@ Videos and photos of the simulator in action are on TikTok:
 | 🌐 **Multiplayer** | Host or join a room over PeerJS to share a session. |
 | 🥽 **VR Mode** | With a WebXR headset (Quest browser, SteamVR + Chrome/Edge) you stand in the crowd in front of the stage. The button only shows up when a headset is available. |
 | 🔊 **Tab Audio** | Use the sound of another browser tab (YouTube, Spotify Web …) as the source, next to the microphone / line-in. Tick *Share tab audio* in the browser's dialog. |
+| 🖥️ **Beamer-Fenster** | A second window with only the show (no buttons) for a projector or second screen; double-click = fullscreen. |
+| ⚠️ **Blitz-Schutz** | Limits strobe and blinder flashes to 3 per second (photosensitive epilepsy limit), also in recorded videos. |
+| ⇅ **Setlist sortieren** | Sorts the playlist after the current song by tempo and key (Camelot wheel); optional automatic re-sort. Every song shows its BPM and key. |
+| 📺 **LED-Wand: Titel & Countdown** | The LED walls show the song name when a song starts and count the last 8 beats down to each drop. |
+| 📋 **Cues in der Timeline** | Cues appear as coloured markers on the waveform: drag to move (snaps to the beat, Shift = free), click to jump, right-click to delete. |
+| 🎨 **Übersichtliche Seitenleiste** | Every area has its own colour and icon, a jump bar under the search leads to each area, and on/off settings are real switches (also new: „Laser an“, „Nebel an“, „Leinwände an“). |
 | 💾 **Autosave** | The session (stage look, custom stage, studio laser settings, unsaved stage-builder draft, loaded songs and position) is saved every few seconds; after a crash or reload a bar offers to restore it. |
 | ↶ **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` (and ↶ ↷ buttons) in the stage builder and the pattern editor. |
 

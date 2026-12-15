@@ -4,9 +4,12 @@
 //  • a search field in the header filters the settings ("/" focuses it)
 //  • "alle zu / auf" button
 //  • sliders get a filled track and a value badge when they have none
+//  • every section gets its own colour + icon (src/UiSections.js) and the
+//    header a quick-jump bar with one coloured button per group
 // Pure helpers live in src/UiShell.js.
 
 import { matchesQuery, sliderPercent, formatSliderValue, sectionKey, COLLAPSED_KEY } from '../UiShell.js';
+import { sectionStyle, groupsFor, GROUPS } from '../UiSections.js';
 
 export const id = 'ui-shell';
 
@@ -17,6 +20,8 @@ export function init(host) { // eslint-disable-line no-unused-vars
     const store = typeof localStorage !== 'undefined' ? localStorage : null;
 
     const labels = () => [...ui.querySelectorAll('.controls-section-label')];
+    // section title without the icon added below (keys for the folded state stay the same)
+    const titleOf = l => [...l.childNodes].filter(n => !(n.classList && n.classList.contains('sec-icon'))).map(n => n.textContent).join('');
     const gridOf = label => {
         const g = label.nextElementSibling;
         return g && g.classList.contains('controls-grid') ? g : null;
@@ -24,7 +29,7 @@ export function init(host) { // eslint-disable-line no-unused-vars
 
     // ── Folding ──
     function saveFolded() {
-        const now = labels().filter(l => l.classList.contains('collapsed')).map(l => sectionKey(l.textContent));
+        const now = labels().filter(l => l.classList.contains('collapsed')).map(l => sectionKey(titleOf(l)));
         try { store && store.setItem(COLLAPSED_KEY, JSON.stringify(now)); } catch (e) { /* private mode */ }
     }
     function setFolded(label, folded) {
@@ -41,9 +46,23 @@ export function init(host) { // eslint-disable-line no-unused-vars
             label.dataset.uiShell = '1';
             label.tabIndex = 0;
             label.setAttribute('role', 'button');
-            if (folded.includes(sectionKey(label.textContent))) setFolded(label, true);
+            if (folded.includes(sectionKey(titleOf(label)))) setFolded(label, true);
             label.setAttribute('aria-expanded', String(!label.classList.contains('collapsed')));
+            const st = sectionStyle(titleOf(label));
+            label.dataset.group = st.group;
+            label.style.setProperty('--sec', st.color);
+            const icon = doc.createElement('span');
+            icon.className = 'sec-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = st.icon;
+            label.prepend(icon);
+            const grid = gridOf(label);
+            if (grid) { grid.style.setProperty('--sec', st.color); grid.dataset.group = st.group; }
         }
+        ui.querySelectorAll('.card:not([data-sec])').forEach(card => {
+            card.dataset.sec = '1';
+            card.style.setProperty('--sec', GROUPS.light.color);
+        });
     }
     decorate();
 
@@ -74,6 +93,52 @@ export function init(host) { // eslint-disable-line no-unused-vars
       <button id="btn-ui-foldall" class="tl-btn" title="Alle Bereiche ein- oder ausklappen">⇕</button>`;
     const tabs = header && header.querySelector('.mode-tabs');
     if (tabs) tabs.after(tools); else if (header) header.appendChild(tools);
+
+    // ── Quick-jump bar: one coloured button per group of sections ──
+    const jump = doc.createElement('nav');
+    jump.id = 'ui-jump';
+    jump.setAttribute('aria-label', 'Zu einem Bereich springen');
+    tools.after(jump);
+    const visibleLabels = () => {
+        const panel = activePanel();
+        return labels().filter(l => (panel.contains(l) || l.closest('.side-section')) && getComputedStyle(l).display !== 'none');
+    };
+    function buildJump() {
+        const ls = visibleLabels();
+        const groups = groupsFor(ls.map(l => titleOf(l)));
+        const key = groups.join(',');
+        if (jump.dataset.key === key) return;
+        jump.dataset.key = key;
+        jump.innerHTML = '';
+        for (const g of groups) {
+            const b = doc.createElement('button');
+            b.type = 'button';
+            b.className = 'jump-btn';
+            b.dataset.group = g;
+            b.style.setProperty('--sec', GROUPS[g].color);
+            b.title = 'Zu „' + GROUPS[g].label + '“ springen';
+            b.innerHTML = `<span class="jump-icon" aria-hidden="true">${GROUPS[g].icon}</span><span>${GROUPS[g].label}</span>`;
+            jump.appendChild(b);
+        }
+    }
+    jump.addEventListener('click', e => {
+        const b = e.target.closest('.jump-btn');
+        if (!b) return;
+        const own = visibleLabels().filter(l => l.dataset.group === b.dataset.group);
+        if (!own.length) return;
+        if (search.value) { search.value = ''; runSearch(); }
+        own.forEach(l => setFolded(l, false));
+        saveFolded();
+        const top = own[0].getBoundingClientRect().top - ui.getBoundingClientRect().top;
+        ui.scrollTo({ top: ui.scrollTop + top - header.offsetHeight - 2, behavior: 'smooth' });
+    });
+    function markActive() {
+        const limit = ui.getBoundingClientRect().top + header.offsetHeight + 8;
+        let cur = null;
+        for (const l of visibleLabels()) { if (l.getBoundingClientRect().top <= limit) cur = l.dataset.group; }
+        jump.querySelectorAll('.jump-btn').forEach(b => b.classList.toggle('active', b.dataset.group === cur));
+    }
+    ui.addEventListener('scroll', markActive, { passive: true });
     const search = tools.querySelector('#ui-search');
     const empty = doc.createElement('div');
     empty.id = 'ui-search-empty';
@@ -149,8 +214,10 @@ export function init(host) { // eslint-disable-line no-unused-vars
         if (e.key === 'Escape') { search.value = ''; runSearch(); search.blur(); }
     });
     search.addEventListener('keyup', e => e.stopPropagation());
-    doc.getElementById('tab-live')?.addEventListener('click', () => setTimeout(runSearch, 0));
-    doc.getElementById('tab-studio')?.addEventListener('click', () => setTimeout(runSearch, 0));
+    const afterTab = () => setTimeout(() => { runSearch(); decorate(); buildJump(); markActive(); }, 0);
+    doc.getElementById('tab-live')?.addEventListener('click', afterTab);
+    doc.getElementById('tab-studio')?.addEventListener('click', afterTab);
+    doc.getElementById('btn-ui-level')?.addEventListener('click', afterTab);
     doc.addEventListener('keydown', e => {
         if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = doc.activeElement && doc.activeElement.tagName;
@@ -191,11 +258,12 @@ export function init(host) { // eslint-disable-line no-unused-vars
         for (const r of sliders.keys()) paint(r);
     }
     paintAll();
+    buildJump();
     ui.addEventListener('input', e => { if (e.target.type === 'range') paint(e.target); });
     // values also change from MIDI, presets, the phone remote …
-    setInterval(paintAll, 500);
+    setInterval(() => { paintAll(); decorate(); buildJump(); }, 500);
 
     return {
-        refresh: () => { decorate(); paintAll(); },
+        refresh: () => { decorate(); paintAll(); buildJump(); },
     };
 }
