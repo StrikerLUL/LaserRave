@@ -49,7 +49,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 💡 **Instanced Laser Fixtures** | Front, twin, side, surround, corner, aerial and dancefloor formations with zone-aware choreography. Beams stop at trusses, screens and the floor and fade out softly into the haze. |
 | 🔦 **Instanced Moving Heads** | Spring-physics pan/tilt with an ADSR envelope and gobo textures. |
 | 🌑 **Real-Time Shadows** | A pool of shadow-casting spotlights is re-aimed each frame at the brightest active heads, so structures block light instead of glowing through it. Resolution scales down automatically when the frame rate drops. |
-| 🎇 **Up-Lights & Wash** | Stage wash lights react to mix energy and section type. |
+| 🎇 **Bodenlichter (floor lights)** | Uplights with soft beams and light pools plus pixel tubes, placed per stage. They follow the song part (calm intro, chase on the beat in verses, faster chase in build-ups, fan with a wave in drops) and share one light cue with LED bars, blinders and moving heads: same beat grid, blackout and colours as the lasers. Mode select „Bodenlicht-Modus“. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
 | 🌫️ **Haze & CO₂ Jets** | Volumetric haze plus cryo-jet bursts that fire on drops. |
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
@@ -89,7 +89,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 💡 **Heads** | Toggle moving head fixtures |
 | 🕺 **Crowd** | Toggle the animated crowd |
 | 👥 **Dynamic Light** | Volumetric per-person crowd lighting vs. flat silhouettes |
-| 🎇 **Up-Lights** | Toggle wash up-lights |
+| 🎇 **Bodenlichter** | Toggle floor lights (uplights) |
 | 🪞 **Bounce** | Ray-bounce reflections off the mirror floor |
 | 📼 **VHS FX** | RGB chromatic shift + film grain |
 | 🌪️ **Blur FX** | After-image motion trail |

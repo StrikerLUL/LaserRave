@@ -1,5 +1,19 @@
 import * as THREE from 'three';
+import { makeLightCue, floorLightFrame } from './FloorLightShow.js';
+import { createSheetBeamMaterial } from './BeamMaterials.js';
 
+const TAU = Math.PI * 2;
+
+/**
+ * LED bars, strobe blinders and kinetic lights.
+ * (The pixel tubes moved to src/FloorLightRig.js together with the uplights.)
+ *
+ * All of them read the shared light cue (src/FloorLightShow.js): same song
+ * part, same beat grid, same blackout and same colours as lasers and floor
+ * lights. Before, the LED bars switched looks every 5 seconds, chased at a
+ * fixed speed, jumped to random colours on kicks and kept shining during a
+ * blackout; their 30 m beam planes went straight through the floor.
+ */
 export class FixtureManager {
     constructor(scene, CFG) {
         this.scene = scene;
@@ -8,47 +22,54 @@ export class FixtureManager {
         this.ledBarObjects = [];
         this.strobeBlinderObjects = [];
         this.kineticLightObjects = [];
-        this.pixelTubeObjects = [];
 
         this.ledBarsEnabled = true;
         this.strobeBlindersEnabled = true;
         this.kineticLightsEnabled = true;
-        this.pixelTubesEnabled = true;
+
+        // stage dependent (applyLayout): bar row, ceiling of indoor stages
+        this.layout = { bars: { y: 10, z: -5, halfW: 28, count: 8 }, ceiling: null };
+        this._col = new THREE.Color();
     }
 
     initAll() {
         this.initLedBars();
         this.initStrobeBlinders();
         this.initKineticLights();
-        this.initPixelTubes();
+    }
+
+    /** Re-places everything for a stage (getFloorRigLayout from src/StageLayouts.js). */
+    applyLayout(layout) {
+        if (!layout) return;
+        this.layout = { bars: layout.bars || this.layout.bars, ceiling: layout.ceiling ?? null };
+        this.initAll();
     }
 
     initLedBars() {
-        this.ledBarObjects.forEach(lb => this.scene.remove(lb.group));
+        this.ledBarObjects.forEach(lb => { this.scene.remove(lb.group); lb.beamMat.dispose(); lb.mat.dispose(); });
         this.ledBarObjects.length = 0;
 
-        const count = 8;
-        const geo = new THREE.BoxGeometry(4, 0.4, 0.4);
-        for (let i=0; i<count; i++) {
-            const x = -28 + (i/(count-1))*56;
+        const { y, z, halfW, count } = this.layout.bars;
+        const barW = Math.min(4, (halfW * 2) / Math.max(1, count) * 0.6);
+        const geo = new THREE.BoxGeometry(barW, 0.3, 0.3);
+        // the light sheet ends at the floor instead of 20 m below it
+        const len = y * 1.05;
+        const beamGeo = new THREE.PlaneGeometry(barW * 1.2, len);
+        beamGeo.translate(0, -len / 2, 0);
+        for (let i = 0; i < count; i++) {
+            const x = count > 1 ? -halfW + (i / (count - 1)) * halfW * 2 : 0;
             const group = new THREE.Group();
-            group.position.set(x, 10, -5);
-            
-            const mat = new THREE.MeshStandardMaterial({color: 0x000000, emissive: 0x000000, roughness: 0.2});
-            const mesh = new THREE.Mesh(geo, mat);
-            group.add(mesh);
-            
-            const beamGeo = new THREE.PlaneGeometry(4, 30);
-            beamGeo.translate(0, -15, 0); 
-            const beamMat = new THREE.MeshBasicMaterial({
-                color: 0xffffff, transparent: true, opacity: 0.15, 
-                blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
-            });
-            const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-            group.add(beamMesh);
+            group.position.set(x, y, z);
+
+            const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x000000, roughness: 0.2 });
+            group.add(new THREE.Mesh(geo, mat));
+
+            const beamMat = createSheetBeamMaterial(0.32);
+            const beam = new THREE.Mesh(beamGeo, beamMat);
+            group.add(beam);
 
             this.scene.add(group);
-            this.ledBarObjects.push({ group, mat, beamMat, startX: x });
+            this.ledBarObjects.push({ group, mat, beamMat, startX: x, level: 0 });
         }
     }
 
@@ -56,22 +77,26 @@ export class FixtureManager {
         this.strobeBlinderObjects.forEach(sb => this.scene.remove(sb.mesh));
         this.strobeBlinderObjects.length = 0;
 
+        const ceil = this.layout.ceiling;
+        const low = ceil !== null && ceil < 8;
         const count = 4;
-        const geo = new THREE.BoxGeometry(4.0, 2.0, 0.5);
-        for (let i=0; i<count; i++) {
-            const x = -18 + (i/(count-1))*36;
-            const mat = new THREE.MeshStandardMaterial({color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.1});
+        const geo = new THREE.BoxGeometry(low ? 2.0 : 4.0, low ? 1.0 : 2.0, 0.5);
+        const y = low ? ceil - 0.8 : 7;
+        const half = Math.min(18, this.layout.bars.halfW * 0.7);
+        for (let i = 0; i < count; i++) {
+            const x = -half + (i / (count - 1)) * half * 2;
+            const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.1 });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x, 7, -6);
-            
+            mesh.position.set(x, y, low ? this.layout.bars.z - 2 : -6);
+
             // Real light source to illuminate stage
             const light = new THREE.PointLight(0xffffff, 0, 150, 1.5);
             mesh.add(light);
-            
+
             // Fake glare/flare plane
-            const glareGeo = new THREE.PlaneGeometry(35, 35);
+            const glareGeo = new THREE.PlaneGeometry(low ? 12 : 35, low ? 12 : 35);
             const glareMat = new THREE.MeshBasicMaterial({
-                color: 0xffffff, transparent: true, opacity: 0.0, 
+                color: 0xffffff, transparent: true, opacity: 0.0,
                 blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
             });
             const glareMesh = new THREE.Mesh(glareGeo, glareMat);
@@ -87,98 +112,59 @@ export class FixtureManager {
         this.kineticLightObjects.forEach(kl => this.scene.remove(kl.mesh));
         this.kineticLightObjects.length = 0;
 
-        const count = 20;
-        const geo = new THREE.SphereGeometry(0.8, 16, 16);
-        for(let i=0; i<count; i++) {
-            const x = -25 + (i/(count-1))*50;
-            // Spread z from -10 to 10
-            const z = -10 + (Math.random() * 20);
-            const mat = new THREE.MeshStandardMaterial({color: 0x000000, emissive: 0x000000});
+        const ceil = this.layout.ceiling;
+        // kinetic balls hang 12 m high; in low rooms right under the ceiling, with less travel
+        const baseY = ceil !== null ? Math.min(12, ceil - 1.0) : 12;
+        const travel = ceil !== null ? Math.min(4, Math.max(0.3, (ceil - 1.5) / 3)) : 4;
+        const half = Math.min(25, this.layout.bars.halfW);
+        const count = ceil !== null && ceil < 4 ? 8 : 20;
+        const r = ceil !== null && ceil < 4 ? 0.25 : 0.8;
+        const geo = new THREE.SphereGeometry(r, 16, 16);
+        for (let i = 0; i < count; i++) {
+            const x = -half + (i / (count - 1)) * half * 2;
+            // deterministic spread in z (was random: every reload looked different)
+            const z = this.layout.bars.z - 5 + ((i * 7) % 11) / 10 * 10 * Math.min(1, half / 20);
+            const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x000000 });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x, 15, z);
+            mesh.position.set(x, baseY, z);
             this.scene.add(mesh);
-            this.kineticLightObjects.push({ mesh, mat, baseX: x, baseZ: z, startOffset: i * 0.4 });
-        }
-    }
-
-    initPixelTubes() {
-        this.pixelTubeObjects.forEach(pt => this.scene.remove(pt.mesh));
-        this.pixelTubeObjects.length = 0;
-
-        const count = 10;
-        const geo = new THREE.CylinderGeometry(0.08, 0.08, 3.5, 8);
-        for (let i=0; i<count; i++) {
-            const angle = (i/(count-1)) * Math.PI; 
-            const radius = 6;
-            const x = Math.cos(angle) * radius;
-            const z = -20 + Math.sin(angle) * radius * 0.5;
-            const mat = new THREE.MeshBasicMaterial({color: 0x000000});
-            const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x, 1.75, z);
-            this.scene.add(mesh);
-            this.pixelTubeObjects.push({ mesh, mat, index: i });
+            this.kineticLightObjects.push({ mesh, mat, baseX: x, baseZ: z, baseY, travel, startOffset: i * 0.4 });
         }
     }
 
     update(state) {
-        const { t, energy, bass, kick, isSilent, isPeakDrop, buildUp, secPat, beatState, hasVideoColor, videoBaseHue, sectionLaserHues, playing, hueToHex } = state;
-        const globalCols = this.CFG.themes[this.CFG.theme] || [0xffffff];
+        const { energy, isSilent, isPeakDrop, buildUp, secPat, beatState, playing } = state;
+        const cue = state.cue || makeLightCue({ playing, isSilent, energy, buildUp, isPeakDrop, beat: (state.t || 0) * 2, time: state.t || 0 });
+        const dt = state.dt || 1 / 60;
+        const col = this._col;
+        const colorAt = state.colorAt || ((i, n, s, target) => target.set((this.CFG.themes[this.CFG.theme] || [0xffffff])[i % (this.CFG.themes[this.CFG.theme] || [1]).length]));
+        const kFall = 1 - Math.exp(-dt * 10);
+        const kMove = 1 - Math.exp(-dt * 6);
 
         if (this.ledBarObjects.length > 0) {
             const elToggle = document.getElementById('param-ledbars');
             const isEnabled = elToggle ? elToggle.checked : true;
-            
-            const phase = Math.floor(t / 5) % 3; // Switch animation modes every 5 seconds
-            
+            const n = this.ledBarObjects.length;
+
             this.ledBarObjects.forEach((lb, i) => {
                 lb.group.visible = isEnabled;
                 if (!isEnabled) return;
-                
-                // Complex rotation logic
-                let targetRotX = 0;
-                let targetRotY = 0;
-                
-                if (phase === 0) {
-                    targetRotX = Math.sin(t * 2.0) * (energy * 2.0); // Sweep together
-                } else if (phase === 1) {
-                    targetRotX = Math.sin(t * 4.0 + i * 0.5) * (energy * 2.5); // Wave pattern
-                } else {
-                    targetRotX = Math.sin(t * 1.5 + i) * energy; // Chaos
-                    if (kick > 0.8) targetRotX += (Math.random() - 0.5) * 2.5; // Snap on kicks
-                }
-                
-                targetRotY = Math.sin(t * 1.0 + i * 0.2) * 0.4; // Pan
-                
-                // Smooth interpolation for snappy but fluid movement
-                lb.group.rotation.x += (targetRotX - lb.group.rotation.x) * 0.15;
-                lb.group.rotation.y += (targetRotY - lb.group.rotation.y) * 0.1;
 
-                // Chase effect
-                const chase = (t * 12 + i) % this.ledBarObjects.length;
-                const isChase = Math.abs(chase - this.ledBarObjects.length / 2) < 1.5;
+                // Same look as the floor lights (chase in verses, fan in drops …),
+                // mirrored: the bars hang from above and swing over the crowd.
+                const f = floorLightFrame(i, n, cue, { mode: this.CFG.floorMode || 'auto', intensity: 1 });
+                lb.level = f.level > lb.level ? f.level : lb.level + (f.level - lb.level) * kFall;
+                const swing = cue.part === 'drop' ? Math.sin(TAU * cue.bar * 0.5 + i * 0.6) * 0.35
+                    : cue.part === 'idle' ? 0.15 : Math.sin(TAU * cue.bar * 0.25 + i * 0.4) * 0.2;
+                lb.group.rotation.x += (swing - lb.group.rotation.x) * kMove;
+                lb.group.rotation.z += (f.pan * 0.8 - lb.group.rotation.z) * kMove;
 
-                let intensity = playing ? (energy * 2.0 + bass * 1.5) : 0;
-                if (isChase && playing) intensity += 2.5;
-                if (isSilent) intensity = 0;
-                if (beatState.isBeat && energy > 0.4) intensity += 3.0; // Flash heavily on beat
-                
-                let hHex = globalCols[i % globalCols.length];
-                if (this.CFG.theme === 'dynamic') {
-                    const hueOffset = (kick > 0.7) ? (Math.random() * 40) : 0; // Jump color on kick
-                    const bh = ((hasVideoColor && videoBaseHue !== null ? videoBaseHue : (sectionLaserHues && sectionLaserHues[0] ? sectionLaserHues[0] : 0)) + t*20 + i*30 + hueOffset) % 360;
-                    if(hueToHex) hHex = hueToHex(bh, 0.95, 0.5);
-                }
-                
-                lb.mat.color.setHex(hHex);
-                lb.mat.emissive.setHex(hHex);
-                lb.mat.emissiveIntensity = intensity * 3.0;
-                lb.beamMat.color.setHex(hHex);
-                lb.beamMat.opacity = intensity * 0.3;
-                
-                if (playing && secPat === 'strobe' && !beatState.strobeOn) {
-                     lb.mat.emissiveIntensity = 0;
-                     lb.beamMat.opacity = 0;
-                }
+                colorAt(i + 1, n, f.hueShift, col);
+                lb.mat.color.copy(col);
+                lb.mat.emissive.copy(col);
+                lb.mat.emissiveIntensity = 0.2 + lb.level * 4.0;
+                lb.beamMat.uniforms.uColor.value.copy(col);
+                lb.beamMat.uniforms.uLevel.value = lb.level;
             });
         }
 
@@ -187,23 +173,23 @@ export class FixtureManager {
             const isEnabled = elToggle ? elToggle.checked : true;
             const elSlider = document.getElementById('param-strobe-intensity');
             const strobeMax = elSlider ? parseInt(elSlider.value) : 50;
-            
+
             this.strobeBlinderObjects.forEach((sb) => {
                 sb.mesh.visible = isEnabled;
                 if (!isEnabled) return;
 
-                // Blinders hit on the drums now: on every kick in the drop, on
-                // the snares in a build-up. They used to flicker randomly in 70 %
-                // of all frames of a drop, which turned the picture into a white wall.
+                // Blinders hit on the drums: on every kick in the drop, on
+                // the snares in a build-up, never during a blackout.
                 const kh = state.kickHit || 0, sh = state.snareHit || 0;
                 let amount = 0;
                 if (playing && isPeakDrop) {
                     amount = kh > 0.35 ? kh : 0;
                 } else if (playing && buildUp > 0.7) {
                     amount = sh > 0.35 ? sh * 0.6 : 0;
-                } else if (playing && secPat === 'strobe' && beatState.strobeOn) {
+                } else if (playing && secPat === 'strobe' && beatState && beatState.strobeOn) {
                     amount = 0.6;
                 }
+                amount *= cue.master;
                 const intensity = strobeMax * amount;
                 sb.mat.emissiveIntensity = intensity;
                 sb.light.intensity = intensity * 8.0;  // lights up the stage on the hit
@@ -214,57 +200,25 @@ export class FixtureManager {
         if (this.kineticLightObjects.length > 0) {
             const elToggle = document.getElementById('param-kinetics');
             const isEnabled = elToggle ? elToggle.checked : true;
+            const n = this.kineticLightObjects.length;
 
             this.kineticLightObjects.forEach((kl, i) => {
                 kl.mesh.visible = isEnabled;
                 if (!isEnabled) return;
 
-                const yOffset = Math.sin(t * 1.5 + kl.startOffset) * 4.0;
-                kl.mesh.position.y = 12 + yOffset - (kick * 2.0); 
-                
-                let intensity = playing ? (energy * 1.5 + 0.5) : 0.5;
-                if (isSilent) intensity = 0;
-                
-                let hHex = globalCols[(i+1) % globalCols.length];
-                if (this.CFG.theme === 'dynamic') {
-                    const bh = ((hasVideoColor && videoBaseHue !== null ? videoBaseHue : (sectionLaserHues && sectionLaserHues[0] ? sectionLaserHues[0] : 0)) + t*8 + i*25) % 360;
-                    if(hueToHex) hHex = hueToHex(bh, 0.95, 0.5);
-                }
+                // a wave that runs through the row once every two bars, dips on the kick
+                const wave = Math.sin(TAU * cue.bar * 0.5 + kl.startOffset);
+                kl.mesh.position.y = kl.baseY + wave * kl.travel - cue.kick * kl.travel * 0.4;
 
-                kl.mat.color.setHex(hHex);
-                kl.mat.emissive.setHex(hHex);
+                let intensity = cue.part === 'idle' ? 0.5
+                    : cue.part === 'silent' ? 0
+                    : 0.4 + cue.energy * 1.1 + cue.kick * 0.5;
+                intensity *= cue.master;
+
+                colorAt(i + 2, n, 0, col);
+                kl.mat.color.copy(col);
+                kl.mat.emissive.copy(col);
                 kl.mat.emissiveIntensity = intensity * 3.0;
-            });
-        }
-
-        if (this.pixelTubeObjects.length > 0) {
-            const elToggle = document.getElementById('param-pixeltubes');
-            const isEnabled = elToggle ? elToggle.checked : true;
-
-            this.pixelTubeObjects.forEach((pt, i) => {
-                pt.mesh.visible = isEnabled;
-                if (!isEnabled) return;
-
-                const chase = (t * 12 + pt.index) % this.pixelTubeObjects.length;
-                const distance = Math.abs(chase - (this.pixelTubeObjects.length / 2));
-                
-                let intensity = playing ? (1.0 - distance * 0.2) : 0;
-                intensity = Math.max(0, intensity) + (bass * 0.8);
-                if (isSilent) intensity = 0;
-
-                let hHex = globalCols[i % globalCols.length];
-                if (this.CFG.theme === 'dynamic') {
-                    const bh = ((hasVideoColor && videoBaseHue !== null ? videoBaseHue : (sectionLaserHues && sectionLaserHues[0] ? sectionLaserHues[0] : 0)) + t*10 + i*30) % 360;
-                    if(hueToHex) hHex = hueToHex(bh, 0.95, 0.5);
-                }
-                
-                const colObj = new THREE.Color(hHex);
-                if (intensity > 0) {
-                    colObj.multiplyScalar(intensity * 2.0);
-                    pt.mat.color.copy(colObj);
-                } else {
-                    pt.mat.color.setHex(0x000000);
-                }
             });
         }
     }

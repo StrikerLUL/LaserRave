@@ -26,6 +26,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RGBShiftShader } from 'three/examples/jsm/shaders/RGBShiftShader.js';
 import { Multiplayer } from './Multiplayer.js';
 import { FixtureManager } from './NewFixtures.js';
+import { FloorLightRig } from './FloorLightRig.js';
+import { makeLightCue, fixtureHue } from './FloorLightShow.js';
 // Removed Reflector due to WebGPU incompatibility
 
 import { computeFormationPositions } from './utils/formations.js';
@@ -55,7 +57,7 @@ import {
     createProceduralGrassTexture,
     createNeonSign
 } from './StagePresets.js';
-import { createScreenGeometry, getPyroLayout } from './StageLayouts.js';
+import { createScreenGeometry, getPyroLayout, getFloorRigLayout } from './StageLayouts.js';
 import {
     CAMERA_RULES,
     getCameraBounds,
@@ -1950,7 +1952,6 @@ initPyroSystems();
 const laserObjects = [];
 const movingHeadObjects = [];
 const crowdObjects = [];
-const upLightObjects = [];
 
 let movingHeadsEnabled = true;
 let peakModeEnabled = true;
@@ -2770,77 +2771,17 @@ function updateCrowdLighting(dt) {
     }
 }
 
+// Floor lights (uplights + pixel tubes): meshes in src/FloorLightRig.js,
+// behaviour in src/FloorLightShow.js, positions per stage in src/StageLayouts.js.
+let floorRig = null;
 function initUpLights() {
-    // Clear old uplights
-    upLightObjects.forEach(ul => {
-        if (ul.mesh) scene.remove(ul.mesh);
-    });
-    upLightObjects.length = 0;
-    
-    if (!upLightsEnabled) return;
-
+    if (!floorRig) floorRig = new FloorLightRig(scene);
     const presetKey = CFG.stagePreset || 'openair';
-    
-    const beamLen = 35;
-    const beamGeo = new THREE.CylinderGeometry(4.0, 0.1, beamLen, 12, 1, true);
-    beamGeo.translate(0, beamLen / 2, 0); // Origin at base of cylinder
-    beamGeo.rotateX(Math.PI / 20); // Tilt slightly forward for a great volumetric look
-    
-    const baseGeo = new THREE.CylinderGeometry(0.5, 0.6, 0.4, 8);
-
-    let slots = [];
-    if (presetKey === 'custom' && compiledCustomLayout && compiledCustomLayout.uplights && compiledCustomLayout.uplights.length > 0) {
-        slots = compiledCustomLayout.uplights.map(u => ({ x: u.position.x, y: u.position.y || 0.2, z: u.position.z }));
-    } else if (presetKey === 'basement') {
-        slots = [{ x: -3, y: 0.2, z: -3.5 }, { x: 3, y: 0.2, z: -3.5 }];
-    } else {
-        const count = 10;
-        for (let i = 0; i < count; i++) {
-            slots.push({
-                x: -35 + (i / (count - 1)) * 70,
-                y: 0.2,
-                z: -28
-            });
-        }
-    }
-    
-    for (let i = 0; i < slots.length; i++) {
-        const slot = slots[i];
-        const group = new THREE.Group();
-        group.position.set(slot.x, slot.y, slot.z);
-        
-        // Emissive lens / fixture base
-        const lensMat = new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            emissive: 0xffffff,
-            emissiveIntensity: 1.0,
-            roughness: 0.5
-        });
-        const fixtureMesh = new THREE.Mesh(baseGeo, lensMat);
-        group.add(fixtureMesh);
-        
-        // Volumetric beam cylinder
-        const mat = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.06,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            side: THREE.DoubleSide
-        });
-        const beamMesh = new THREE.Mesh(beamGeo, mat);
-        beamMesh.position.y = 0.2;
-        group.add(beamMesh);
-        
-        scene.add(group);
-        
-        upLightObjects.push({
-            mesh: group,
-            mat: mat,
-            lensMat: lensMat,
-            adsrState: 0
-        });
-    }
+    const layout = getFloorRigLayout(presetKey, CFG.stageSize, STAGE_PRESETS[presetKey] || null,
+        presetKey === 'custom' ? compiledCustomLayout : null);
+    const tubesEl = document.getElementById('param-pixeltubes');
+    floorRig.build(layout, { uplights: upLightsEnabled, tubes: tubesEl ? tubesEl.checked : true });
+    if (newFixtures) newFixtures.applyLayout(layout);
 }
 
 function getTextPaths(text) {
@@ -3836,7 +3777,6 @@ function updateLEDCanvas(dt, energy, bass, mid, high, isPeakDrop) {
 }
 
 initCrowd();
-initUpLights();
 createHaze();
 initConfetti();
 initFogSimulation();
@@ -3844,6 +3784,7 @@ initLaserSpots();
 initLaserWriter();
 newFixtures = new FixtureManager(scene, CFG);
 newFixtures.initAll();
+initUpLights(); // after newFixtures: also places the LED bars for the stage
 syncScreenFxStyles();
 
 const minimapCanvas = document.getElementById('minimap');
@@ -5614,6 +5555,7 @@ document.getElementById('param-uplights').addEventListener('change', e => {
   upLightsEnabled = e.target.checked;
   initUpLights();
 });
+document.getElementById('param-pixeltubes')?.addEventListener('change', () => initUpLights());
 const elUlIntensity = document.getElementById('param-ul-intensity');
 if(elUlIntensity) elUlIntensity.addEventListener('input', e => { CFG.ulIntensity = +e.target.value; });
 document.getElementById('param-bounce').addEventListener('change', e => raybounceEnabled = e.target.checked);
@@ -5993,6 +5935,7 @@ document.getElementById('param-stage-size').addEventListener('change', e => {
     initLasers(newLaserCount);
     initMovingHeads(newMhCount);
     initPyroSystems();
+    initUpLights();
 });
 
 document.getElementById('param-formation').addEventListener('change', e => {
@@ -6482,6 +6425,16 @@ function quantizeMotionRate(raw) {
 }
 
 let preDropBlackoutAmt = 0;
+let lightCue = makeLightCue(); // shared state for all non-laser lights (src/FloorLightShow.js)
+/** Colour of floor light i: cue/remote colour, else the lasers' colours, else the theme. */
+function floorLightColor(i, n, hueShift, target) {
+  if (lightCue.hue === null && CFG.theme !== 'dynamic') {
+    const cols = CFG.themes[CFG.theme] || [0xffffff];
+    const k = (i + (hueShift ? Math.ceil(cols.length / 2) : 0)) % cols.length;
+    return target.set(cols[k]);
+  }
+  return target.setHSL(fixtureHue(i, lightCue, sectionLaserHues, hueShift) / 360, 0.95, 0.5);
+}
 let _dropTimesCache = { map: null, times: [] };
 let _cueListFor = null; // songMap the cue list panel currently shows
 function getDropTimes() {
@@ -6733,7 +6686,8 @@ function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick, isPea
         dummy.scale.set(1, 1, 1);
 
         stepHead(hs, i, hp, kick, energy, beatState.isTransient);
-        const mhOp = headOpacity(hs, _headOpCtx);
+        // blackout (remote, cue, panic, the dark beat before a drop) darkens the heads too
+        const mhOp = headOpacity(hs, _headOpCtx) * (1 - preDropBlackoutAmt * 0.97);
 
         // ── Matrices (always absolute — no accumulation drift) ─────────
         // 1. Base housing (sits on truss)
@@ -8192,61 +8146,31 @@ function animateFrame() {
             }
         });
     }
-    // ── Up-Lights Update (Wash Lights) ─────────────────────────
-    if (upLightsEnabled && upLightObjects.length > 0) {
-        upLightObjects.forEach((ul, i) => {
-            let ulOp = 0;
-            // Base intensity
-            if (!playing) {
-                ulOp = 0.5 * CFG.ulIntensity;
-                ul.mat.color.setHex(0xffffff);
-                ul.lensMat.emissive.setHex(0xffffff);
-            } else {
-                // ADSR decay for sharp on/off beat flashes
-                ul.adsrState = ul.adsrState || 0;
-                if (beatState.isTransient || (beatState.isBeat && energy > 0.5) || (isPeakDrop && Math.random() > 0.4)) {
-                    ul.adsrState = 1.0;
-                } else {
-                    ul.adsrState = ul.adsrState * (isPeakDrop ? 0.3 : 0.85); // Extreme blinking on peak
-                }
-                
-                ulOp = ul.adsrState * CFG.ulIntensity * (isSilent ? 0 : 1.0);
-                if (section && section.type === 'intro') {
-                    ulOp = 0.25 * CFG.ulIntensity; // constant gentle glow, no beat blinking
-                } else if (section && section.type === 'outro') {
-                    ulOp = 0.15 * CFG.ulIntensity; // fade out up-lights in outro
-                }
-                
-                if (playing && songMap && sectionLaserHues[0] !== undefined) {
-                    let hHex;
-                    if (CFG.theme === 'dynamic') {
-                        const currentBaseHue = (hasVideoColor && videoBaseHue !== null) ? videoBaseHue : sectionLaserHues[0];
-                        // Cycle colors with slight shift
-                        const bh = (currentBaseHue + t*5 + i * 20) % 360;
-                        hHex = hueToHex(bh, 0.95, 0.4);
-                    } else {
-                        const cols = CFG.themes[CFG.theme];
-                        hHex = cols[(i+2) % cols.length];
-                    }
-                    ul.mat.color.setHex(hHex);
-                    ul.lensMat.emissive.setHex(hHex);
-                }
-            }
-            
-            // Subtle rotation for volumetric illusion
-            ul.mesh.rotation.y += 0.6 * frameDelta;
-            
-            // Strobe effect checking
-            if (playing && secPat === 'strobe' && !beatState.strobeOn) {
-                ul.mat.opacity = 0;
-                ul.lensMat.emissiveIntensity = 0;
-            } else {
-                ul.mat.opacity = ulOp * 0.12; 
-                ul.lensMat.emissiveIntensity = ulOp * 1.5;
-            }
+    // ── Light cue: one state for every non-laser light ───────────
+    // Same song part, beat grid, drum hits, blackout and colour as the lasers,
+    // so floor lights, LED bars, blinders and moving heads play together.
+    const _bi = (hasGrid && songMap && songMap.beats && songMap.beats.length > 1 && playing && !liveInputActive)
+        ? getBeatInfo(songMap.beats, syncT) : null;
+    const _beatNow = getBeatPhase();
+    lightCue = makeLightCue({
+        playing, isSilent, sectionType: section ? section.type : '', energy, buildUp, isPeakDrop,
+        beat: _beatNow, bar: _bi && _bi.index >= 0 ? _bi.bar + _bi.barPhase : _beatNow / 4,
+        kick: laserDyn.kick || 0, snare: laserDyn.snare || 0,
+        blackout: preDropBlackoutAmt,
+        strobe: playing && secPat === 'strobe', strobeOn: beatState.strobeOn,
+        hue: overrideHue, time: t,
+    });
+
+    // ── Floor lights (uplights + pixel tubes) ─────────────────────
+    if (floorRig) {
+        floorRig.update(lightCue, {
+            mode: CFG.floorMode || 'auto',
+            intensity: CFG.ulIntensity,
+            tubeIntensity: CFG.ulIntensity,
+            colorAt: floorLightColor,
+            dt: frameDelta,
         });
     }
-
 
     // ── VJ Console Post-Processing Update ───────────────────────
     if (fxVhsEnabled) {
@@ -8290,7 +8214,10 @@ function animateFrame() {
             videoBaseHue,
             sectionLaserHues,
             playing,
-            hueToHex
+            hueToHex,
+            cue: lightCue,
+            colorAt: floorLightColor,
+            dt: frameDelta,
         });
     }
 
