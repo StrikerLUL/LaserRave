@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import dgram from 'node:dgram';
 import * as THREE from 'three';
+import { readAppSource } from './appSource.js';
 
 import { checkBeam, applySafety, normalizeSafety, loadSafety, saveSafety, SAFETY_DEFAULTS } from '../src/LaserSafety.js';
 import { buildSacnPacket, parseSacnPacket, sacnMulticastAddress, toSacnUniverse, makeCid } from '../src/Sacn.js';
@@ -67,7 +68,7 @@ test('panic key X is a default shortcut; the hooks exist', () => {
     assert.ok(SHORTCUT_ACTIONS.panic);
     assert.equal(actionForKey(defaultBindings(), 'x'), 'panic');
     assert.ok(HOOKS.dmxFixtures && HOOKS.forceBlackout);
-    const src = fs.readFileSync('src/main.js', 'utf8');
+    const src = readAppSource();
     assert.match(src, /case 'panic'/);
     assert.match(src, /features\.first\('forceBlackout'\)/);
     assert.match(fs.readFileSync('remote.html', 'utf8'), /data-action="panic"/);
@@ -235,7 +236,7 @@ test('crowd: layouts per venue, stand-ins, two instanced lit meshes', () => {
     assert.equal(scene.children.filter(c => c.isInstancedMesh).length, 2, 'two draw calls');
     assert.ok(ci.down.material.isMeshLambertMaterial && ci.down.receiveShadow && ci.down.castShadow);
     assert.equal(ci.down.instanceColor.getX(0), 1, 'beam colour reaches the instance');
-    assert.ok(!fs.readFileSync('src/main.js', 'utf8').includes('crowdMatDown.clone()'));
+    assert.ok(!readAppSource().includes('crowdMatDown.clone()'));
 });
 
 // ── 14 Strahlen verdecken ──
@@ -273,7 +274,7 @@ test('VR: stand point in the audience and the matching offset', () => {
     const t = xrOffsetTransform({ x: 2, z: 20, yaw: Math.PI });
     assert.equal(t.position.x, -2); assert.equal(t.position.z, -20);
     assert.ok(Math.abs(Math.hypot(t.orientation.y, t.orientation.w) - 1) < 1e-9);
-    assert.match(fs.readFileSync('src/main.js', 'utf8'), /renderer\.xr\.isPresenting/);
+    assert.match(readAppSource(), /renderer\.xr\.isPresenting/);
 });
 
 // ── 11 + 13 + Checkliste ──

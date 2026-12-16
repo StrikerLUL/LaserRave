@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSource } from './appSource.js';
 import {
     makeLightCue, floorLightFrame, tubeFrame, floorLook, pingPong, buildChaseRate, fixtureHue,
     loadFloorSettings, saveFloorSettings, FLOOR_MODES, FLOOR_SETTINGS_KEY,
@@ -150,11 +151,11 @@ test('custom stage uses the uplights placed in the stage editor', () => {
 });
 
 test('main.js drives all lights from one light cue, and blackout reaches the heads', () => {
-    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const src = readAppSource();
     assert.match(src, /lightCue = makeLightCue\(/);
-    assert.match(src, /floorRig\.update\(lightCue/);
-    assert.match(src, /cue: lightCue/);
-    assert.match(src, /headOpacity\(hs, _headOpCtx\) \* \(1 - preDropBlackoutAmt/);
+    assert.match(src, /floorRig\.update\((appState\.)?lightCue/);
+    assert.match(src, /cue: (appState\.)?lightCue/);
+    assert.match(src, /headOpacity\(hs, _headOpCtx\) \* \(1 - (appState\.)?preDropBlackoutAmt/);
     assert.doesNotMatch(src, /upLightObjects/);
     const nf = readFileSync(new URL('../src/NewFixtures.js', import.meta.url), 'utf8');
     assert.doesNotMatch(nf, /Math\.random/);
