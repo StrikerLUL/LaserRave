@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createFeatureRegistry, HOOKS } from '../src/FeatureRegistry.js';
 import { evaluateChecks, openCount } from '../src/SetupChecks.js';
 import { probeBridge } from '../src/features/setupChecklist.js';
+import { readAppSource } from './appSource.js';
 
 test('registry: loads in file order, call/first, isolates errors', () => {
     const errors = [];
@@ -29,7 +30,7 @@ test('every file in src/features exports init and only known hooks are used by m
     assert.ok(files.length >= 2);
     for (const f of files) assert.match(readFileSync(new URL('../src/features/' + f, import.meta.url), 'utf8'), /export function init\(host\)/, f);
     const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-    const used = [...main.matchAll(/features\.(?:call|first)\('([a-zA-Z]+)'/g)].map(m => m[1]);
+    const used = [...readAppSource().matchAll(/features\.(?:call|first)\('([a-zA-Z]+)'/g)].map(m => m[1]);
     assert.ok(used.length >= 6);
     for (const h of used) assert.ok(h in HOOKS, `hook ${h} missing in HOOKS`);
     // the feature host must stay the last block of main.js

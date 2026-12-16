@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readAppSource } from './appSource.js';
 
 test('pyro update runs after the audio values of the frame are known', () => {
-    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-    const expose = src.indexOf('_pyroIsPeak = (playing');
+    const src = readAppSource();
+    const expose = src.search(/_pyroIsPeak = \((appState\.)?playing/);
     const update = src.indexOf('// ── Pyrotechnik update ──');
     assert.ok(expose > 0 && update > 0);
     assert.ok(update > expose, 'pyro must read _pyroKick/_pyroIsPeak after they are set');
