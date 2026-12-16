@@ -104,6 +104,7 @@ import { collectOccluderBoxes, fillOccluderUniforms, makeOccluderUniforms } from
 import { headFrameParams, headSectionIntensity, stepHead, headOpacity, headHue } from './MovingHeads.js';
 import { runVideoExport } from './VideoExport.js';
 import { runAnalysisWorker as runAnalysisWorkerJob, startLyricsTranscription, setLyricsUiHook } from './AnalysisJobs.js';
+import { lyricAt, parseLyricsJson, loadLyricsSettings } from './LyricsText.js';
 import { chordAt, chordHueOffset, keyMoodShift } from './Harmony.js';
 import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from './AnalysisCache.js';
 import { showKey, extractShow, applyShow, getShow, putShow, getAllShows, buildProject, parseProject } from './ShowStore.js';
@@ -4485,7 +4486,10 @@ async function analyzeSong(audioBuf, fileName) {
 
     // The heavy DSP runs in a worker so the UI keeps running; the
     // main-thread path is the fallback when workers are unavailable.
-    const lyricSamples = (document.getElementById('param-fast-analysis')?.checked) ? null : rawData.slice();
+    // AI lyrics run on their own when switched on in "Laser-Schreiben"
+    // (button "Songtext erkennen" for a single song: src/features/aiLyrics.js)
+    const lyricsSettings = loadLyricsSettings(typeof localStorage !== 'undefined' ? localStorage : null);
+    const lyricSamples = lyricsSettings.auto ? rawData.slice() : null;
     // Songs analysed before load straight from the IndexedDB cache
     const cacheKey = fingerprintAudio(rawData, sr, fileName || '');
     let result = await getCachedAnalysis(cacheKey);
@@ -4518,7 +4522,11 @@ async function analyzeSong(audioBuf, fileName) {
         if (show) { applyShow(result, show); console.log(`[Show] ${(show.cues || []).length} cues restored`); }
     } catch (e) { /* no IndexedDB */ }
     if (lyricSamples && !(result.songLyrics && result.songLyrics.length)) {
-        startLyricsTranscription(result, lyricSamples, sr, () => putCachedAnalysis(cacheKey, result));
+        startLyricsTranscription(result, lyricSamples, sr, {
+            onDone: () => putCachedAnalysis(cacheKey, result).catch(() => {}),
+            language: lyricsSettings.language,
+            model: lyricsSettings.model,
+        });
     }
 
     setProgress(100, '✓ ' + fileName);
@@ -5445,29 +5453,42 @@ document.getElementById('param-laserwriter-mode').addEventListener('change', e =
 });
 
 let autoSyncLyrics = true;
+// what the user typed; lyrics only borrow the projection text and give it back
+let userLaserWriterText = laserWriterText;
+function restoreUserLaserText() {
+    if (laserWriterText === userLaserWriterText) return;
+    laserWriterText = userLaserWriterText;
+    const el = document.getElementById('param-laserwriter-text');
+    if (el) el.value = userLaserWriterText;
+    compileScannerPoints();
+}
 
 document.getElementById('param-lyric-sync-enable')?.addEventListener('change', e => {
     autoSyncLyrics = e.target.checked;
+    if (!autoSyncLyrics) restoreUserLaserText();
 });
 
 document.getElementById('btn-apply-lyrics')?.addEventListener('click', () => {
     try {
         const jsonStr = document.getElementById('param-lyrics-json').value;
-        const parsed = JSON.parse(jsonStr);
+        const parsed = jsonStr.trim() ? parseLyricsJson(jsonStr) : [];
         if (songMap) {
             songMap.songLyrics = parsed;
-            alert("Lyrics erfolgreich aktualisiert!");
+            if (songMap.cacheKey) putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {});
+            if (!parsed.length) restoreUserLaserText();
+            alert(parsed.length ? `Songtext gespeichert (${parsed.length} Zeilen).` : 'Songtext gelöscht.');
         } else {
             alert("Es ist aktuell kein Song geladen!");
         }
     } catch (err) {
-        alert("Could not save the lyrics. Please check that the input is valid JSON.");
+        alert(`Songtext nicht gespeichert: ${err.message}`);
         console.error(err);
     }
 });
 
 document.getElementById('param-laserwriter-text').addEventListener('input', e => {
     laserWriterText = e.target.value || ' ';
+    userLaserWriterText = laserWriterText;
     compileScannerPoints();
 });
 
@@ -7378,21 +7399,12 @@ function animateFrame() {
                  : true;
 
   if (playing && autoSyncLyrics && songMap) {
-      const now = getSyncTime();
-      let currentLyricObj = null;
-      if (songMap.songLyrics && songMap.songLyrics.length > 0) {
-          for (let i = songMap.songLyrics.length - 1; i >= 0; i--) {
-              const lyric = songMap.songLyrics[i];
-              if (now >= lyric.timestamp[0]) {
-                  if (lyric.timestamp[1] === null || now <= lyric.timestamp[1] + 1.5) {
-                      currentLyricObj = lyric;
-                  }
-                  break;
-              }
-          }
-      }
-
-      const targetText = currentLyricObj ? currentLyricObj.text.trim().toUpperCase() : ' ';
+      // Only songs with lyrics take over the projection text; without lyrics
+      // the user's own text stays (it used to be wiped to blank on every song).
+      const hasLyrics = Array.isArray(songMap.songLyrics) && songMap.songLyrics.length > 0;
+      const currentLyricObj = hasLyrics ? lyricAt(songMap.songLyrics, getSyncTime()) : null;
+      const targetText = !hasLyrics ? userLaserWriterText
+                       : currentLyricObj ? String(currentLyricObj.text || '').trim().toUpperCase() || ' ' : ' ';
       if (laserWriterText !== targetText) {
           laserWriterText = targetText;
           const el = document.getElementById('param-laserwriter-text');
@@ -10129,6 +10141,8 @@ const appHost = {
     playAt: async t => { if (!audioBuffer) return; playbackStartOffset = Math.max(0, Math.min(t, audioBuffer.duration - 0.1)); if (!playing) await togglePlay(); },
     pause: async () => { if (playing) await togglePlay(); },
     saveMap: () => saveCues(),
+    /** Stores the current song map (incl. lyrics) in the analysis cache. */
+    cacheMap: () => { if (songMap && songMap.cacheKey) return putCachedAnalysis(songMap.cacheKey, songMap).catch(() => {}); },
     /** After the beat grid / drops of the current song were replaced (e.g. by a show file). */
     gridChanged: () => { beatCrossing.reset(); _dropTimesCache = { map: null, times: [] }; waveformValid = false; },
   },
