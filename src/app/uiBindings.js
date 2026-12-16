@@ -17,9 +17,8 @@ import {
 } from './scene.js';
 import { ledScreenMat } from './stageEnvironment.js';
 import { crowdObjects, initMovingHeads, movingHeadObjects } from './lasers.js';
-import {
-    compileScannerPoints, initCrowd, initLaserWriter, initUpLights, parseSVGToPaths
-} from './crowdAndLaserWriter.js';
+import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
+import { compileScannerPoints, initLaserWriter, parseSVGToPaths } from './laserWriter.js';
 import { triggerConfettiBurst, triggerFogJet } from './atmosphere.js';
 import {
     clearPlaylist, handleBpmTap, playNextSong, playPlaylistItem, playPrevSong,
@@ -347,12 +346,17 @@ export function setupUiBindings() {
     document.getElementById('param-laserwriter-speed').addEventListener('input', e => {
         appState.laserWriterSpeed = +e.target.value;
         const elVal = document.getElementById('val-laserwriter-speed');
-        if (elVal) elVal.textContent = appState.laserWriterSpeed;
+        if (elVal) elVal.textContent = appState.laserWriterSpeed + '%';
     });
-    document.getElementById('param-laserwriter-inertia').addEventListener('input', e => {
-        appState.laserWriterInertia = +e.target.value;
-        const elVal = document.getElementById('val-laserwriter-inertia');
-        if (elVal) elVal.textContent = appState.laserWriterInertia.toFixed(1);
+    document.getElementById('param-laserwriter-size').addEventListener('input', e => {
+        appState.laserWriterSize = +e.target.value;
+        const elVal = document.getElementById('val-laserwriter-size');
+        if (elVal) elVal.textContent = appState.laserWriterSize + '%';
+        compileScannerPoints();
+    });
+    document.getElementById('param-laserwriter-style').addEventListener('change', e => {
+        appState.laserWriterStyle = e.target.value;
+        compileScannerPoints();
     });
     document.getElementById('param-laserwriter-color').addEventListener('change', e => {
         appState.laserWriterColor = e.target.value;
@@ -365,9 +369,8 @@ export function setupUiBindings() {
     document.getElementById('param-laserwriter-blanking').addEventListener('change', e => {
         appState.laserWriterBlanking = e.target.checked;
     });
-    document.getElementById('param-laserwriter-flicker').addEventListener('change', e => {
-        appState.laserWriterFlicker = e.target.checked;
-        compileScannerPoints();
+    document.getElementById('param-laserwriter-pulse').addEventListener('change', e => {
+        appState.laserWriterPulse = e.target.checked;
     });
     document.getElementById('param-laserwriter-svg-file').addEventListener('change', e => {
         const file = e.target.files[0];

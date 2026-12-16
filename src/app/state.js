@@ -79,26 +79,21 @@ export const appState = {
     djAvatarRig: null,
     djAvatarEnabled: true,
     isMidiModalOpen: false,
-    // ─── Laser Writer (Vector Projection Scanner) Globals ───────
+    // ─── Laser writer (text / logo on the back wall, see src/app/laserWriter.js) ───
     laserWriterEnabled: false,
     laserWriterMode: 'text',
     laserWriterText: 'WELCOME TO THE RAVE',
-    laserWriterSpeed: 80,
-    laserWriterInertia: 1.5,
+    laserWriterStyle: 'write',   // src/LaserText.js WRITE_STYLES
+    laserWriterSpeed: 100,       // write tempo in %
+    laserWriterSize: 100,        // text size in %
     laserWriterIntensity: 1.5,
-    laserWriterColor: '#00ffff',
+    laserWriterColor: '#00ffff', // or 'rainbow'
     laserWriterBlanking: true,
-    laserWriterFlicker: true,
-    scannerPoints: [], // compiled flat sequence of points
-    scannerTargetIdx: 0,
-    subStepCount: 0,
+    laserWriterPulse: true,
     // SVG data source
     uploadedSVGPaths: null,
     // Scene objects
     laserWriterGroup: null,
-    projectionLineMesh: null,
-    projectorRayMesh: null,
-    projectorRayCoreMesh: null,
     rainIntensity: 4000,
     // ─── Post-Processing (TSL Node-based) ────────
     fxBlurEnabled: false,

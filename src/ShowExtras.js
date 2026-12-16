@@ -19,6 +19,14 @@ export const EXTRAS_DEFAULTS = {
     cheer: false,
     cheerVolume: 0.5,
     fireworks: true,
+    fwAllDrops: false,   // Feuerwerk bei jedem Drop, nicht nur beim größten
+    fwOnBeat: true,      // Raketen platzen genau auf den Beats
+    fwSize: 1,           // Größe der Bursts
+    fwAmount: 1,         // Menge der Raketen
+    fwHeight: 1,         // Steighöhe
+    fwVolume: 0.8,       // Lautstärke (0 = stumm)
+    fwStyle: 'mix',      // src/Fireworks.js SHELL_TYPES or 'mix'
+    fwColors: 'bunt',    // src/Fireworks.js PALETTES
     sky: true,
     skyMode: 'set',
     ledTitle: true,
