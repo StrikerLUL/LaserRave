@@ -23,7 +23,7 @@ import { applyShadowFlags, ledScreenMat, stageBuildQueue, stageGroup } from './s
 import {
     _stageWorldPos, crowdObjects, laserObjects, resetBeamPool, updateShaderSectionHues
 } from './lasers.js';
-import { compileScannerPoints } from './crowdAndLaserWriter.js';
+import { compileScannerPoints } from './laserWriter.js';
 import { triggerFogJet } from './atmosphere.js';
 import {
     crossfadeToNext, currentTransitionPlan, features, getBeatPhase, getPlaybackTime,

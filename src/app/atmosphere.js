@@ -15,7 +15,8 @@ import {
 import {
     confettiParticles, fogParticles, laserObjects, laserUniforms, setupShaderAttributes
 } from './lasers.js';
-import { initCrowd, initLaserWriter, initUpLights } from './crowdAndLaserWriter.js';
+import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
+import { initLaserWriter } from './laserWriter.js';
 import { features } from './playback.js';
 
 function initVolumetricHaze() {

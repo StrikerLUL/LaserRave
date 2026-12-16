@@ -457,6 +457,15 @@
               <option value="svg">SVG-Logo</option>
             </select>
           </div>
+          <div class="control-group">
+            <label for="param-laserwriter-style">Stil</label>
+            <select id="param-laserwriter-style" title="Wie der Text erscheint">
+              <option value="write">Schreiben im Takt</option>
+              <option value="words">Wort für Wort</option>
+              <option value="instant">Sofort ganz</option>
+              <option value="scroll">Lauftext</option>
+            </select>
+          </div>
 
           <div id="laserwriter-text-group" class="control-group">
             <label for="param-laserwriter-text">Projektionstext</label>
@@ -478,12 +487,12 @@
 
           <div class="field-row">
             <div class="control-group">
-              <label>Galvo-Tempo <span class="val" id="val-laserwriter-speed">80</span></label>
-              <input type="range" id="param-laserwriter-speed" min="10" max="250" step="5" value="80">
+              <label title="Wie schnell der Text geschrieben wird (100% = ganze Zeile in 2 Beats)">Schreib-Tempo <span class="val" id="val-laserwriter-speed">100%</span></label>
+              <input type="range" id="param-laserwriter-speed" min="25" max="400" step="25" value="100">
             </div>
             <div class="control-group">
-              <label>Trägheit <span class="val" id="val-laserwriter-inertia">1.5</span></label>
-              <input type="range" id="param-laserwriter-inertia" min="1.0" max="15.0" step="0.5" value="1.5">
+              <label>Textgröße <span class="val" id="val-laserwriter-size">100%</span></label>
+              <input type="range" id="param-laserwriter-size" min="50" max="150" step="10" value="100">
             </div>
           </div>
           <div class="field-row">
@@ -495,6 +504,8 @@
                 <option value="#ff00ff">Acid Pink</option>
                 <option value="#ff3300">Volt-Rot</option>
                 <option value="#ffff00">Strobo-Gelb</option>
+                <option value="#ffffff">Weiß</option>
+                <option value="rainbow">Regenbogen</option>
               </select>
             </div>
             <div class="control-group">
@@ -503,11 +514,11 @@
             </div>
           </div>
           <div class="toggle-list two">
-            <label class="toggle" title="Laser beim Springen zwischen Linien kurz ausschalten">
+            <label class="toggle" title="Laser beim Springen zwischen Buchstaben ausschalten (aus = man sieht die Sprünge als dünne Linien)">
               <input type="checkbox" id="param-laserwriter-blanking" checked> Galvo-Blanking
             </label>
-            <label class="toggle" title="Ecken flackern leicht wie bei echten Scannern">
-              <input type="checkbox" id="param-laserwriter-flicker" checked> Ecken-Flackern
+            <label class="toggle" title="Text leuchtet auf jedem Beat kurz heller">
+              <input type="checkbox" id="param-laserwriter-pulse" checked> Im Takt pulsieren
             </label>
           </div>
         </div>

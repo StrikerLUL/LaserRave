@@ -24,7 +24,8 @@ import { fireMaterial, sparkMaterial } from './pyro.js';
 import {
     MAPPING_SCREEN, crowdObjects, laserObjects, setKeyframeAngleUniforms, syncMappedPoints
 } from './lasers.js';
-import { crowdInstances, floorRig, updateCrowdLighting, updateLaserWriter } from './crowdAndLaserWriter.js';
+import { crowdInstances, floorRig, updateCrowdLighting } from './crowdAndLaserWriter.js';
+import { updateLaserWriter } from './laserWriter.js';
 import {
     triggerConfettiBurst, triggerFogJet, updateConfetti, updateFogParticles, updateLEDCanvas
 } from './atmosphere.js';
@@ -653,6 +654,7 @@ async function initRenderer() {
             get composer() { return glComposer; },
             get scene() { return scene; },
             get camera() { return camera; },
+            get controls() { return controls; },
             get fps() { return appState.smoothedFPS; },
             get info() {
                 const r = renderer && renderer.info;
