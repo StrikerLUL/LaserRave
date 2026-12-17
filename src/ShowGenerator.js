@@ -12,6 +12,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { CUE_COLORS } from './Cues.js';
+import { GENRES } from './ShowGenres.js';
 
 /** Pattern pools per part type; every name must exist in ALL_PATTERN_NAMES. */
 export const POOLS = {
@@ -48,11 +49,11 @@ function shuffled(list, rnd) {
 }
 
 /** Hands out a pool's patterns without repeats until the pool is used up. */
-function makeDealer(rnd) {
+function makeDealer(rnd, pools = POOLS) {
     const decks = {};
     let last = null;
     return type => {
-        const pool = POOLS[type] || POOLS.strophe;
+        const pool = pools[type] || pools.strophe;
         if (!decks[type] || !decks[type].length) decks[type] = shuffled(pool, rnd);
         let p = decks[type].shift();
         if (p === last && decks[type].length) { decks[type].push(p); p = decks[type].shift(); }
@@ -252,14 +253,18 @@ function finishParts(map, parts) {
  * @param {number} [opts.seed]   change for a different draft of the same song
  * @returns {{cues: object[], parts: object[]}}
  */
-export function generateShow(map, { style = 'normal', seed = null, parts: override = null } = {}) {
+export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null } = {}) {
+    // genre (src/ShowGenres.js): own patterns, change rate, colours, strobe length; null = the old mix
+    const g = (genre && GENRES[genre]) || null;
+    const pools = g ? { ...POOLS, ...g.pools } : POOLS;
+    const changeBars = g ? { ...CHANGE_BARS, ...(g.changeBars || {}) } : CHANGE_BARS;
     if (!map || !Array.isArray(map.beats) || map.beats.length < 2) throw new Error('Song-Analyse ohne Beat-Raster.');
     const beats = map.beats;
     const dur = songDuration(map);
     const beatSec = 60 / (map.bpm || 120);
     const rnd = mulberry32(seed ?? Math.round((map.bpm || 120) * 1000 + dur * 10));
-    const deal = makeDealer(rnd);
-    const coolPal = shuffled(COOL, rnd), warmPal = shuffled(WARM, rnd);
+    const deal = makeDealer(rnd, pools);
+    const coolPal = shuffled(g ? g.cool : COOL, rnd), warmPal = shuffled(g ? g.warm : WARM, rnd);
     const hue = name => CUE_COLORS[name];
     const parts = songParts(map, override);
     const downbeats = downbeatTimes(map);
@@ -274,7 +279,7 @@ export function generateShow(map, { style = 'normal', seed = null, parts: overri
     let warmIdx = 0, coolIdx = 0;
     parts.forEach((p, pi) => {
         const next = parts[pi + 1];
-        const every = CHANGE_BARS[p.type] * (style === 'ruhig' ? 2 : 1);
+        const every = changeBars[p.type] * (style === 'ruhig' ? 2 : 1);
         const bars = downbeatsIn(p.start, p.end);
         const note = `${p.label} · Takt ${barNo(p.start)}`;
         // colour of the part
@@ -303,8 +308,8 @@ export function generateShow(map, { style = 'normal', seed = null, parts: overri
             const dropT = next.start;
             const room = (dropT - p.start) / beatSec;
             if (style !== 'ruhig' && room >= 8) {
-                const sb = style === 'wild' ? 7 : 3;
-                add(dropT - (sb + 1) * beatSec, 'strobe', null, { beats: sb, note: `Vor ${next.label}` });
+                const sb = g ? g.strobeBeats[style === 'wild' ? 1 : 0] : (style === 'wild' ? 7 : 3);
+                if (sb > 0) add(dropT - (sb + 1) * beatSec, 'strobe', null, { beats: sb, note: `Vor ${next.label}` });
             }
             if (room >= 4) add(dropT - beatSec, 'blackout', null, { beats: 1, note: `Vor ${next.label}` });
         }

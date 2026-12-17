@@ -16,13 +16,13 @@ import { sanitizeCues } from './Cues.js';
 // ── App modules (src/app/) ───────────────────────────────────────────────────
 import { appState } from './app/state.js';
 import {
-    camera, controls, midiManager, renderer, scene, setupScene
+    camera, controls, midiManager, refreshCameraZone, renderer, scene, setupScene
 } from './app/scene.js';
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
 import { firePyro, setupPyro } from './app/pyro.js';
 import { crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
 import { setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
-import { setupAtmosphere } from './app/atmosphere.js';
+import { setupAtmosphere, triggerFogJet } from './app/atmosphere.js';
 import {
     clearPlaylist, features, getBeatPhase, getPlaybackTime, getSyncTime, playNextSong,
     playPlaylistItem, preparePlaylistItem, updatePlaylistUI, setupPlayback
@@ -301,6 +301,13 @@ const appHost = {
     refreshProfiles: syncDmxUI,
     output: dmxOut,
   },
+  effects: {
+    co2: (big = false) => {
+      triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
+      triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
+      if (big) { triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4); triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4); }
+    },
+  },
   stopEffects: () => {
     showOverride.strobe = false;
     appState.cueState.strobe = false;
@@ -357,6 +364,8 @@ const appHost = {
     gridChanged: () => { beatCrossing.reset(); appState._dropTimesCache = { map: null, times: [] }; appState.waveformValid = false; },
   },
   camera: {
+    /** Audience zone of the current stage (src/CameraDirector.js getCameraBounds). */
+    bounds: () => { if (!appState.camBounds) refreshCameraZone(); return appState.camBounds; },
     get: () => {
       const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);

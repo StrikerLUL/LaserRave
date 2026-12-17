@@ -17,7 +17,7 @@ import {
 } from '../MusicAnalysis.js';
 import { findBeatIndex } from '../BeatSync.js';
 import {
-    CUE_COLORS, makeCue, addCue, removeCue, sanitizeCues
+    CUE_COLORS, CUE_LABELS, EFFECT_CUE_VALUES, makeCue, addCue, removeCue, sanitizeCues
 } from '../Cues.js';
 import { appState } from './state.js';
 import { features, getSyncTime, refreshLaserColors } from './playback.js';
@@ -68,7 +68,6 @@ export function syncSettingsUI() {
 let cueActionSel; // set in setupCueEditor()
 let cueValueSel; // set in setupCueEditor()
 let cueBeatsInput; // set in setupCueEditor()
-const CUE_LABELS = { pattern: 'Muster', color: 'Farbe', blackout: 'Blackout', strobe: 'Strobo', drop: 'Drop' };
 export function fillCueValues() {
   if (!cueActionSel || !cueValueSel) return;
   const a = cueActionSel.value;
@@ -77,6 +76,7 @@ export function fillCueValues() {
   if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, k]),
                                ...appState.customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
+  else if (EFFECT_CUE_VALUES[a]) opts = EFFECT_CUE_VALUES[a];
   for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; cueValueSel.appendChild(o); }
   cueValueSel.style.display = opts.length ? '' : 'none';
   if (cueBeatsInput) cueBeatsInput.style.display = (a === 'blackout' || a === 'strobe') ? '' : 'none';
@@ -250,7 +250,7 @@ export function setupCueEditor() {
         t = cand.reduce((a, b) => Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a).time;
       }
       const action = cueActionSel.value;
-      const value = (action === 'pattern' || action === 'color') ? cueValueSel.value : null;
+      const value = (action === 'pattern' || action === 'color' || EFFECT_CUE_VALUES[action]) ? cueValueSel.value : null;
       const beats = Math.max(1, Math.min(64, +cueBeatsInput.value || 4));
       appState.songMap.cues = addCue(appState.songMap.cues || [], makeCue(t, action, value, beats));
       saveCues();

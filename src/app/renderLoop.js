@@ -158,6 +158,7 @@ function animateFrame() {
     appState.cueState = cueStateAt(appState.songMap.cues, syncT, beatSec);
     for (const c of cuesCrossed(appState.songMap.cues, appState.lastCueT, syncT)) {
       if (c.action === 'drop') { appState.manualDropUntil = performance.now() + beatSec * 8000; beatState.flashDecay = 1.0; }
+      else features.call('cueFired', c); // effect cues (src/features/cueEffects.js, fireworks.js)
     }
     appState.lastCueT = syncT;
   } else {

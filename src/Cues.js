@@ -5,9 +5,39 @@
 //  next cue of the same kind ("pattern", "color") or acts for a number of
 //  beats ("blackout", "strobe") or once ("drop"). "auto" hands the kind
 //  back to the automatic show.
+//  Effect cues fire once when the playhead passes them: "pyro" (flames,
+//  value = seconds), "co2" (CO₂ jets), "fireworks" (value "gross"/"klein",
+//  open-air stages only). "led" sets the LED-wall picture until the next
+//  "led" cue (value = a name from src/LedVisuals.js, "auto" = automatic).
 // ═══════════════════════════════════════════════════════════════════════
 
-export const CUE_ACTIONS = ['pattern', 'color', 'blackout', 'strobe', 'drop'];
+import { VISUALS } from './LedVisuals.js';
+
+export const CUE_ACTIONS = ['pattern', 'color', 'blackout', 'strobe', 'drop', 'pyro', 'co2', 'fireworks', 'led'];
+
+/** German names for the cue list, timeline markers and menus. */
+export const CUE_LABELS = {
+    pattern: 'Muster', color: 'Farbe', blackout: 'Blackout', strobe: 'Strobo', drop: 'Drop',
+    pyro: 'Pyro', co2: 'CO₂', fireworks: 'Feuerwerk', led: 'LED-Wand',
+};
+
+/** Value choices of the effect cues: [value, label]. pattern/color are built in the editor. */
+export const EFFECT_CUE_VALUES = {
+    pyro: [['1', '1 s'], ['2', '2 s'], ['4', '4 s']],
+    fireworks: [['gross', 'Groß'], ['klein', 'Klein']],
+    led: Object.entries(VISUALS),
+};
+
+/** The LED-wall picture a "led" cue set at time t, or null (no led cue yet / "auto"). */
+export function ledCueAt(cues, t) {
+    let v = null;
+    if (!cues) return null;
+    for (const c of cues) {
+        if (c.time > t) break;
+        if (c.action === 'led') v = (c.value && c.value !== 'auto' && VISUALS[c.value]) ? c.value : null;
+    }
+    return v;
+}
 
 export const CUE_COLORS = {
     rot: 0, orange: 30, gelb: 55, grün: 120, cyan: 180, blau: 225, lila: 275, pink: 315,
