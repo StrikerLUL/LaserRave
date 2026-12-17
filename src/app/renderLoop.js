@@ -626,7 +626,8 @@ function updateLedScreenAndHues({ section, isSilent, bass, energy, mid, high, bu
        const ledHold = features.first('ledHold');
        if (ledHold) {
            ledScreenMat.color.setRGB(1.0, 1.0, 1.0);
-       } else if (appState.videoObj) {
+       } else if (appState.videoObj || features.first('ledOwnColors')) {
+           // video or the music visuals bring their own colours: no tint
            ledScreenMat.color.setRGB(1.0, 1.0, 1.0);
        } else {
            if (CFG.theme === 'dynamic') {

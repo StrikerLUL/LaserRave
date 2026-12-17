@@ -31,6 +31,7 @@ export const EXTRAS_DEFAULTS = {
     skyMode: 'set',
     ledTitle: true,
     ledCountdown: true,
+    ledVisual: 'auto',   // src/LedVisuals.js VISUALS
     flashGuard: false,
     autoSortSetlist: false,
     cueMarkers: true,

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { FixtureManager } from '../NewFixtures.js';
 import { laserSpotsVertexShader } from '../shaders/laserShaders.js';
 import { appState } from './state.js';
-import { dummy, globalFlareTexture } from '../main.js';
+import { dummy, globalFlareTexture, sectionLaserHues } from '../main.js';
 import { scene, syncScreenFxStyles } from './scene.js';
 import {
     BEAM_HDR_SCALE, ledCanvas, ledCtx, ledParticles, ledPattern, ledTexture
@@ -477,6 +477,15 @@ export function updateLEDCanvas(dt, energy, bass, mid, high, isPeakDrop) {
         return;
     }
     
+    // music visuals (src/features/ledVisuals.js); "Klassisch" falls through to the bars and ring below
+    if (features.first('ledPicture', ledCtx, w, h, { dt, energy, bass, mid, high, isPeakDrop, hues: sectionLaserHues })) {
+        features.call('ledOverlay', ledCtx, w, h, appState.frameDelta);
+        ledCtx.fillStyle = ledPattern;
+        ledCtx.fillRect(0, 0, w, h);
+        ledTexture.needsUpdate = true;
+        return;
+    }
+
     // Organic trail fade-out
     ledCtx.fillStyle = 'rgba(0, 0, 4, 0.12)';
     ledCtx.fillRect(0, 0, w, h);
