@@ -8,8 +8,9 @@ import { extras, switchRow, gridOf, toggleList } from '../ExtrasUi.js';
 
 export const id = 'cue-timeline';
 
-const LETTERS = { pattern: 'M', color: 'F', blackout: 'B', strobe: 'S', drop: 'D' };
-const NAMES = { pattern: 'Muster', color: 'Farbe', blackout: 'Blackout', strobe: 'Strobo', drop: 'Drop' };
+import { CUE_LABELS as NAMES } from '../Cues.js';
+
+const LETTERS = { pattern: 'M', color: 'F', blackout: 'B', strobe: 'S', drop: 'D', pyro: 'P', co2: 'C', fireworks: 'W', led: 'L' };
 
 export function init(host) {
     const CFG = extras(host.CFG);

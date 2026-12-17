@@ -32,6 +32,10 @@ export const EXTRAS_DEFAULTS = {
     ledTitle: true,
     ledCountdown: true,
     ledVisual: 'auto',   // src/LedVisuals.js VISUALS
+    autoShowStyle: 'normal',  // „Show automatisch erstellen“ (src/features/autoShow.js)
+    autoShowGenre: 'auto',    // src/ShowGenres.js
+    autoShowEffects: true,
+    autoShowCamera: false,
     flashGuard: false,
     autoSortSetlist: false,
     cueMarkers: true,
@@ -295,6 +299,7 @@ export function discoBallPosition(presetKey) {
 // ── Cue markers on the timeline ─────────────────────────────────────────────
 export const CUE_MARKER_COLORS = {
     pattern: '#5aa9ff', color: '#ff5fd2', blackout: '#9a9aa6', strobe: '#ffffff', drop: '#ff4d4d',
+    pyro: '#ff8a1f', co2: '#bfe9ff', fireworks: '#ffd400', led: '#4dffa6',
 };
 
 /** Nearest beat time to t (or t itself when there is no grid). */

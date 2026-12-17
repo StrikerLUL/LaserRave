@@ -217,11 +217,14 @@ export function init(host) {
         frame() {
             const map = host.song.map();
             if (map !== mapRef) { mapRef = map; dropAt = map ? strongestDropTime(map.sections) : null; }
+            // a show with its own fireworks cues decides when they go up (see cueFired)
+            const byCue = !!(map && Array.isArray(map.cues) && map.cues.some(c => c.action === 'fireworks'));
             const t = host.song.syncTime ? host.song.syncTime() : 0;
             const name = host.song.name();
             if (name !== lastSong) { lastSong = name; firedEnd = false; }
             if (host.song.playing()) {
-                if (crossed(prevT, t, dropAt)) show(false);
+                if (byCue) { /* fireworks come from the cues */ }
+                else if (crossed(prevT, t, dropAt)) show(false);
                 else if (CFG.fwAllDrops && host.song.dropTimes) {
                     for (const d of host.song.dropTimes() || []) if (crossed(prevT, t, d)) { show(false, { small: true }); break; }
                 }
@@ -231,6 +234,9 @@ export function init(host) {
                 if (buf && isLast && !firedEnd && crossed(prevT, t, buf.duration - 8)) { firedEnd = true; show(false, { finale: true }); }
             }
             prevT = t;
+        },
+        cueFired(c) {
+            if (c && c.action === 'fireworks') show(false, { small: c.value === 'klein' });
         },
         lightFrame(cue, { dt }) {
             if (cue && cue.hue !== null && cue.hue !== undefined) lastHue = cue.hue;
