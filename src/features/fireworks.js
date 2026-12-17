@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { LED_STAGE_PRESETS } from '../StageLayouts.js';
 import { strongestDropTime, crossed, isOutdoorStage } from '../ShowExtras.js';
-import { extras, setExtra, switchRow, sliderRow, button, gridOf, toggleList } from '../ExtrasUi.js';
+import { extras, switchRow, sliderRow, selectRow, button, gridOf, toggleList } from '../ExtrasUi.js';
 import {
     SHELL_TYPES, PALETTES, GOLD, pickColors, pickType, burstStars, planShow, rocketCount, starCount, soundDelay,
 } from '../Fireworks.js';
@@ -42,22 +42,6 @@ void main() {
     float a = exp(-d * 4.0) * 0.75 + exp(-d * 28.0) * 0.55;
     gl_FragColor = vec4(vColor * a, 1.0);
 }`;
-
-function selectRow(CFG, { id: elId, key, label, options, title = '' }) {
-    const group = document.createElement('div');
-    group.className = 'control-group';
-    if (title) group.title = title;
-    const lab = document.createElement('label');
-    lab.htmlFor = elId;
-    lab.textContent = label;
-    const sel = document.createElement('select');
-    sel.id = elId;
-    for (const [v, text] of Object.entries(options)) sel.append(new Option(text, v));
-    sel.value = String(extras(CFG)[key]);
-    sel.addEventListener('change', () => setExtra(CFG, key, sel.value));
-    group.append(lab, sel);
-    return group;
-}
 
 export function init(host) {
     const CFG = extras(host.CFG);

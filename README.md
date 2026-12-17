@@ -81,6 +81,8 @@ Videos and photos of the simulator in action are on TikTok:
 | ⚠️ **Blitz-Schutz** | Limits strobe and blinder flashes to 3 per second (photosensitive epilepsy limit), also in recorded videos. |
 | ⇅ **Setlist sortieren** | Sorts the playlist after the current song by tempo and key (Camelot wheel); optional automatic re-sort. Every song shows its BPM and key. |
 | 📺 **LED-Wand: Titel & Countdown** | The LED walls show the song name when a song starts and count the last 8 beats down to each drop. |
+| 🖼️ **LED-Wand-Bilder** | The LED walls show moving pictures in the lasers' colours, in time with the beat: tunnel, waves, rays, tiles, plasma. „Automatisch“ picks one per song part (a tunnel that speeds up in the build-up, rays and tiles in the drop) and changes every 8 bars; „Klassisch“ keeps the old bars and ring. Select „LED-Wand-Bild“ in „Nebel & Leinwände“. |
+| ✨ **Show automatisch erstellen** | Studio → Cues: one click writes a whole show for the loaded song (patterns and colours per part, strobe + blackout before each drop), style Ruhig / Normal / Wild. Click again for another draft, „Rückgängig“ brings back the cues from before. |
 | 📋 **Cues in der Timeline** | Cues appear as coloured markers on the waveform: drag to move (snaps to the beat, Shift = free), click to jump, right-click to delete. |
 | 🎨 **Übersichtliche Seitenleiste** | Every area has its own colour and icon, a jump bar under the search leads to each area, and on/off settings are real switches (also new: „Laser an“, „Nebel an“, „Leinwände an“). |
 | 💾 **Autosave** | The session (stage look, custom stage, studio laser settings, unsaved stage-builder draft, loaded songs and position) is saved every few seconds; after a crash or reload a bar offers to restore it. |

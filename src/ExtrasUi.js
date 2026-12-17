@@ -37,6 +37,26 @@ export function switchRow(CFG, { id, key, label, title = '', onChange = null }) 
     return row;
 }
 
+/** A select group bound to CFG[key] (value stored as string). */
+export function selectRow(CFG, { id: elId, key, label, options, title = '', onChange = null }) {
+    const group = document.createElement('div');
+    group.className = 'control-group';
+    if (title) group.title = title;
+    const lab = document.createElement('label');
+    lab.htmlFor = elId;
+    lab.textContent = label;
+    const sel = document.createElement('select');
+    sel.id = elId;
+    for (const [v, text] of Object.entries(options)) sel.append(new Option(text, v));
+    sel.value = String(extras(CFG)[key]);
+    sel.addEventListener('change', () => {
+        setExtra(CFG, key, sel.value);
+        if (onChange) onChange(sel.value);
+    });
+    group.append(lab, sel);
+    return group;
+}
+
 /** A slider group bound to CFG[key] (value stored as number). */
 export function sliderRow(CFG, { id, key, label, min, max, step, title = '', format = v => v }) {
     const group = document.createElement('div');
