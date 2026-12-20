@@ -116,14 +116,16 @@ test('build-ups speed up in steps, breakdowns slow down', () => {
 test('real analysis: kicks of a 128 BPM loop land within a few ms of the beat', async () => {
     const { analyzeAudioData } = await import('../src/MusicAnalysis.js');
     const sr = 22050, sec = 12, n = sr * sec, beat = 60 / 128, mono = new Float32Array(n);
-    let seed = 1;
+    let seed = 1, prevN = 0;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 * 2 - 1; };
     for (let i = 0; i < n; i++) {
         const t = i / sr, tb = t % beat, bi = Math.floor(t / beat);
-        const kick = tb < 0.12 ? Math.sin(2 * Math.PI * (60 + 90 * (0.12 - tb)) * tb) * Math.exp(-tb * 25) : 0;
-        const sn = (bi % 2 === 1 && tb < 0.15) ? rnd() * Math.exp(-tb * 30) * 0.5 : 0;
+        const kick = tb < 0.2 ? Math.sin(2 * Math.PI * (60 + 90 * Math.max(0, 0.12 - tb)) * tb) * Math.exp(-tb * 25) : 0; // fades out (no click)
+        // snare: noise + a 190 Hz body; hi-hat: high-passed noise (like real ones)
+        const sn = (bi % 2 === 1 && tb < 0.15) ? (rnd() * 0.5 + Math.sin(2 * Math.PI * 190 * tb) * 0.4) * Math.exp(-tb * 30) : 0;
         const th = (t + beat / 2) % beat;
-        const hat = th < 0.03 ? rnd() * Math.exp(-th * 120) * 0.3 : 0;
+        const nz = rnd(), hp = nz - prevN; prevN = nz;
+        const hat = th < 0.03 ? hp * Math.exp(-th * 120) * 0.3 : 0;
         mono[i] = kick + sn + hat + Math.sin(2 * Math.PI * 220 * t) * 0.05;
     }
     const hits = extractDrumHits(analyzeAudioData(mono, sr, {}));

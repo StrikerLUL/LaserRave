@@ -10,6 +10,7 @@
 //  value fields (all optional except "lasers"):
 //    lasers   which lasers: "alle", "links", "rechts", "mitte", "aussen",
 //             "gerade", "ungerade", "teil2/4" (2nd of 4 blocks, left → right),
+//             combined with & ("mitte&gerade" = even lasers in the middle),
 //             "jeder3" / "jeder3+1" (every 3rd laser, offset 1),
 //             laser numbers "1,4,7-9" (1-based) or a list [1, 4, 7]
 //    pattern  own pattern for this group (any pattern name, "custom:…")
@@ -21,7 +22,11 @@
 //    offset   pattern / hit phase shift in beats (0..8)
 //    stagger  phase spread over the group in beats (0..8): a wave runs across
 //    hit      light only on "kick", "snare", "hat", "beat", "offbeat", "takt"
-//             ("kick" = kicks without a snare on the same beat)
+//             ("kick" = kicks without a snare on the same beat),
+//             or on the notes of an instrument track: "bass", "lead", "vocal"
+//    follow   brightness follows an instrument's loudness: "kick", "snare",
+//             "hat", "bass", "lead" (melody), "vocal"
+//    aim      "lead" / "bass": the beams rise with the melody's / bass's pitch
 //    chase    the light jumps to the next part of the group on every
 //             "kick" / "snare" / "hat" / "beat" / "offbeat" / "takt"
 //             (with "hit" as well, the active part flashes on that source)
@@ -35,10 +40,15 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { CUE_COLORS } from './Cues.js';
+import { stemLevel, stemPitch } from './Stems.js';
 
 export const GROUP_NAMES = ['alle', 'links', 'rechts', 'mitte', 'aussen', 'gerade', 'ungerade'];
-export const HIT_SOURCES = ['kick', 'snare', 'hat', 'beat', 'offbeat', 'takt'];
-const FIELDS = ['lasers', 'pattern', 'color', 'dim', 'tilt', 'pan', 'speed', 'offset', 'stagger', 'hit', 'chase', 'steps', 'mirror', 'reset'];
+export const HIT_SOURCES = ['kick', 'snare', 'hat', 'beat', 'offbeat', 'takt', 'bass', 'lead', 'vocal'];
+/** Instrument tracks a group can follow with its brightness ("follow") – see src/Stems.js. */
+export const FOLLOW_SOURCES = ['kick', 'snare', 'hat', 'bass', 'lead', 'vocal'];
+/** Tracks whose pitch can steer a group's aim ("aim"). */
+export const AIM_SOURCES = ['lead', 'bass'];
+const FIELDS = ['lasers', 'pattern', 'color', 'dim', 'tilt', 'pan', 'speed', 'offset', 'stagger', 'hit', 'chase', 'steps', 'mirror', 'reset', 'follow', 'aim'];
 const DEG = Math.PI / 180;
 
 /**
@@ -53,6 +63,11 @@ export function parseGroup(spec) {
     }
     if (typeof spec === 'number') spec = String(spec);
     if (typeof spec !== 'string' || !spec.trim()) throw new Error('"lasers" fehlt (welche Laser?).');
+    if (spec.includes('&')) {
+        const parts = spec.split('&').map(x => x.trim()).filter(Boolean);
+        if (parts.length < 2) throw new Error(`"${spec}": & braucht zwei Gruppen.`);
+        return { kind: 'and', parts: parts.map(parseGroup) };
+    }
     const s = spec.trim().toLowerCase().replace('ä', 'ae').replace('ß', 'ss');
     if (GROUP_NAMES.includes(s)) return { kind: s };
     let m = /^teil\s*(\d+)\s*\/\s*(\d+)$/.exec(s);
@@ -94,6 +109,10 @@ export function resolveGroup(g, count, xs = null) {
     const pos = new Int32Array(count); // left → right rank of laser i in the whole rig
     order.forEach((i, r) => { pos[i] = r; });
     const n = count;
+    if (g.kind === 'and') {
+        const sets = g.parts.map(p => new Set(resolveGroup(p, count, xs)));
+        return order.filter(i => sets.every(st => st.has(i)));
+    }
     let pick;
     switch (g.kind) {
         case 'alle': pick = () => true; break;
@@ -166,6 +185,14 @@ export function normalizeLayer(v, { patternNames = null } = {}) {
         if (v[k] === undefined || v[k] === null || v[k] === 'aus') continue;
         if (!HIT_SOURCES.includes(v[k])) errors.push(`"${k}" muss eines von ${HIT_SOURCES.join(', ')} sein.`);
         else L[k] = v[k];
+    }
+    if (v.follow !== undefined && v.follow !== null && v.follow !== 'aus') {
+        if (!FOLLOW_SOURCES.includes(v.follow)) errors.push(`"follow" muss eines von ${FOLLOW_SOURCES.join(', ')} sein.`);
+        else L.follow = v.follow;
+    }
+    if (v.aim !== undefined && v.aim !== null && v.aim !== 'aus') {
+        if (!AIM_SOURCES.includes(v.aim)) errors.push(`"aim" muss ${AIM_SOURCES.join(' oder ')} sein.`);
+        else L.aim = v.aim;
     }
     if (v.mirror === true) L.mirror = true;
     if (!L.reset && Object.keys(L).length <= 2) warnings.push('Laser-Cue ändert nichts (nur "lasers" angegeben).');
@@ -277,6 +304,14 @@ export function eventClock(src, m, shift = 0) {
         }
         return { n: Math.floor(b), age: b - Math.floor(b), strength: 1 };
     }
+    if (src === 'bass' || src === 'lead' || src === 'vocal') {
+        const o = m.stems && m.stems.onsets && m.stems.onsets[src];
+        if (!o || !o.times.length) return { n: -1, age: 99, strength: 0 };
+        const tt = m.t - shift * (m.beatSec || 0.5) + 0.01;
+        const i = lastIdx(o.times, tt);
+        if (i < 0) return { n: -1, age: 99, strength: 0 };
+        return { n: i, age: Math.max(0, tt - o.times[i]) / (m.beatSec || 0.5), strength: 0.35 + 0.65 * (o.strength[i] ?? 1) };
+    }
     const hits = src === 'kick' ? kickOnly(m.hits) : m.hits;
     const times = hits && hits[src];
     if (!times || !times.length) return { n: -1, age: 99, strength: 0 };
@@ -332,11 +367,30 @@ export function layerGate(L, r, n, m) {
         g = on ? (L.hit ? 0.25 + 0.75 * Math.exp(-ev.age * 4) : 1) : 0;
     } else if (L.hit) {
         const ev = eventClock(L.hit, m, shift);
-        const decay = L.hit === 'hat' ? 6 : L.hit === 'takt' ? 1.2 : 3.2; // per beat
+        // per beat; melody / bass notes come fast, so their flashes are short enough to see each note
+        const decay = L.hit === 'hat' ? 6 : L.hit === 'takt' ? 1.2 : (L.hit === 'lead' || L.hit === 'bass' || L.hit === 'vocal') ? 5.5 : 3.2;
         g = ev.n >= 0 ? ev.strength * Math.exp(-ev.age * decay) : 0;
+    }
+    if (L.follow) {
+        const lv = stemLevel(m.stems, L.follow, m.t - layerShift(L, r, n) * (m.beatSec || 0.5));
+        g = (g === null ? 1 : g) * Math.min(1, 0.08 + lv * 1.1);
     }
     if (L.dim !== undefined) g = (g === null ? 1 : g) * L.dim;
     return g;
+}
+
+const _aimHold = new WeakMap();
+/**
+ * Extra tilt (rad) from the pitch of an instrument track: high notes lift the
+ * beams, low notes lower them (±14°). While the track is quiet the last
+ * pitch is held, so the beams don't jump back.
+ */
+export function layerAim(L, m) {
+    if (!L || !L.aim || !m || !m.stems) return 0;
+    let p = stemPitch(m.stems, L.aim, m.t);
+    if (!Number.isFinite(p)) p = _aimHold.get(L) ?? 0.5;
+    else _aimHold.set(L, p);
+    return (0.5 - p) * 0.5;
 }
 
 /** Colour of a layered laser as [h (0..1), s, l] or null (theme colour stays). */
@@ -383,6 +437,8 @@ export function describeLayer(v) {
     }
     if (v.hit) bits.push(`auf ${v.hit}`);
     if (v.chase) bits.push(`Lauf ${v.chase}`);
+    if (v.follow) bits.push(`folgt ${v.follow}`);
+    if (v.aim) bits.push(`Höhe nach ${v.aim}`);
     if (v.dim !== undefined) bits.push(`${Math.round(v.dim * 100)} %`);
     return bits.join(' · ');
 }

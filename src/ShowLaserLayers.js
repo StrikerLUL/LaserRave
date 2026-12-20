@@ -1,22 +1,29 @@
 // ═══════════════════════════════════════════════════════════════════════
 //  Laser-layer draft for a generated show: "laser" cues (src/LaserLayers.js)
-//  that give groups of lasers their own job per song part, so the rig plays
-//  the drums instead of all beams doing the same:
+//  that give groups of lasers their own job, so the rig plays the music
+//  instead of all beams doing the same.
 //
+//  With instrument tracks (map.stems, src/Stems.js) the lasers follow what
+//  really plays (src/InstrumentLanes.js): every 4 bars the instruments that
+//  carry the music get a lane each – the kick flashes the outer lasers, the
+//  clap the middle ones in white, the melody lifts its lane with its pitch,
+//  the vocal breathes as a slow wave … – and new cues are written only when
+//  the line-up changes (in drops also every 8 bars, with a new layout).
+//  Build-ups stay a chase that speeds up: per bar → per beat → per 16th.
+//
+//  Without instrument tracks the old per-part templates are used:
 //    intro    a slow wave across the rig, once per bar
 //    strophe  even lasers on the kick, odd lasers on the snare
 //    break    a wave across the rig on every beat
-//    buildup  a chase that speeds up: per bar → per beat → per 16th
 //    drop     phrases take turns: outer thirds on the kick + white middle on
 //             the snare / a chase over all lasers on every kick /
 //             even on the kick + odd on the hi-hats
 //    outro    back to the normal show
-//
-//  Sources fall back to the beat grid when a part has too few drum hits.
 // ═══════════════════════════════════════════════════════════════════════
 
 import { extractDrumHits } from './LaserDynamics.js';
 import { kickOnly } from './LaserLayers.js';
+import { songReference, chunkActivity, pickRoles, laneGroups, roleLayer, rolesText } from './InstrumentLanes.js';
 
 const countIn = (times, a, b) => {
     let n = 0;
@@ -25,14 +32,109 @@ const countIn = (times, a, b) => {
 };
 
 /**
- * @param {object} map    analysed song map (beats, kick/snare/hat maps)
+ * @param {object} map    analysed song map (beats, kick/snare/hat maps, stems)
  * @param {Array}  parts  song parts from songParts (start, end, type, label, isDropStart)
  * @param {object} [opts]
  * @param {'ruhig'|'normal'|'wild'} [opts.style]
  * @param {function} [opts.barNo]  time → bar number (for notes)
+ * @param {function} [opts.hueAt]  time → hue of the show at that time (0–360) or null
+ * @param {boolean} [opts.instruments] false = always the old templates
  * @returns {object[]} cues { time, action: 'laser', value, beats?, note }
  */
-export function laserLayerCues(map, parts, { style = 'normal', barNo = () => 0 } = {}) {
+export function laserLayerCues(map, parts, opts = {}) {
+    const useStems = opts.instruments !== false && map && map.stems && map.stems.env && map.stems.drums;
+    return useStems ? instrumentCues(map, parts, opts) : templateCues(map, parts, opts);
+}
+
+/** Build-up: a chase over the whole rig that speeds up towards the drop. */
+function buildupCues(p, next, { add, start, barNo, downbeatsIn, barSec, hat, quiet }) {
+    const dbs = downbeatsIn(p.start, p.end);
+    const lastBars = n => Math.max(p.start, (next ? next.start : p.end) - n * barSec);
+    const closest = target => dbs.reduce((best, t) => Math.abs(t - target) < Math.abs(best - target) ? t : best, dbs[0]);
+    start({ lasers: 'alle', chase: 'takt', steps: 4 });
+    if (dbs.length >= 8) {
+        const t8 = closest(lastBars(8));
+        if (t8 > p.start + 1e-3) add(t8, { lasers: 'alle', chase: 'beat', steps: 8 }, `${p.label} · Takt ${barNo(t8)} · Einzel-Laser: Lauf schneller`);
+    }
+    if (dbs.length >= 3 && !quiet) {
+        const t2 = closest(lastBars(2));
+        if (t2 > p.start + 1e-3) add(t2, { lasers: 'alle', chase: hat ? 'hat' : 'offbeat', steps: 16 }, `${p.label} · Takt ${barNo(t2)} · Einzel-Laser: Lauf am schnellsten`);
+    }
+}
+
+function instrumentCues(map, parts, { style = 'normal', barNo = () => 0, hueAt = () => null } = {}) {
+    const beats = map.beats || [];
+    if (beats.length < 8 || !parts || !parts.length) return [];
+    const barSec = 4 * 60 / (map.bpm || 120);
+    const downbeats = beats.filter(b => b.isDownbeat).map(b => b.time);
+    if (downbeats.length < 4) return templateCues(map, parts, { style, barNo });
+    const { ref } = songReference(map.stems, downbeats);
+    const drums = map.stems.drums;
+    const quiet = style === 'ruhig';
+    const maxRoles = quiet ? 2 : style === 'wild' ? 4 : 3;
+    const cues = [];
+    const add = (time, value, note, extra = {}) => cues.push({ time: Math.round(time * 1000) / 1000, action: 'laser', value, note, ...extra });
+    const downbeatsIn = (a, b) => downbeats.filter(t => t >= a - 1e-3 && t < b - 1e-3);
+    let layered = false;
+    let lastSig = '';
+    let look = 0;
+    const start = (value, t, n) => {
+        if (layered) add(t, { lasers: 'alle', reset: true }, n);
+        add(t, value, n);
+        layered = true;
+    };
+    const release = (t, n) => {
+        if (layered) add(t, { lasers: 'alle', reset: true }, n);
+        layered = false;
+        lastSig = '';
+    };
+
+    parts.forEach((p, pi) => {
+        const next = parts[pi + 1];
+        const note = `${p.label} · Takt ${barNo(p.start)} · Einzel-Laser`;
+        if (p.type === 'buildup') {
+            const hat = countIn(drums.hat, p.start, p.end) / Math.max(1, (p.end - p.start) / barSec) >= 6;
+            buildupCues(p, next, { add, start: v => start(v, p.start, note), barNo, downbeatsIn, barSec, hat, quiet });
+            lastSig = 'buildup';
+            return;
+        }
+        const dbs = downbeatsIn(p.start, p.end);
+        if (!dbs.length || dbs[0] > p.start + 0.05) dbs.unshift(p.start);
+        let sinceLook = 0;
+        for (let k = 0; k < dbs.length; k += 4) {
+            const t = dbs[k];
+            const tEnd = dbs[k + 4] ?? p.end;
+            const act = chunkActivity(map, t, tEnd, ref);
+            const roles = pickRoles(act, p.type, maxRoles);
+            const n = `${p.label} · Takt ${barNo(t)} · Einzel-Laser`;
+            if (!roles.length) {
+                if (lastSig !== 'none') release(t, n);
+                lastSig = 'none';
+                continue;
+            }
+            // drops: a new layout every 8 bars even when the line-up stays
+            const fresh = p.type === 'drop' && k > 0 && sinceLook >= 8;
+            const sig = roles.join('+');
+            sinceLook += 4;
+            const dropStart = k === 0 && p.isDropStart;
+            if (sig === lastSig && !fresh && !dropStart) continue;
+            if (fresh || dropStart) { look++; sinceLook = 4; }
+            lastSig = sig;
+            const layout = look % 2 === 1 && roles.length >= 2 && !quiet ? 'verteilt' : 'block';
+            const lanes = laneGroups(roles.length, layout);
+            const hue = hueAt(t + 0.01);
+            const text = `${n}: ${rolesText(roles)}`;
+            roles.forEach((r, j) => {
+                const v = roleLayer(r, lanes[j], { type: p.type, look, hue, act });
+                if (j === 0) start(v, t, text); else add(t, v, text);
+            });
+        }
+    });
+    return cues;
+}
+
+/** The old per-part templates (no instrument tracks in the analysis). */
+export function templateCues(map, parts, { style = 'normal', barNo = () => 0 } = {}) {
     const beats = map.beats || [];
     if (beats.length < 8 || !parts || !parts.length) return [];
     const beatSec = 60 / (map.bpm || 120);
@@ -70,17 +172,7 @@ export function laserLayerCues(map, parts, { style = 'normal', barNo = () => 0 }
         } else if (p.type === 'break') {
             start({ lasers: 'alle', hit: 'beat', stagger: 1, dim: 0.85 });
         } else if (p.type === 'buildup') {
-            const dbs = downbeatsIn(p.start, p.end);
-            const lastBars = n => Math.max(p.start, (next ? next.start : p.end) - n * barSec);
-            start({ lasers: 'alle', chase: 'takt', steps: 4 });
-            if (dbs.length >= 8) {
-                const t8 = dbs.reduce((best, t) => Math.abs(t - lastBars(8)) < Math.abs(best - lastBars(8)) ? t : best, dbs[0]);
-                if (t8 > p.start + 1e-3) add(t8, { lasers: 'alle', chase: 'beat', steps: 8 }, `${p.label} · Takt ${barNo(t8)} · Einzel-Laser: Lauf schneller`);
-            }
-            if (dbs.length >= 3 && !quiet) {
-                const t2 = dbs.reduce((best, t) => Math.abs(t - lastBars(2)) < Math.abs(best - lastBars(2)) ? t : best, dbs[0]);
-                if (t2 > p.start + 1e-3) add(t2, { lasers: 'alle', chase: hat === 'hat' ? 'hat' : 'offbeat', steps: 16 }, `${p.label} · Takt ${barNo(t2)} · Einzel-Laser: Lauf am schnellsten`);
-            }
+            buildupCues(p, next, { add, start: v => start(v), barNo, downbeatsIn, barSec, hat: hat === 'hat', quiet });
         } else if (p.type === 'drop') {
             // one look per 8-bar phrase, they take turns
             const dbs = downbeatsIn(p.start, p.end);

@@ -320,8 +320,13 @@ export function generateShow(map, { style = 'normal', seed = null, parts: overri
     const lastBeat = beats[beats.length - 1].time;
     if (lastBeat + beatSec < dur - 0.05 && dur - lastBeat < 8) add(lastBeat + beatSec, 'blackout', null, { beats: 16, note: 'Ende' });
 
-    // single lasers / groups play the drums (src/ShowLaserLayers.js)
-    if (lasers) for (const c of laserLayerCues(map, parts, { style, barNo })) if (c.time >= 0 && c.time <= dur) cues.push(c);
+    // single lasers / groups play the instruments (src/ShowLaserLayers.js)
+    if (lasers) {
+        // the show's colour at a time: lanes pick contrasting hues around it
+        const colorCues = cues.filter(c => c.action === 'color' && Number.isFinite(c.value)).sort((a, b) => a.time - b.time);
+        const hueAt = t => { let h = null; for (const c of colorCues) { if (c.time > t) break; h = c.value; } return h; };
+        for (const c of laserLayerCues(map, parts, { style, barNo, hueAt })) if (c.time >= 0 && c.time <= dur) cues.push(c);
+    }
 
     cues.sort((a, b) => a.time - b.time);
     return {
