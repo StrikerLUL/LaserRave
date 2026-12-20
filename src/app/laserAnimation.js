@@ -25,6 +25,10 @@ import {
 import { getBeatPhase, getSyncTime } from './playback.js';
 import { liveInputActive } from './transport.js';
 import { beatState } from './timeline.js';
+import { frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr } from './laserLayers.js';
+
+const _layOut = { pan: 0, tilt: 0, gate: 1 };
+const _layExtras = { strobeOn: false, playing: true };
 
 // ── Frame timing ──────────────────────────────────────────────
 // The render loop is driven by renderer.setAnimationLoop(), which fires at the
@@ -206,6 +210,11 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     } else if (appState.playing) {
         kickEnv = beatState.flashDecay; // live input: beat flash stands in for the kick
     }
+    // "laser" cues: own look per laser / group (src/LaserLayers.js). A global
+    // strobe cue still wins over the groups' patterns and gates.
+    const layers = skipPattern ? null : frameLayers(drumHits);
+    const globalStrobe = pat === 'strobe' && !!appState.forcedPatternNow;
+    _layExtras.strobeOn = beatState.strobeOn; _layExtras.playing = appState.playing;
     const punchScale = (Number.isFinite(CFG.laserPunch) ? CFG.laserPunch : 0.6) / 0.6; // "Reaktion auf Schläge"
     const opLevel = laserLevel({ ...look, punch: look.punch * punchScale }, { kick: kickEnv, snare: snareEnv, intensity: CFG.intensity });
     laserDyn.opLevel = opLevel; laserDyn.kick = kickEnv; laserDyn.snare = snareEnv;
@@ -318,8 +327,14 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         // localPan  > 0 = beam swings left when viewed from behind the laser
         let localTilt = 0, localPan = 0;
 
+        const lay = layers ? layers.layer[i] : null;
+        const layPose = !!lay && !globalStrobe && layerMoves(lay);
         if (!skipPattern) {
-            if (customDef) {
+            if (layPose) {
+                layeredPose(lay, pat, i, layers.rank[i], layers.size[i], _patCtx, _layOut, _layExtras);
+                localPan = _layOut.pan;
+                localTilt = _layOut.tilt;
+            } else if (customDef) {
                 const pose = patternPose(customDef, i, count, tAnim, { bass, mid, beatPos: customBeatPos });
                 localPan = pose.pan;
                 localTilt = tiltRad + pose.tilt;
@@ -328,6 +343,11 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
                 laserPatternPose(pat, _patCtx, _patOut);
                 localPan = _patOut.pan;
                 localTilt = _patOut.tilt;
+            }
+
+            if (lay) {
+                if (lay.tilt) localTilt += lay.tilt;
+                if (lay.pan) localPan += lay.pan;
             }
 
             // ── Drum accents: kick dips the beams, snare kicks them apart,
@@ -394,18 +414,24 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         // ── Opacity ─────────────────────────────────────────────────────
         let patternOpMod = 1.0;
         if (!skipPattern && !isSilent) {
-            if (customDef) {
+            let layGate = null;
+            if (layPose) {
+                patternOpMod = _layOut.gate;
+            } else if (customDef) {
                 patternOpMod = appState.customPoseBuf[i * 3];
             } else {
                 _patCtx.strobeOn = beatState.strobeOn;
                 _patCtx.playing = appState.playing;
                 patternOpMod = laserPatternOpacity(pat, _patCtx);
             }
-            // calm parts use only every 2nd / 3rd laser, the drop all of them
-            if (CFG.laserCalmShare !== false && !laserInShare(i, look.share)) patternOpMod = 0;
+            if (lay && !globalStrobe) layGate = gateOf(layers, i);
+            if (layGate !== null) patternOpMod *= layGate;
+            // calm parts use only every 2nd / 3rd laser, the drop all of them;
+            // lasers a laser cue steers explicitly are left as the cue says
+            else if (!layPose && CFG.laserCalmShare !== false && !laserInShare(i, look.share)) patternOpMod = 0;
         }
 
-        if (jsOnlyPattern) appState.customPoseBuf[i * 3] = Math.max(0, Math.min(1, patternOpMod));
+        if (jsOnlyPattern || (lay && poseViaAttr && !skipPattern)) appState.customPoseBuf[i * 3] = Math.max(0, Math.min(1, patternOpMod));
         let op = isSilent
             ? ((!appState.playing && isSilent) ? 0.3 : 0.0) // Keep minimum visibility of 0.3 if idle so the app doesn't look black
             : patternOpMod * (appState.playing ? opLevel : Math.min(1, 0.85 * activeIntensity));
@@ -428,7 +454,11 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         appState.laserTubeIM.setMatrixAt(i, dummy.matrix);
 
         // ── Colour ──────────────────────────────────────────────────────
-        if (CFG.theme === 'dynamic') {
+        const layHsl = lay ? hslOf(layers, i) : null;
+        if (layHsl) {
+            _col1.setHSL(layHsl[0], layHsl[1], layHsl[2] * (op * 0.9 + 0.04));
+            _col2.copy(_col1).multiplyScalar(0.3);
+        } else if (CFG.theme === 'dynamic') {
             const h = (sectionLaserHues[i] ?? (i * 360 / count)) % 360;
             _col1.setHSL(h / 360, 0.85, 0.5 * op + 0.02);
             _col2.copy(_col1).multiplyScalar(0.3);
@@ -443,7 +473,9 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         colorDirty = true;
         if (CFG.dmx && CFG.dmx.enabled) {
             // Full-brightness colour + separate dimmer, the way DMX fixtures want it
-            if (CFG.theme === 'dynamic') {
+            if (layHsl) {
+                _dmxCol.setHSL(layHsl[0], layHsl[1], Math.min(0.5, layHsl[2]));
+            } else if (CFG.theme === 'dynamic') {
                 _dmxCol.setHSL(((sectionLaserHues[i] ?? (i * 360 / count)) % 360) / 360, 0.85, 0.5);
             } else {
                 const cols = CFG.themes[CFG.theme];
@@ -461,6 +493,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     }
 
     if (!skipPattern) syncCustomPatternAttr(poseViaAttr ? count : 0);
+    syncCueColorAttr(layers);
 
     appState.laserBodyIM.instanceMatrix.needsUpdate = true;
     appState.laserCoreIM.instanceMatrix.needsUpdate = true;

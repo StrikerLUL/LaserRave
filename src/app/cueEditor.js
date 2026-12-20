@@ -10,6 +10,7 @@ import {
     keyLabel
 } from '../Shortcuts.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
+import { LAYER_PRESETS, describeLayer } from '../LaserLayers.js';
 import { putCachedAnalysis } from '../AnalysisCache.js';
 import { showKey, extractShow, putShow } from '../ShowStore.js';
 import {
@@ -76,10 +77,11 @@ export function fillCueValues() {
   if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, k]),
                                ...appState.customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
+  else if (a === 'laser') opts = LAYER_PRESETS.map(([k, l]) => [k, l]);
   else if (EFFECT_CUE_VALUES[a]) opts = EFFECT_CUE_VALUES[a];
   for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; cueValueSel.appendChild(o); }
   cueValueSel.style.display = opts.length ? '' : 'none';
-  if (cueBeatsInput) cueBeatsInput.style.display = (a === 'blackout' || a === 'strobe') ? '' : 'none';
+  if (cueBeatsInput) cueBeatsInput.style.display = (a === 'blackout' || a === 'strobe') ? '' : 'none'; // laser presets hold until the next laser cue
 }
 function cueTimeLabel(t) { return `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`; }
 export function saveCues() {
@@ -100,7 +102,9 @@ export function renderCueList() {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex; gap:6px; align-items:center; background:rgba(255,255,255,0.04); padding:2px 6px; border-radius:4px;';
     const colorName = c.action === 'color' ? (Object.entries(CUE_COLORS).find(([, h]) => String(h) === String(c.value))?.[0] || c.value) : c.value;
-    const extra = (c.action === 'blackout' || c.action === 'strobe') ? ` · ${c.beats} Beats` : (c.value != null ? ` · ${colorName}` : '');
+    const extra = (c.action === 'blackout' || c.action === 'strobe') ? ` · ${c.beats} Beats`
+      : c.action === 'laser' ? ` · ${describeLayer(c.value)}${c.beats ? ` · ${c.beats} Beats` : ''}`
+      : (c.value != null ? ` · ${colorName}` : '');
     const txt = document.createElement('span');
     txt.style.flex = '1';
     txt.textContent = `${cueTimeLabel(c.time)}  ${CUE_LABELS[c.action] || c.action}${extra}`;
@@ -250,9 +254,12 @@ export function setupCueEditor() {
         t = cand.reduce((a, b) => Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a).time;
       }
       const action = cueActionSel.value;
-      const value = (action === 'pattern' || action === 'color' || EFFECT_CUE_VALUES[action]) ? cueValueSel.value : null;
+      const preset = action === 'laser' ? LAYER_PRESETS.find(p => p[0] === cueValueSel.value) : null;
+      const value = preset ? { ...preset[2] } : (action === 'pattern' || action === 'color' || EFFECT_CUE_VALUES[action]) ? cueValueSel.value : null;
       const beats = Math.max(1, Math.min(64, +cueBeatsInput.value || 4));
-      appState.songMap.cues = addCue(appState.songMap.cues || [], makeCue(t, action, value, beats));
+      const cue = makeCue(t, action, value, beats);
+      if (action === 'laser') cue.beats = null; // holds until the next laser cue
+      appState.songMap.cues = addCue(appState.songMap.cues || [], cue);
       saveCues();
     });
     document.getElementById('btn-cue-clear')?.addEventListener('click', () => {

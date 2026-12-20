@@ -18,11 +18,15 @@
 //    "generator": { "tool": "…", "createdAt": "…" }                                        // optional
 //  }
 //
-//  Cue actions: see Cues.js (pattern, color, blackout, strobe, drop).
+//  Cue actions: see Cues.js (pattern, color, blackout, strobe, drop, …).
+//  "laser" cues steer single lasers / groups (src/LaserLayers.js):
+//    { "time": 61.9, "action": "laser", "value": { "lasers": "links", "hit": "kick", "color": "rot" } }
+//  Files stay version 1; app versions from before laser cues reject them.
 // ═══════════════════════════════════════════════════════════════════════
 
 import { CUE_ACTIONS, CUE_COLORS, sanitizeCues } from './Cues.js';
 import { sanitizeCameraPath } from './CameraPath.js';
+import { normalizeLayer } from './LaserLayers.js';
 
 export const SHOW_FORMAT = 'laserrave-show';
 export const SHOW_VERSION = 1;
@@ -58,6 +62,7 @@ export function buildShowFile({ song = {}, cues = [], grid = null, cameraPath = 
             const o = { time: r3(+c.time), action: c.action };
             if (c.value !== null && c.value !== undefined) o.value = c.value;
             if (c.action === 'blackout' || c.action === 'strobe') o.beats = c.beats || 4;
+            if (c.action === 'laser' && Number.isFinite(c.beats) && c.beats > 0) o.beats = c.beats;
             if (c.note) o.note = String(c.note);
             return o;
         }).sort((a, b) => a.time - b.time),
@@ -142,6 +147,11 @@ export function validateShowFile(data, { patternNames = null, duration = null } 
             const b = c.beats === undefined ? 4 : +c.beats;
             if (!Number.isFinite(b) || b < 1 || b > 64) errors.push(`${where}: "beats" muss 1–64 sein.`);
             if (c.action === 'strobe' && Number.isFinite(b)) stats.strobeBeats += b;
+        } else if (c.action === 'laser') {
+            const r = normalizeLayer(c.value, { patternNames: names });
+            for (const e of r.errors) errors.push(`${where} (${fmtTime(t)}): ${e}`);
+            for (const w of r.warnings) warnings.push(`${where} (${fmtTime(t)}): ${w}`);
+            if (c.beats !== undefined && !(Number.isFinite(+c.beats) && +c.beats >= 1 && +c.beats <= 64)) errors.push(`${where}: "beats" muss 1–64 sein (oder weglassen = gilt bis zum nächsten Laser-Cue).`);
         }
     });
     if (len > 0 && stats.strobeBeats) {

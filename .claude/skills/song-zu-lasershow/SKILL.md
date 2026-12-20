@@ -12,7 +12,7 @@ Mit dem Nutzer Deutsch sprechen.
 ## 0. Vorbereitung
 
 1. LaserRave-Repo finden (Ordner mit `scripts/song-to-show.mjs`). Fehlt es: `git clone https://github.com/StrikerLUL/LaserRave` (nur Lesen nötig, kein `npm install` – die Skripte brauchen nur Node ≥ 18).
-2. Fehlen `scripts/song-to-show.mjs` oder `src/ShowFile.js`, ist das Repo zu alt: `git pull` auf `main`.
+2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js` oder `src/LaserLayers.js` (Einzel-Laser-Cues), ist das Repo zu alt: `git pull` auf `main`.
 3. `ffmpeg -version` prüfen. Ohne ffmpeg gehen nur WAV-Dateien (16-bit PCM / 32-bit float); dann den Nutzer um eine WAV bitten oder ffmpeg installieren.
 4. Die Song-Datei hat bei Uploads oft keinen sinnvollen Namen: den echten Dateinamen mit `--name "Titel.mp3"` mitgeben (nur Anzeige, die Zuordnung in der App läuft über die Länge).
 
@@ -28,6 +28,8 @@ Das macht dieselbe Analyse wie die App (Tempo, Beat-Raster, Takte, Intro/Strophe
 - die **Cues** mit Zeit, Aktion, Wert und Notiz.
 
 Stil: `ruhig` (keine Strobos, seltener Wechsel), `normal`, `wild` (längere Strobos vor Drops, Extra-Drop-Hits). Wünscht der Nutzer nichts, `normal` nehmen. `--seed n` gibt einen anderen Entwurf (andere Muster/Farben) bei gleicher Struktur.
+
+Der Entwurf enthält schon **Einzel-Laser-Cues** (`laser`, siehe 3.): Gruppen von Lasern spielen die Drums (Strophe: gerade Laser auf Kick, ungerade auf Snare; Build-up: Lauf, der schneller wird; Drop: außen auf Kick, Mitte weiß auf Snare / Lauf über alle auf jeder Kick). `--ohne-einzeln` lässt sie weg (dann machen alle Laser dasselbe, wie früher). Der Entwurf ist nur der Start: die Einzel-Laser-Cues an den Song anpassen (Schritt 3).
 
 ## 2. Struktur prüfen (wichtigster Schritt)
 
@@ -64,6 +66,16 @@ Cue-Aktionen:
 - `pattern` – Muster bis zum nächsten Muster-Cue. `value`: ein Mustername (unten) oder `"auto"` (Automatik übernimmt).
 - `color` – Farbe bis zum nächsten Farb-Cue. `value`: Farbton 0–360 oder `"auto"`. Menü-Farben: rot 0, orange 30, gelb 55, grün 120, cyan 180, blau 225, lila 275, pink 315.
 - `strobe` – Strobo für `beats` Beats (1–64). `blackout` – dunkel für `beats` Beats. `drop` – einmaliger Drop-Hit (Blitz, Effekte, Pyro wenn an).
+- `laser` – **einzelne Laser oder Gruppen eigens steuern**, über den `pattern`/`color`-Cues. `value` ist ein Objekt:
+  ```json
+  { "time": 61.9, "action": "laser", "value": { "lasers": "teil1/3", "hit": "kick", "color": "rot" } }
+  ```
+  - `lasers` (Pflicht): `alle links rechts mitte aussen gerade ungerade`, `teil2/4` (2. von 4 Blöcken, links→rechts), `jeder3` / `jeder3+1`, Nummern `"1,4,7-9"` (1 = ganz links; das Standard-Rigg hat 180 Laser, kleinere Bühnen weniger – darum lieber Gruppen als Nummern).
+  - `pattern`: eigenes Muster der Gruppe (läuft über die Gruppe, als wäre sie ein eigenes Rigg). `color`: Farbton, Menü-Farbe, `"weiss"`, `"regenbogen"` oder `"auto"`. `dim` 0–1 (0 = aus). `tilt`/`pan` in Grad (−60…60, tilt > 0 = tiefer). `speed` 0,25–4. `mirror: true` = rechte Hälfte gespiegelt.
+  - `hit`: Gruppe leuchtet nur auf `kick` (Kick ohne Snare), `snare`, `hat`, `beat`, `offbeat`, `takt` und klingt danach ab.
+  - `chase`: Licht springt bei jedem `kick`/`snare`/`hat`/`beat`/`offbeat`/`takt` zum nächsten Teil der Gruppe; `steps` = Anzahl Teile (2–32, Standard 4).
+  - `offset` (Beats) verschiebt die Phase; `stagger` (Beats) verteilt sie über die Gruppe → Welle von links nach rechts.
+  - Ohne `beats` gilt ein Laser-Cue, bis ein späterer Laser-Cue dieselben Laser trifft. Mit `beats` ist er ein kurzer Akzent über dem Gehaltenen. `{ "lasers": "alle", "reset": true }` gibt alle zurück an die normale Show. Mehrere Laser-Cues zur selben Zeit sind normal (erst `reset`, dann die Gruppen). Globale `blackout`/`strobe`-Cues gewinnen immer.
 
 Muster nach Charakter:
 - ruhig/fließend: `aurora-flow ocean-wave liquid glacier starlight sine wave eclipse`
@@ -78,6 +90,9 @@ Regeln für eine gute Show:
 - Vor jedem Drop: Strobo im letzten Takt (3 Beats), dann 1 Beat Blackout, Drop-Hit + neues hartes Muster + neue Farbe genau auf dem Drop.
 - Intro/Outro/Break: kühle Farben (blau, cyan, lila), Drops warm/knallig (pink, rot, orange, gelb).
 - Strobo sparsam: insgesamt unter 10 % der Songlänge (Fotosensibilität), kein Strobo im Intro.
+- **Einzel-Laser zur Musik:** jedem hörbaren Instrument eine eigene Gruppe geben. Kick → eine Gruppe (`hit: kick`), Snare/Clap → eine andere (`hit: snare`, gern `weiss` oder Kontrastfarbe), Hi-Hats → kleine Gruppe gedimmt (`hit: hat`, `dim` 0.5–0.7), Melodie/Vocals → Welle (`hit: beat` oder `takt` mit `stagger`) oder ruhiges eigenes Muster. Build-up: `chase` immer schneller (`takt` → `beat` → `offbeat`/`hat`). Ruhige Teile: wenige Laser (`aussen` mit `dim: 0`), Drops: alle Gruppen aktiv. Links/rechts spiegeln (`mirror`) wirkt symmetrisch und ruhig, `gerade`/`ungerade` im Wechsel wirkt wie Ping-Pong.
+- Gruppen-Looks pro 8-Takt-Phrase wechseln wie die Muster; vor jedem neuen Look `{ "lasers": "alle", "reset": true }` setzen.
+- `hit: kick` nur, wo die Takte-Tabelle wirklich Kick zeigt; sonst `beat` nehmen (sonst bleibt die Gruppe dunkel).
 - Wünsche des Nutzers (Lieblingsfarben, „mehr Action im zweiten Drop“, Stelle X dunkel) gehen vor diesen Regeln.
 
 ## 4. Prüfen
@@ -87,6 +102,14 @@ node scripts/validate-show.mjs OUT.laserrave-show.json SONG
 ```
 
 Muss mit `Ergebnis: OK` enden (Exit-Code 0). Fehler beheben und erneut prüfen. Hinweise lesen und bei Bedarf dem Nutzer nennen.
+
+Einzel-Laser prüfen (ob die Gruppen wirklich auf den Drums sitzen):
+
+```bash
+node scripts/laser-matrix.mjs SONG OUT.laserrave-show.json --from 60 --to 90 --png matrix.png
+```
+
+Zeigt, wie viele Laser der Kick / Snare folgen und wie verschieden die Laser sind, und malt jeden Laser über die Zeit (Zeile = Laser von links nach rechts, oben Kick rot / Snare weiß / Hi-Hat blau). Das Bild ansehen: im Drop sollen Gruppen sichtbar abwechselnd auf den Schlägen blitzen, keine Gruppe dauerhaft dunkel.
 
 ## 5. Abgeben
 

@@ -11,6 +11,7 @@
 //  cue list, or by editing the show file), not a black box.
 // ═══════════════════════════════════════════════════════════════════════
 
+import { laserLayerCues } from './ShowLaserLayers.js';
 import { CUE_COLORS } from './Cues.js';
 import { GENRES } from './ShowGenres.js';
 
@@ -251,9 +252,10 @@ function finishParts(map, parts) {
  * @param {object} [opts]
  * @param {'ruhig'|'normal'|'wild'} [opts.style]
  * @param {number} [opts.seed]   change for a different draft of the same song
+ * @param {boolean} [opts.lasers] also write "laser" cues (groups of lasers on kick / snare / …)
  * @returns {{cues: object[], parts: object[]}}
  */
-export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null } = {}) {
+export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null, lasers = false } = {}) {
     // genre (src/ShowGenres.js): own patterns, change rate, colours, strobe length; null = the old mix
     const g = (genre && GENRES[genre]) || null;
     const pools = g ? { ...POOLS, ...g.pools } : POOLS;
@@ -317,6 +319,9 @@ export function generateShow(map, { style = 'normal', seed = null, parts: overri
     // end: dark after the last bar of music
     const lastBeat = beats[beats.length - 1].time;
     if (lastBeat + beatSec < dur - 0.05 && dur - lastBeat < 8) add(lastBeat + beatSec, 'blackout', null, { beats: 16, note: 'Ende' });
+
+    // single lasers / groups play the drums (src/ShowLaserLayers.js)
+    if (lasers) for (const c of laserLayerCues(map, parts, { style, barNo })) if (c.time >= 0 && c.time <= dur) cues.push(c);
 
     cues.sort((a, b) => a.time - b.time);
     return {

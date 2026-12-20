@@ -299,7 +299,7 @@ export function discoBallPosition(presetKey) {
 // ── Cue markers on the timeline ─────────────────────────────────────────────
 export const CUE_MARKER_COLORS = {
     pattern: '#5aa9ff', color: '#ff5fd2', blackout: '#9a9aa6', strobe: '#ffffff', drop: '#ff4d4d',
-    pyro: '#ff8a1f', co2: '#bfe9ff', fireworks: '#ffd400', led: '#4dffa6',
+    pyro: '#ff8a1f', co2: '#bfe9ff', fireworks: '#ffd400', led: '#4dffa6', laser: '#b67bff',
 };
 
 /** Nearest beat time to t (or t itself when there is no grid). */
