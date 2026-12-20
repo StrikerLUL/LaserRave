@@ -9,16 +9,18 @@
 //  value = seconds), "co2" (CO₂ jets), "fireworks" (value "gross"/"klein",
 //  open-air stages only). "led" sets the LED-wall picture until the next
 //  "led" cue (value = a name from src/LedVisuals.js, "auto" = automatic).
+//  "laser" steers single lasers or groups (value = object, see
+//  src/LaserLayers.js): own pattern, colour, aim, hits per group.
 // ═══════════════════════════════════════════════════════════════════════
 
 import { VISUALS } from './LedVisuals.js';
 
-export const CUE_ACTIONS = ['pattern', 'color', 'blackout', 'strobe', 'drop', 'pyro', 'co2', 'fireworks', 'led'];
+export const CUE_ACTIONS = ['pattern', 'color', 'blackout', 'strobe', 'drop', 'pyro', 'co2', 'fireworks', 'led', 'laser'];
 
 /** German names for the cue list, timeline markers and menus. */
 export const CUE_LABELS = {
     pattern: 'Muster', color: 'Farbe', blackout: 'Blackout', strobe: 'Strobo', drop: 'Drop',
-    pyro: 'Pyro', co2: 'CO₂', fireworks: 'Feuerwerk', led: 'LED-Wand',
+    pyro: 'Pyro', co2: 'CO₂', fireworks: 'Feuerwerk', led: 'LED-Wand', laser: 'Laser einzeln',
 };
 
 /** Value choices of the effect cues: [value, label]. pattern/color are built in the editor. */
@@ -93,7 +95,15 @@ export function sanitizeCues(data) {
     const out = [];
     for (const c of data) {
         if (!c || typeof c !== 'object' || !CUE_ACTIONS.includes(c.action) || !Number.isFinite(+c.time)) continue;
-        const cue = makeCue(+c.time, c.action, c.value ?? null, Number.isFinite(+c.beats) ? Math.max(1, Math.min(64, +c.beats)) : 4);
+        const hasBeats = c.beats !== undefined && c.beats !== null && Number.isFinite(+c.beats);
+        const beats = hasBeats ? Math.max(1, Math.min(64, +c.beats)) : 4;
+        const cue = makeCue(+c.time, c.action, c.value ?? null, beats);
+        // laser cues without "beats" hold until the next laser cue (no time limit)
+        if (c.action === 'laser') {
+            if (!c.value || typeof c.value !== 'object') continue;
+            cue.value = { ...c.value };
+            if (!hasBeats) cue.beats = null;
+        }
         out.push(cue);
     }
     return out.sort((a, b) => a.time - b.time);

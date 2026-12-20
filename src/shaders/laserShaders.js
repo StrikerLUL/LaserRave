@@ -13,6 +13,7 @@ export const laserVertexShader = `
   attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
   attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
   attribute vec3 aMapped;       // SVG/PNG projection: x = enabled, y = pan (rad), z = tilt (rad)
+  attribute vec4 aCueColor;     // "laser" cue colour per laser: rgb, a = on (src/LaserLayers.js)
   uniform float uKfPan;         // Studio timeline pan offset (rad)
   uniform float uKfTilt;        // Studio timeline tilt offset (rad)
 
@@ -359,6 +360,8 @@ export const laserVertexShader = `
       vec3 baseColor;
       if (aManual.x > 0.5) {
           baseColor = aManualColor.rgb * (op * 1.2 + 0.2);
+      } else if (aCueColor.a > 0.5) {
+          baseColor = aCueColor.rgb * (op * 1.2 + 0.2);
       } else if (uIsDynamicTheme > 0.5) {
           float h = mod(aSectionLaserHue + (uPlaying < 0.5 ? (uTime * 15.0 + aInstanceID * 4.0) : 0.0), 360.0);
           baseColor = hsl2rgb(vec3(h / 360.0, 0.95, 0.55 * op + 0.15));
@@ -405,6 +408,7 @@ export const laserSpotsVertexShader = `
   attribute vec4 aManual;       // Studio override: x = enabled, y = pan (rad), z = tilt (rad), w = intensity
   attribute vec4 aManualColor;  // rgb = override colour, a = strobe flag
   attribute vec3 aMapped;       // SVG/PNG projection: x = enabled, y = pan (rad), z = tilt (rad)
+  attribute vec4 aCueColor;     // "laser" cue colour per laser: rgb, a = on (src/LaserLayers.js)
   uniform float uKfPan;         // Studio timeline pan offset (rad)
   uniform float uKfTilt;        // Studio timeline tilt offset (rad)
 
@@ -742,6 +746,8 @@ export const laserSpotsVertexShader = `
       vec3 spotColor;
       if (aManual.x > 0.5) {
           spotColor = aManualColor.rgb;
+      } else if (aCueColor.a > 0.5) {
+          spotColor = aCueColor.rgb;
       } else if (uIsDynamicTheme > 0.5) {
           float h = mod(aSectionLaserHue, 360.0);
           spotColor = hsl2rgb(vec3(h / 360.0, 0.95, 0.6));

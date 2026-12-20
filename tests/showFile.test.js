@@ -105,7 +105,8 @@ test('show file validation catches the usual mistakes', () => {
     assert.deepEqual(errs([{ time: 0, action: 'pattern', value: 'fan' }]), []);
     assert.match(errs([{ time: 0, action: 'pattern', value: 'nope' }])[0], /unbekanntes Muster/);
     assert.match(errs([{ time: 120, action: 'drop' }])[0], /Songende/);
-    assert.match(errs([{ time: 1, action: 'laser' }])[0], /unbekannte Aktion/);
+    assert.match(errs([{ time: 1, action: 'laserbeam' }])[0], /unbekannte Aktion/);
+    assert.match(errs([{ time: 1, action: 'laser' }])[0], /Laser-Cue braucht/);
     assert.match(errs([{ time: 1, action: 'strobe', beats: 200 }])[0], /beats/);
     assert.match(errs([{ time: 1, action: 'color', value: 'rot' }])[0], /Farbton/);
     assert.equal(errs([{ time: 1, action: 'color', value: 315 }]).length, 0);

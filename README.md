@@ -237,6 +237,8 @@ node scripts/song-to-show.mjs song.mp3 --parts "1:intro,17:strophe,33:buildup,41
 node scripts/validate-show.mjs song.laserrave-show.json song.mp3
 ```
 
+Shows can steer single lasers or groups with `laser` cues (own pattern, colour, aim, brightness, flashing on kick / snare / hi-hat, chases, waves; format in `src/LaserLayers.js`). `song-to-show.mjs` writes a first set of them (leave out with `--ohne-einzeln`); `node scripts/laser-matrix.mjs song.mp3 show.laserrave-show.json --png matrix.png` shows what every laser does over time. In the Studio cue editor: action „Laser einzeln“.
+
 The generator lives in `src/ShowGenerator.js`. The Claude skill `.claude/skills/song-zu-lasershow/SKILL.md` walks through the whole flow (analyse → check parts → refine → validate).
 
 ## 🧰 Setup checklist

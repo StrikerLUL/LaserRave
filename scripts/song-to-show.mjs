@@ -3,11 +3,14 @@
 //   node scripts/song-to-show.mjs song.mp3 [--out show.laserrave-show.json]
 //        [--style ruhig|normal|wild] [--seed 7] [--no-grid] [--json]
 //        [--name "Song.mp3"] [--bars] [--parts "1:intro,17:strophe,33:buildup,41:drop,…"]
+//        [--ohne-einzeln]
 //
 // --bars prints one line per bar (loudness, bass, kick, build-up) to check
 // where the drops really are. --parts replaces the automatic song parts
 // (bar:type, types: intro strophe break buildup drop outro; bar numbers as
-// in --bars).
+// in --bars). --ohne-einzeln leaves out the "laser" cues (groups of lasers on
+// kick / snare / hi-hat, chases, waves; src/ShowLaserLayers.js) – then all
+// lasers only follow the shared pattern cues, like shows before Dec 2026.
 //
 // Runs the same analysis as the app (beat grid, downbeats, intro / build-up /
 // drop parts), writes a first draft of the show (src/ShowGenerator.js) and
@@ -21,15 +24,17 @@ import { analyzeAudioData, applyAutoDoubleTempo } from '../src/MusicAnalysis.js'
 import { generateShow, barTable, parsePartsSpec, STYLES } from '../src/ShowGenerator.js';
 import { buildShowFile, gridFromSongMap, validateShowFile, fmtTime, SHOW_FILE_SUFFIX } from '../src/ShowFile.js';
 import { ALL_PATTERN_NAMES } from '../src/LaserPatterns.js';
+import { describeLayer } from '../src/LaserLayers.js';
 
 const args = process.argv.slice(2);
 const flag = n => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v; };
 const bool = n => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
 const out0 = flag('--out'), style = flag('--style') || 'normal', seedArg = flag('--seed');
 const partsArg = flag('--parts'), nameArg = flag('--name');
+const noLayers = bool('--ohne-einzeln');
 const noGrid = bool('--no-grid'), asJson = bool('--json'), showBars = bool('--bars');
 const song = args[0];
-if (!song) { console.log('node scripts/song-to-show.mjs song.mp3 [--out datei] [--style ruhig|normal|wild] [--seed n] [--name Song.mp3] [--parts "1:intro,41:drop"] [--bars] [--no-grid] [--json]'); process.exit(1); }
+if (!song) { console.log('node scripts/song-to-show.mjs song.mp3 [--out datei] [--style ruhig|normal|wild] [--seed n] [--name Song.mp3] [--parts "1:intro,41:drop"] [--bars] [--no-grid] [--json] [--ohne-einzeln]'); process.exit(1); }
 let partsSpec = null;
 try { partsSpec = partsArg ? parsePartsSpec(partsArg) : null; } catch (e) { console.error(e.message); process.exit(1); }
 if (!STYLES.includes(style)) { console.error(`--style muss ${STYLES.join(' | ')} sein`); process.exit(1); }
@@ -39,7 +44,7 @@ const duration = mono.length / sr;
 const map = analyzeAudioData(mono, sr, {});
 map.duration = duration;
 const dbl = applyAutoDoubleTempo(map);
-const { cues, parts } = generateShow(map, { style, seed: seedArg !== null ? +seedArg : null, parts: partsSpec });
+const { cues, parts } = generateShow(map, { style, seed: seedArg !== null ? +seedArg : null, parts: partsSpec, lasers: !noLayers });
 const bars = barTable(map);
 const file = buildShowFile({
     song: { name: nameArg || basename(song), duration, bpm: map.bpm },
@@ -48,7 +53,7 @@ const file = buildShowFile({
     // pre-drop effects fire where the show has its drops
     grid: noGrid ? null : { ...gridFromSongMap(map), drops: parts.filter((p, i) => p.type === 'drop' && i > 0 && parts[i - 1].type !== 'drop').map(p => p.start) },
     sections: parts,
-    generator: { tool: 'scripts/song-to-show.mjs', style, parts: partsArg || 'auto', seed: seedArg !== null ? +seedArg : null, createdAt: new Date().toISOString() },
+    generator: { tool: 'scripts/song-to-show.mjs', style, lasers: !noLayers, parts: partsArg || 'auto', seed: seedArg !== null ? +seedArg : null, createdAt: new Date().toISOString() },
 });
 const out = out0 || join(dirname(song), (nameArg || basename(song)).replace(/\.[^.]+$/, '') + SHOW_FILE_SUFFIX);
 writeFileSync(out, JSON.stringify(file, null, 2));
@@ -72,7 +77,10 @@ if (asJson) {
     for (const p of parts) console.log(`  Takt ${String(p.bar).padStart(3)}  ${fmtTime(p.start).padStart(7)} – ${fmtTime(p.end).padStart(7)}  ${String(p.bars).padStart(3)} Takte  ${p.label}`);
     console.log(`  (als --parts: "${parts.map(p => `${p.bar}:${p.type}`).join(',')}")`);
     console.log(`\nCues (${cues.length}):`);
-    for (const c of cues) console.log(`  ${fmtTime(c.time).padStart(7)}  ${c.action.padEnd(8)} ${c.value !== undefined ? String(c.value).padEnd(14) : ''.padEnd(14)}${c.beats ? c.beats + ' Beats  ' : ''}${c.note || ''}`);
+    for (const c of cues) {
+        const v = c.value !== undefined ? (c.action === 'laser' ? describeLayer(c.value) : String(c.value)) : '';
+        console.log(`  ${fmtTime(c.time).padStart(7)}  ${c.action.padEnd(8)} ${v.padEnd(14)}${c.beats ? '  ' + c.beats + ' Beats  ' : '  '}${c.note || ''}`);
+    }
     console.log(`\nGeschrieben: ${out}`);
     if (check.errors.length) console.log('FEHLER:\n  ' + check.errors.join('\n  '));
     if (check.warnings.length) console.log('Hinweise:\n  ' + check.warnings.join('\n  '));

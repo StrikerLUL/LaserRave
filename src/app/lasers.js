@@ -300,6 +300,7 @@ export function setupShaderAttributes(im, count) {
     geo.setAttribute('aManual', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
     geo.setAttribute('aManualColor', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4));
     geo.setAttribute('aMapped', new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3));
+    geo.setAttribute('aCueColor', new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4)); // "laser" cue colours
 }
 
 // SVG/PNG projection: per-laser aim written into the aMapped instance attribute.
