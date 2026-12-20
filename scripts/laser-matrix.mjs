@@ -14,7 +14,7 @@ import { readAudio } from './lib/audio.mjs';
 import { analyzeAudioData, applyAutoDoubleTempo } from '../src/MusicAnalysis.js';
 import { parseShowFile, fmtTime } from '../src/ShowFile.js';
 import { ALL_PATTERN_NAMES } from '../src/LaserPatterns.js';
-import { simulateLaserMatrix, drumFollow, laserSpread } from '../src/LaserMatrix.js';
+import { simulateLaserMatrix, drumFollow, laserSpread, instrumentFollow, instrumentFollowByChunk } from '../src/LaserMatrix.js';
 import { kickOnly } from '../src/LaserLayers.js';
 
 const args = process.argv.slice(2);
@@ -38,6 +38,12 @@ console.log(`Laser-Matrix ${fmtTime(from)} – ${fmtTime(to)}, ${lasers} Laser, 
 console.log(`  folgen der Kick:  ${Math.round(kick.share * lasers)} von ${lasers} Lasern (Korrelation ≥ 0,3; Mittel ${kick.mean.toFixed(2)})`);
 console.log(`  folgen der Snare: ${Math.round(snare.share * lasers)} von ${lasers} Lasern (Mittel ${snare.mean.toFixed(2)})`);
 console.log(`  Unterschied zwischen den Lasern: ${laserSpread(m).toFixed(2)} (0 = alle gleich)`);
+const NAMES = { kick: 'Kick', snare: 'Snare', hat: 'Hi-Hat', bass: 'Bass', lead: 'Melodie', vocal: 'Gesang' };
+// per 4 bars: which instrument each laser follows best (correlation ≥ 0,3)
+const byChunk = instrumentFollowByChunk(m, map, 16 * 60 / (map.bpm || 120));
+const total = Object.values(byChunk.count).reduce((a, b) => a + b, 0) || 1;
+console.log(`  je 4 Takte: ${byChunk.instruments.toFixed(1)} Instrumente gleichzeitig auf den Lasern, ${byChunk.following.toFixed(1)} von ${lasers} Lasern folgen einem Instrument`);
+console.log(`  Anteil je Instrument: ${Object.entries(byChunk.count).map(([k, v]) => `${NAMES[k]} ${Math.round(100 * v / total)} %`).join(' · ')}`);
 
 if (png) {
     const rowH = 8, drumH = 6, gap = 4;

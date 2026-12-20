@@ -7,6 +7,7 @@
 //  • partLook(...)         – brightness level, punch, width, share of beams per song part
 //  • laserLevel(...)       – final brightness level 0..1 for this frame
 
+import { findDrumHits } from './DrumPatterns.js';
 const TAU = Math.PI * 2;
 
 /**
@@ -129,6 +130,7 @@ export function pickHits(map, hopSec, opts = {}) {
     };
 }
 
+const _stemHitCache = new WeakMap();
 const _hitCache = new WeakMap();
 
 /** Song-wide reference: 97th percentile of a flux curve (a typical strong attack). */
@@ -160,6 +162,18 @@ function peakNear(arr, t, hop, tol) {
  */
 export function extractDrumHits(map, sensitivity = 0.5) {
     if (!map || typeof map !== 'object') return null;
+    // Songs analysed with instrument tracks (src/Stems.js): drum hits from the
+    // percussive part, read as a pattern on the grid (src/DrumPatterns.js).
+    // Recomputed when the grid changes (grid editor, show file grid).
+    if (map.stems && map.stems.perc && Array.isArray(map.beats) && map.beats.length >= 8) {
+        let e = _stemHitCache.get(map);
+        if (!e || e.beats !== map.beats) {
+            const drums = (map.stems.drums && map.stems.drumsBeats === map.beats) ? map.stems.drums : findDrumHits(map.stems, map.beats);
+            e = { beats: map.beats, hits: drums };
+            _stemHitCache.set(map, e);
+        }
+        if (e.hits) return e.hits;
+    }
     const key = Math.round(sensitivity * 20);
     let per = _hitCache.get(map);
     if (per && per.has(key)) return per.get(key);

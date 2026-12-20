@@ -8,12 +8,12 @@ import { appState } from './state.js';
 import { laserObjects } from './lasers.js';
 import { getSyncTime } from './playback.js';
 import { getBeatInfo } from '../BeatSync.js';
-import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift } from '../LaserLayers.js';
+import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift, layerAim } from '../LaserLayers.js';
 import { laserPatternPose, laserPatternOpacity } from '../LaserPatterns.js';
 import { patternPose, isCustomPattern, findCustomPattern } from '../PatternEditor.js';
 
 const _saved = {};
-const _meter = { t: 0, beat: 0, beatInBar: 0, bar: 0, hits: null, beatSec: 0.5 };
+const _meter = { t: 0, beat: 0, beatInBar: 0, bar: 0, hits: null, beatSec: 0.5, stems: null };
 let _xs = new Float64Array(0), _rigKey = '';
 let _colorActive = false;
 const _c = new THREE.Color();
@@ -42,7 +42,7 @@ export function frameLayers(drumHits) {
     const st = laserLayersAt(map.cues, t, beatSec, count, rigPositions(), _rigKey);
     if (!st || !st.active) return null;
     const info = Array.isArray(map.beats) && map.beats.length > 1 ? getBeatInfo(map.beats, t) : null;
-    _meter.t = t; _meter.beatSec = beatSec; _meter.hits = drumHits;
+    _meter.t = t; _meter.beatSec = beatSec; _meter.hits = drumHits; _meter.stems = map.stems || null;
     _meter.beat = info ? info.phase : t / beatSec;
     _meter.beatInBar = info ? info.beatInBar : 0;
     _meter.bar = info ? info.bar : 0;
@@ -73,6 +73,12 @@ export function layeredPose(L, mainPat, i, r, n, ctx, out, extras) {
     restoreCtx(ctx, _saved);
     if (L.mirror && r >= n / 2) out.pan = -out.pan;
     return out;
+}
+
+/** Extra tilt (rad) of laser i from its layer's "aim" (melody / bass pitch). */
+export function aimOf(fl, i) {
+    const L = fl && fl.layer[i];
+    return L && L.aim ? layerAim(L, fl.meter) : 0;
 }
 
 /** Does this layer take over the pose (own pattern, speed, phase, mirror)? */

@@ -40,7 +40,7 @@ test('laser cue values are checked, angles become radians', () => {
     assert.deepEqual(ok.errors, []);
     assert.equal(ok.layer.color, 0);
     assert.ok(Math.abs(ok.layer.tilt - 10 * Math.PI / 180) < 1e-9);
-    const bad = normalizeLayer({ lasers: 'links', pattern: 'nope', color: 'lachs', dim: 2, hit: 'bass', speed: 9 }, { patternNames: names });
+    const bad = normalizeLayer({ lasers: 'links', pattern: 'nope', color: 'lachs', dim: 2, hit: 'bassdrum', speed: 9 }, { patternNames: names });
     assert.equal(bad.layer, null);
     assert.equal(bad.errors.length, 5);
     assert.ok(normalizeLayer({ lasers: 'alle' }).warnings.some(w => /ändert nichts/.test(w)));
@@ -126,7 +126,7 @@ test('show files keep laser cues; validator reports bad ones; old files unchange
         { time: 3, action: 'laser', value: { lasers: 'mitte', dim: 0 }, beats: 4 },
     ];
     assert.deepEqual(validateShowFile({ ...base, cues }, { patternNames: ALL_PATTERN_NAMES }).errors, []);
-    const errs = validateShowFile({ ...base, cues: [{ time: 1, action: 'laser', value: { lasers: 'oben', hit: 'bass' } }] }, { patternNames: ALL_PATTERN_NAMES }).errors;
+    const errs = validateShowFile({ ...base, cues: [{ time: 1, action: 'laser', value: { lasers: 'oben', hit: 'bassdrum' } }] }, { patternNames: ALL_PATTERN_NAMES }).errors;
     assert.equal(errs.length, 2);
     assert.match(errs[0], /Cue 1 .*Laser-Gruppe "oben"/);
     const file = buildShowFile({ song: base.song, cues });

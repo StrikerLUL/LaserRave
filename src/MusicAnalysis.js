@@ -12,6 +12,8 @@
 //    • a build-up curve that also reacts to risers and snare rolls
 // ═══════════════════════════════════════════════════════════════════════
 
+import { analyzeStems, entryDownbeatPhase, fitSteadyGrid, gridHitShare } from './Stems.js';
+import { findDrumHits } from './DrumPatterns.js';
 import { analyzeHarmony, computeChroma, beatChangeScores } from './Harmony.js';
 
 export const ANALYSIS_HOP_SEC = 0.023;
@@ -468,8 +470,31 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     const tempoEstimate = estimateTempo(tempoOnset, hopSec);
     const period = 60 / tempoEstimate / hopSec;
     const tracked = trackBeats(tempoOnset, period);
-    const beatTimes = smoothBeatTimes(tracked, hopSec, period, duration, 8, tempoOnset);
-    const bpmFloat = gridBpm(beatTimes, tempoEstimate);
+    let beatTimes = smoothBeatTimes(tracked, hopSec, period, duration, 8, tempoOnset);
+    let bpmFloat = gridBpm(beatTimes, tempoEstimate);
+
+    // ── Instrument tracks (src/Stems.js) + a steady grid fitted to the kicks ──
+    // Dance music runs to a click: a constant grid through the kicks is far
+    // tighter than the tracked beats (those drifted up to a beat in real songs).
+    let stems = null;
+    if (opts.stems !== false) {
+        onProgress(50, 'Separating instruments');
+        try {
+            stems = analyzeStems(mono, sr);
+            const k = stems.onsets.kick;
+            const fit = fitSteadyGrid(k.times, bpmFloat, duration, { strength: k.strength });
+            if (fit) {
+                const strong = Array.from(k.times).filter((_, i) => k.strength[i] >= 0.5);
+                const times = [];
+                for (let t = fit.anchor; t < duration; t += 60 / fit.bpm) times.push(t);
+                if (gridHitShare(times, strong) >= gridHitShare(beatTimes, strong) + 0.1) {
+                    beatTimes = times;
+                    bpmFloat = fit.bpm;
+                    stems.gridFit = { bpm: fit.bpm, onGrid: Math.round(fit.onGrid * 100) / 100 };
+                }
+            }
+        } catch (e) { stems = null; }
+    }
 
     // ── Novelty (for downbeats + section borders) ────────────────────
     onProgress(60, 'Segmenting song structure');
@@ -505,6 +530,18 @@ export function analyzeAudioData(mono, sr, opts = {}) {
                 beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, findPhraseOffset(downbeatFrames, noveltyNorm));
             }
         } catch (e) { chromaData = null; }
+    }
+    // Big entries (drop: kick + bass come in) land on the "1": when they
+    // clearly agree on another beat of the bar, they win over the guesses above.
+    if (stems && stems.gridFit) {
+        const entry = entryDownbeatPhase(stems, beatTimes);
+        if (entry && entry.entries >= 2 && (entry.share >= 0.7 || (entry.share >= 0.5 && entry.lead >= 1.6)) && entry.phase !== ((downbeatOffset % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR) {
+            downbeatOffset = entry.phase;
+            beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, 0);
+            downbeatFrames = beats.filter(b => b.isDownbeat).map(b => Math.min(N - 1, b.frame));
+            beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, findPhraseOffset(downbeatFrames, noveltyNorm));
+            stems.gridFit.downbeatFromEntries = true;
+        }
     }
     const phraseFrames = beats.filter(b => b.isPhraseStart).map(b => b.frame);
 
@@ -589,7 +626,9 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     }
 
     onProgress(90, 'Finalising');
+    if (stems) stems.drums = findDrumHits(stems, beats);
     return {
+        stems,
         bassMap, midMap, highMap, melodyMap, energyMap, buildUpMap,
         kickMap, snareMap, hatMap, onsetMap, riserMap,
         vocalMap: harmony.vocalMap, key: harmony.key, chords: harmony.chords,

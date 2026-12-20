@@ -25,7 +25,7 @@ import {
 import { getBeatPhase, getSyncTime } from './playback.js';
 import { liveInputActive } from './transport.js';
 import { beatState } from './timeline.js';
-import { frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr } from './laserLayers.js';
+import { frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr, aimOf } from './laserLayers.js';
 
 const _layOut = { pan: 0, tilt: 0, gate: 1 };
 const _layExtras = { strobeOn: false, playing: true };
@@ -348,6 +348,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
             if (lay) {
                 if (lay.tilt) localTilt += lay.tilt;
                 if (lay.pan) localPan += lay.pan;
+                if (lay.aim) localTilt += aimOf(layers, i);
             }
 
             // ── Drum accents: kick dips the beams, snare kicks them apart,

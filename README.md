@@ -237,7 +237,7 @@ node scripts/song-to-show.mjs song.mp3 --parts "1:intro,17:strophe,33:buildup,41
 node scripts/validate-show.mjs song.laserrave-show.json song.mp3
 ```
 
-Shows can steer single lasers or groups with `laser` cues (own pattern, colour, aim, brightness, flashing on kick / snare / hi-hat, chases, waves; format in `src/LaserLayers.js`). `song-to-show.mjs` writes a first set of them (leave out with `--ohne-einzeln`); `node scripts/laser-matrix.mjs song.mp3 show.laserrave-show.json --png matrix.png` shows what every laser does over time. In the Studio cue editor: action „Laser einzeln“.
+Shows can steer single lasers or groups with `laser` cues (own pattern, colour, aim, brightness, flashing on kick / snare / hi-hat or on the notes of bass / melody / vocal, brightness following an instrument, beams rising with the melody, chases, waves; format in `src/LaserLayers.js`). The song analysis takes the music apart into instrument tracks (`src/Stems.js`: kick, snare, hi-hat, bass, melody, vocal), finds the drum pattern of every bar (`src/DrumPatterns.js`) and fits a steady beat grid to the kicks of dance music. `song-to-show.mjs` writes a first set of laser cues from that: every 4 bars each instrument that plays gets its own group of lasers (`src/InstrumentLanes.js`; leave out with `--ohne-einzeln`); `node scripts/laser-matrix.mjs song.mp3 show.laserrave-show.json --png matrix.png` shows what every laser does over time. In the Studio cue editor: action „Laser einzeln“.
 
 The generator lives in `src/ShowGenerator.js`. The Claude skill `.claude/skills/song-zu-lasershow/SKILL.md` walks through the whole flow (analyse → check parts → refine → validate).
 
