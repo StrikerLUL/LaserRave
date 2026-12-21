@@ -29,7 +29,7 @@ Das macht dieselbe Analyse wie die App (Tempo, Beat-Raster, Takte, Intro/Strophe
 
 Stil: `ruhig` (keine Strobos, seltener Wechsel), `normal`, `wild` (längere Strobos vor Drops, Extra-Drop-Hits). Wünscht der Nutzer nichts, `normal` nehmen. `--seed n` gibt einen anderen Entwurf (andere Muster/Farben) bei gleicher Struktur.
 
-Die Analyse zerlegt den Song in Instrument-Spuren (Kick, Snare, Hi-Hat, Bass, Melodie, Gesang), legt bei Dance-Musik ein festes Beat-Raster durch die Kicks und findet die Takt-Eins an den Drop-Einsätzen. Der Entwurf enthält schon **Einzel-Laser-Cues** (`laser`, siehe 3.), die den Instrumenten folgen: alle 4 Takte bekommt jedes Instrument, das gerade spielt, eine eigene Laser-Gruppe (Kick → außen, Snare/Clap → weiß, Melodie → hebt die Strahlen mit der Tonhöhe, Gesang → langsame Welle, Bass, Hi-Hats). Neue Cues nur, wenn sich die Besetzung ändert (im Drop alle 8 Takte neuer Look). Build-up: Lauf, der schneller wird. Die Notiz jedes Cues sagt, welche Instrumente erkannt wurden („Kick + Snare + Melodie“). `--ohne-einzeln` lässt sie weg. Der Entwurf ist nur der Start: die Einzel-Laser-Cues an den Song anpassen (Schritt 3).
+Die Analyse zerlegt den Song in Instrument-Spuren (Kick, Snare, Hi-Hat, Bass, Melodie, Gesang), legt bei Dance-Musik ein festes Beat-Raster durch die Kicks und findet die Takt-Eins an den Drop-Einsätzen. Der Entwurf enthält schon **Einzel-Laser-Cues** (`laser`, siehe 3.), die den Instrumenten folgen, so wie ein echtes Laser-Rigg: pro 8-Takt-Phrase bekommt jedes Instrument, das gerade spielt (höchstens 3), einen eigenen Block aus Lasern, der auf beiden Bühnenseiten gespiegelt sitzt (außen / innen / Mitte – nie jeder 2. oder 3. Strahl). Kick → blitzt auf dem Beat, Snare/Clap → auf 2 und 4 (im Drop weiß), Melodie → Helligkeit folgt der Melodie, Strahlen gleiten mit ihrer Linie hoch und runter, Gesang → langsame Welle, Bass → atmet mit, Hi-Hats → Offbeat. Eine Farbe pro Teil plus eine Partnerfarbe (Gegenfarbe) für Melodie/Gesang, Weiß nur für die Snare im Drop. Nichts blitzt schneller als der Beat. Neue Cues nur auf Phrasen, wenn sich die Besetzung ändert (im Drop alle 8 Takte neuer Look). Build-up: Lauf von beiden Seiten, der schneller wird. Die Notiz jedes Cues sagt, welche Instrumente erkannt wurden („Kick + Snare + Melodie“). `--ohne-einzeln` lässt sie weg. Der Entwurf ist nur der Start: die Einzel-Laser-Cues an den Song anpassen (Schritt 3).
 
 ## 2. Struktur prüfen (wichtigster Schritt)
 
@@ -70,21 +70,23 @@ Cue-Aktionen:
   ```json
   { "time": 61.9, "action": "laser", "value": { "lasers": "teil1/3", "hit": "kick", "color": "rot" } }
   ```
-  - `lasers` (Pflicht): `alle links rechts mitte aussen gerade ungerade`, `teil2/4` (2. von 4 Blöcken, links→rechts), `jeder3` / `jeder3+1`, mit `&` kombiniert (`mitte&gerade` = gerade Laser in der Mitte), Nummern `"1,4,7-9"` (1 = ganz links; das Standard-Rigg hat 180 Laser, kleinere Bühnen weniger – darum lieber Gruppen als Nummern).
-  - `pattern`: eigenes Muster der Gruppe (läuft über die Gruppe, als wäre sie ein eigenes Rigg). `color`: Farbton, Menü-Farbe, `"weiss"`, `"regenbogen"` oder `"auto"`. `dim` 0–1 (0 = aus). `tilt`/`pan` in Grad (−60…60, tilt > 0 = tiefer). `speed` 0,25–4. `mirror: true` = rechte Hälfte gespiegelt.
-  - `hit`: Gruppe leuchtet nur auf `kick` (Kick ohne Snare), `snare`, `hat`, `beat`, `offbeat`, `takt` – oder auf den Tönen einer Instrument-Spur: `bass`, `lead` (Melodie), `vocal` – und klingt danach ab.
-  - `follow`: Helligkeit folgt der Lautstärke einer Spur (`kick snare hat bass lead vocal`), z. B. Gesang als atmende Welle (`follow: vocal` mit `stagger`).
-  - `aim`: `lead` / `bass` – die Strahlen gehen mit der Tonhöhe hoch und runter.
+  - `lasers` (Pflicht): `alle links rechts mitte aussen gerade ungerade`, `teil2/4` (2. von 4 Blöcken, links→rechts; `teil2/8` spiegelt `teil7/8`), `jeder3` / `jeder3+1`, mit `&` kombiniert (`mitte&gerade` = gerade Laser in der Mitte) oder mit `|` (`teil3/8|teil6/8` = innerer Block auf beiden Seiten), Nummern `"1,4,7-9"` (1 = ganz links; das Standard-Rigg hat 180 Laser, kleinere Bühnen weniger – darum lieber Gruppen als Nummern).
+  - `pattern`: eigenes Muster der Gruppe (läuft über die Gruppe, als wäre sie ein eigenes Rigg). `color`: Farbton, Menü-Farbe, `"weiss"`, `"regenbogen"` oder `"auto"`. `dim` 0–1 (0 = aus). `tilt`/`pan` in Grad (−60…60, tilt > 0 = tiefer; die App hält die Strahlen trotzdem über dem Publikum). `speed` 0,25–4.
+  - `hit`: Gruppe leuchtet nur auf `kick` (Kick ohne Snare), `snare`, `hat`, `beat`, `offbeat`, `takt` – oder auf den Tönen einer Instrument-Spur: `bass`, `lead` (Melodie), `vocal` – und klingt danach ab. `hat`, `bass`, `lead`, `vocal` kommen meist schneller als 4× pro Sekunde: das flackert (sieht kaputt aus, über der Fotosensibilitäts-Grenze) – dafür `follow` nehmen.
+  - `follow`: Helligkeit folgt der Lautstärke einer Spur (`kick snare hat bass lead vocal`, über 0,3 s geglättet), z. B. Gesang als atmende Welle (`follow: vocal` mit `stagger`).
+  - `aim`: `lead` / `bass` – die Strahlen gleiten mit der Tonhöhe hoch und runter.
   - `chase`: Licht springt bei jedem `kick`/`snare`/`hat`/`beat`/`offbeat`/`takt` zum nächsten Teil der Gruppe; `steps` = Anzahl Teile (2–32, Standard 4).
-  - `offset` (Beats) verschiebt die Phase; `stagger` (Beats) verteilt sie über die Gruppe → Welle von links nach rechts.
+  - `offset` (Beats) verschiebt die Phase; `stagger` (Beats) verteilt sie über die Gruppe → Welle von links nach rechts (mit `mirror` von außen nach innen).
+  - `mirror: true`: die rechte Hälfte spielt die linke spiegelverkehrt (Muster, Welle und Lauf) – so sieht ein echtes, symmetrisches Rigg aus. Für fast alle Gruppen setzen.
   - Ohne `beats` gilt ein Laser-Cue, bis ein späterer Laser-Cue dieselben Laser trifft. Mit `beats` ist er ein kurzer Akzent über dem Gehaltenen. `{ "lasers": "alle", "reset": true }` gibt alle zurück an die normale Show. Mehrere Laser-Cues zur selben Zeit sind normal (erst `reset`, dann die Gruppen). Globale `blackout`/`strobe`-Cues gewinnen immer.
 
 Muster nach Charakter:
 - ruhig/fließend: `aurora-flow ocean-wave liquid glacier starlight sine wave eclipse`
 - Strophe/Groove: `fan sidesweep mirror-sweep helix dna chase cascade figure8 pingpong bounce rain wave-gate`
 - Aufbau: `ladder spiral-out tunnel chase-fast vortex shutter`
-- Drop/hart: `kick-snap supernova xcross crown starburst scissors salvo random-hits quasar-spin heartbeat`
-- weitere: `scatter strobe zigzag sparkle pulse flame phantom hexagon blood-sweep cybertron-scan radioactive toxic-spill`
+- Drop/hart: `kick-snap supernova xcross crown scissors salvo quasar-spin tunnel mirror-sweep bounce`
+- weitere: `strobe zigzag pulse flame phantom hexagon blood-sweep cybertron-scan radioactive toxic-spill`
+- **nicht nehmen** (geht mit echten Lasern nicht gut / sieht kaputt aus): `random-hits` (jeder Strahl springt zufällig), `starburst` `sparkle` `rain` (Strahlen flackern schneller als 4×/s), `heartbeat` (zappelt 2× pro Beat), `scatter` (Chaos)
 
 Regeln für eine gute Show:
 - Cue-Zeiten **immer aus der Takte-Tabelle** nehmen (Downbeat-Zeiten), Beat-Zeiten stehen in `grid.beats`. Nie Zeiten schätzen.
@@ -92,7 +94,12 @@ Regeln für eine gute Show:
 - Vor jedem Drop: Strobo im letzten Takt (3 Beats), dann 1 Beat Blackout, Drop-Hit + neues hartes Muster + neue Farbe genau auf dem Drop.
 - Intro/Outro/Break: kühle Farben (blau, cyan, lila), Drops warm/knallig (pink, rot, orange, gelb).
 - Strobo sparsam: insgesamt unter 10 % der Songlänge (Fotosensibilität), kein Strobo im Intro.
-- **Einzel-Laser zur Musik:** jedem hörbaren Instrument eine eigene Gruppe geben. Kick → eine Gruppe (`hit: kick`), Snare/Clap → eine andere (`hit: snare`, gern `weiss` oder Kontrastfarbe), Hi-Hats → kleine Gruppe gedimmt (`hit: hat`, `dim` 0.5–0.7), Melodie → `hit: lead` + `aim: lead` in Kontrastfarbe, Gesang → `follow: vocal` mit `stagger` und ruhigem eigenem Muster, Bass → `hit: bass` (Drop) oder `follow: bass`. Build-up: `chase` immer schneller (`takt` → `beat` → `offbeat`/`hat`). Ruhige Teile: wenige Laser (`aussen` mit `dim: 0`), Drops: alle Gruppen aktiv. Links/rechts spiegeln (`mirror`) wirkt symmetrisch und ruhig, `gerade`/`ungerade` im Wechsel wirkt wie Ping-Pong.
+- **Wie echte Laser** (sonst wirkt es unecht):
+  - Gruppen sind **Blöcke, die auf beiden Seiten gespiegelt sitzen** (`aussen`, `mitte`, `teil3/8|teil6/8`, `teil4/8|teil5/8`) mit `mirror: true`. Nie Instrumente auf jeden 2./3. Strahl verteilen (`gerade`/`ungerade`/`jeder3`) – das sieht aus wie eine kaputte Lichterkette.
+  - Höchstens **3 Gruppen** gleichzeitig, **eine Farbe pro Teil + eine Partnerfarbe** (Gegenfarbe, z. B. rot + cyan), Weiß nur als Akzent (Snare im Drop). Keine Regenbogen-Mischungen.
+  - **Nichts blitzt schneller als der Beat** (max. ~4 Blitze pro Sekunde pro Strahl, außer Strobo-Cues): Kick auf `beat`/`kick`, Snare auf `snare`, Hi-Hats auf `offbeat`; Melodie, Gesang, Bass mit `follow` (+ `aim: lead` für die Melodie), nicht mit `hit`.
+  - Looks nur auf 8-Takt-Phrasen wechseln (Takt-Eins), nicht bei jedem Fill.
+- **Einzel-Laser zur Musik:** jedem hörbaren Instrument eine eigene Gruppe geben (Regeln oben). Build-up: `chase` mit `mirror` immer schneller (`takt` → `beat` → `offbeat`). Ruhige Teile: wenige Laser (`aussen` mit `dim: 0`), Drops: alle Gruppen aktiv.
 - Gruppen-Looks pro 8-Takt-Phrase wechseln wie die Muster; vor jedem neuen Look `{ "lasers": "alle", "reset": true }` setzen.
 - `hit: kick` nur, wo die Takte-Tabelle wirklich Kick zeigt; sonst `beat` nehmen (sonst bleibt die Gruppe dunkel).
 - Wünsche des Nutzers (Lieblingsfarben, „mehr Action im zweiten Drop“, Stelle X dunkel) gehen vor diesen Regeln.
@@ -104,6 +111,14 @@ node scripts/validate-show.mjs OUT.laserrave-show.json SONG
 ```
 
 Muss mit `Ergebnis: OK` enden (Exit-Code 0). Fehler beheben und erneut prüfen. Hinweise lesen und bei Bedarf dem Nutzer nennen.
+
+Realismus prüfen (würde das mit echten Lasern gehen, sitzt es auf der Musik?):
+
+```bash
+node scripts/show-check.mjs SONG OUT.laserrave-show.json [ALTE-SHOW.laserrave-show.json]
+```
+
+Zeigt Farben gleichzeitig, Flackern (> 4 Blitze/s), Sprünge, Zittern, Strahlen ins Publikum, Blitze auf Kick/Snare/Beat (mit Zufallswert zum Vergleich), Look-Wechsel auf der Takt-Eins und Symmetrie. Ziel: Flackern 0 %, Zittern 0 %, Publikum 0 %, Farben ≤ 2 + Weiß, Symmetrie > 90 %, Blitze auf der Musik deutlich über dem Zufall. Mit einer zweiten Show-Datei: Vorher → Nachher.
 
 Einzel-Laser prüfen (ob die Gruppen wirklich auf den Drums sitzen):
 

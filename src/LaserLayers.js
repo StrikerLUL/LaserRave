@@ -10,7 +10,8 @@
 //  value fields (all optional except "lasers"):
 //    lasers   which lasers: "alle", "links", "rechts", "mitte", "aussen",
 //             "gerade", "ungerade", "teil2/4" (2nd of 4 blocks, left → right),
-//             combined with & ("mitte&gerade" = even lasers in the middle),
+//             combined with & ("mitte&gerade" = even lasers in the middle)
+//             or | ("teil1/8|teil8/8" = both ends: symmetric lanes),
 //             "jeder3" / "jeder3+1" (every 3rd laser, offset 1),
 //             laser numbers "1,4,7-9" (1-based) or a list [1, 4, 7]
 //    pattern  own pattern for this group (any pattern name, "custom:…")
@@ -41,6 +42,7 @@
 
 import { CUE_COLORS } from './Cues.js';
 import { stemLevel, stemPitch } from './Stems.js';
+import { glide } from './LaserPhysics.js';
 
 export const GROUP_NAMES = ['alle', 'links', 'rechts', 'mitte', 'aussen', 'gerade', 'ungerade'];
 export const HIT_SOURCES = ['kick', 'snare', 'hat', 'beat', 'offbeat', 'takt', 'bass', 'lead', 'vocal'];
@@ -63,6 +65,11 @@ export function parseGroup(spec) {
     }
     if (typeof spec === 'number') spec = String(spec);
     if (typeof spec !== 'string' || !spec.trim()) throw new Error('"lasers" fehlt (welche Laser?).');
+    if (spec.includes('|')) {
+        const parts = spec.split('|').map(x => x.trim()).filter(Boolean);
+        if (parts.length < 2) throw new Error(`"${spec}": | braucht zwei Gruppen.`);
+        return { kind: 'or', parts: parts.map(parseGroup) };
+    }
     if (spec.includes('&')) {
         const parts = spec.split('&').map(x => x.trim()).filter(Boolean);
         if (parts.length < 2) throw new Error(`"${spec}": & braucht zwei Gruppen.`);
@@ -94,7 +101,7 @@ export function parseGroup(spec) {
         if (!list.length) throw new Error(`"${spec}": keine Laser.`);
         return { kind: 'list', list };
     }
-    throw new Error(`Unbekannte Laser-Gruppe "${spec}" (erlaubt: ${GROUP_NAMES.join(', ')}, teil2/4, jeder3+1, "1,4,7-9").`);
+    throw new Error(`Unbekannte Laser-Gruppe "${spec}" (erlaubt: ${GROUP_NAMES.join(', ')}, teil2/4, jeder3+1, "1,4,7-9", mit & oder | kombiniert).`);
 }
 
 /**
@@ -109,6 +116,10 @@ export function resolveGroup(g, count, xs = null) {
     const pos = new Int32Array(count); // left → right rank of laser i in the whole rig
     order.forEach((i, r) => { pos[i] = r; });
     const n = count;
+    if (g.kind === 'or') {
+        const sets = g.parts.map(p => new Set(resolveGroup(p, count, xs)));
+        return order.filter(i => sets.some(st => st.has(i)));
+    }
     if (g.kind === 'and') {
         const sets = g.parts.map(p => new Set(resolveGroup(p, count, xs)));
         return order.filter(i => sets.every(st => st.has(i)));
@@ -122,7 +133,8 @@ export function resolveGroup(g, count, xs = null) {
         case 'aussen': pick = i => pos[i] < Math.floor(n / 4) || pos[i] >= Math.ceil(n * 3 / 4); break;
         case 'gerade': pick = i => pos[i] % 2 === 1; break;   // laser 2, 4, 6 … (1-based, left → right)
         case 'ungerade': pick = i => pos[i] % 2 === 0; break; // laser 1, 3, 5 …
-        case 'teil': pick = i => Math.min(g.b - 1, Math.floor(pos[i] * g.b / n)) === g.a - 1; break;
+        // symmetric: block k on the left mirrors block b+1-k on the right, also when n / b is no whole number
+        case 'teil': pick = i => (pos[i] < n / 2 ? Math.min(g.b - 1, Math.floor((pos[i] + 0.5) * g.b / n)) : g.b - 1 - Math.min(g.b - 1, Math.floor((n - pos[i] - 0.5) * g.b / n))) === g.a - 1; break;
         case 'jeder': pick = i => pos[i] % g.a === g.b; break;
         case 'list': { const set = new Set(g.list.map(x => x - 1)); pick = i => set.has(pos[i]); break; }
         default: pick = () => false;
@@ -346,6 +358,15 @@ export function kickOnly(hits) {
     return k;
 }
 
+/**
+ * Rank a laser plays in its group: with "mirror" the right half plays the
+ * left half's lasers from the outside in (laser n-1 = laser 0), so pattern,
+ * ripple and chase run as mirror images on both sides of the stage.
+ */
+export function poseRank(L, r, n) {
+    return L && L.mirror && r >= n / 2 ? n - 1 - r : r;
+}
+
 /** Phase shift (beats) of laser rank r in a group of n: offset + stagger spread. */
 export function layerShift(L, r, n) {
     return (L.offset || 0) + (L.stagger ? L.stagger * (n > 1 ? r / (n - 1) : 0) : 0);
@@ -358,6 +379,7 @@ export function layerShift(L, r, n) {
 export function layerGate(L, r, n, m) {
     if (!L) return null;
     let g = null;
+    r = poseRank(L, r, n);
     const shift = layerShift(L, r, n);
     if (L.chase) {
         const steps = Math.min(n, L.steps || 4);
@@ -372,7 +394,9 @@ export function layerGate(L, r, n, m) {
         g = ev.n >= 0 ? ev.strength * Math.exp(-ev.age * decay) : 0;
     }
     if (L.follow) {
-        const lv = stemLevel(m.stems, L.follow, m.t - layerShift(L, r, n) * (m.beatSec || 0.5));
+        // averaged over the last 0.3 s: the lane breathes with the instrument
+        // instead of flickering with every single note
+        const lv = glide(tt => stemLevel(m.stems, L.follow, tt), m.t - layerShift(L, r, n) * (m.beatSec || 0.5), 0.3, 6);
         g = (g === null ? 1 : g) * Math.min(1, 0.08 + lv * 1.1);
     }
     if (L.dim !== undefined) g = (g === null ? 1 : g) * L.dim;
@@ -382,12 +406,13 @@ export function layerGate(L, r, n, m) {
 const _aimHold = new WeakMap();
 /**
  * Extra tilt (rad) from the pitch of an instrument track: high notes lift the
- * beams, low notes lower them (±14°). While the track is quiet the last
+ * beams, low notes lower them (±14°), gliding between notes. While the track is quiet the last
  * pitch is held, so the beams don't jump back.
  */
 export function layerAim(L, m) {
     if (!L || !L.aim || !m || !m.stems) return 0;
-    let p = stemPitch(m.stems, L.aim, m.t);
+    // glide over the last 0.35 s: the beams follow the melody's line, not every note jump
+    let p = glide(t => stemPitch(m.stems, L.aim, t), m.t);
     if (!Number.isFinite(p)) p = _aimHold.get(L) ?? 0.5;
     else _aimHold.set(L, p);
     return (0.5 - p) * 0.5;

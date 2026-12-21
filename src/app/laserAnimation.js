@@ -26,6 +26,7 @@ import { getBeatPhase, getSyncTime } from './playback.js';
 import { liveInputActive } from './transport.js';
 import { beatState } from './timeline.js';
 import { frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr, aimOf } from './laserLayers.js';
+import { maxDownTilt, clampTiltAboveCrowd, smoothAudio } from '../LaserPhysics.js';
 
 const _layOut = { pan: 0, tilt: 0, gate: 1 };
 const _layExtras = { strobeOn: false, playing: true };
@@ -159,6 +160,9 @@ const _patCtx = {};
 export const laserDyn = { accent: 0, width: 1 }; // smoothed part look (LaserDynamics.partLook)
 const _beamCol = new THREE.Color();
 const _patOut = { pan: 0, tilt: 0 };
+// "Wie echte Laser": the aim follows smoothed band levels (no shake with every
+// audio frame), see src/LaserPhysics.js
+const _aimAudio = { bass: 0, mid: 0, high: 0, kick: 0, energy: 0 };
 
 export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, skipPattern = false) {
     if (!appState.laserCoreIM) return;
@@ -255,7 +259,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     laserUniforms.uMelody.value = melody;
     laserUniforms.uTransient.value = transient;
     laserUniforms.uPlaying.value = appState.playing ? 1.0 : 0.0;
-    laserUniforms.uEnergyChaosBase.value = energyChaosBase;
+    laserUniforms.uEnergyChaosBase.value = CFG.laserRealistic !== false ? 0 : energyChaosBase;
     laserUniforms.uActivity.value = activity;
     laserUniforms.uVariationPhase.value = appState.variationPhase;
     laserUniforms.uIntensity.value = activeIntensity;
@@ -290,8 +294,16 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     });
 
     _patCtx.tAnim = tAnim; _patCtx.sp = sp; _patCtx.tiltRad = tiltRad; _patCtx.buConverge = buConverge;
-    _patCtx.bass = bass; _patCtx.mid = mid; _patCtx.high = high; _patCtx.kick = kick;
-    _patCtx.energy = energy; _patCtx.buildUp = buildUp; _patCtx.isPeakDrop = isPeakDrop;
+    const realistic = CFG.laserRealistic !== false;
+    _patCtx.realistic = realistic;
+    if (realistic) {
+        smoothAudio(_aimAudio, { bass, mid, high, kick, energy }, fLerp(0.09));
+        _patCtx.bass = _aimAudio.bass; _patCtx.mid = _aimAudio.mid; _patCtx.high = _aimAudio.high; _patCtx.kick = _aimAudio.kick;
+        _patCtx.energy = _aimAudio.energy;
+    } else {
+        _patCtx.bass = bass; _patCtx.mid = mid; _patCtx.high = high; _patCtx.kick = kick;
+        _patCtx.energy = energy;
+    } _patCtx.buildUp = buildUp; _patCtx.isPeakDrop = isPeakDrop;
     _patCtx.salvoX = salvoX; _patCtx.salvoZ = salvoZ; _patCtx.tunnelOmega = tunnelOmega;
     _patCtx.laserCount = CFG.laserCount;
     _patCtx.beat = getBeatPhase(); // beat-locked patterns follow the grid directly
@@ -359,13 +371,17 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
                 if (hatEnv > 0.02)   localPan  += Math.sin(i * 12.9898) * hatEnv * 0.012;
             }
 
+            // Real shows keep the beams above the audience's heads (no
+            // audience scanning): bend the aim before it comes down into the crowd.
+            if (realistic) localTilt = clampTiltAboveCrowd(localTilt, maxDownTilt(l.pos ? l.pos.y : 15));
+
             if (poseViaAttr) {
                 appState.customPoseBuf[i * 3 + 1] = localPan;
                 appState.customPoseBuf[i * 3 + 2] = localTilt;
             }
 
             // ── Peak-drop chaos overlay – adds controlled jitter at climax ──
-            if (energyChaosBase > 0) {
+            if (energyChaosBase > 0 && !realistic) {
                 localPan  += Math.sin(tAnim * 45 + i * 2.1) * 0.8 * energyChaosBase * activity;
                 localTilt += Math.cos(tAnim * 53 + i * 2.7) * 0.5 * energyChaosBase * activity;
             }

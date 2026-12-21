@@ -14,7 +14,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { cueStateAt } from './Cues.js';
-import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx } from './LaserLayers.js';
+import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, poseRank } from './LaserLayers.js';
 import { laserPatternOpacity } from './LaserPatterns.js';
 import { extractDrumHits, hitEnvelope } from './LaserDynamics.js';
 import { getBeatInfo } from './BeatSync.js';
@@ -65,7 +65,7 @@ export function simulateLaserMatrix(map, cues, { lasers = 24, fps = 40, from = 0
             const L = layers && !strobe ? layers.layer[i] : null;
             let op;
             if (L && (L.pattern || L.speed || L.offset || L.stagger)) {
-                fitCtx(ctx, L, layers.rank[i], layers.size[i], saved);
+                fitCtx(ctx, L, poseRank(L, layers.rank[i], layers.size[i]), layers.size[i], saved);
                 op = laserPatternOpacity(L.pattern || pat, ctx);
                 restoreCtx(ctx, saved);
             } else {
