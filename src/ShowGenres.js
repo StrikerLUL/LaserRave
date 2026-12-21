@@ -16,7 +16,9 @@ export const GENRE_LABELS = {
 };
 
 /**
- * pools / changeBars override the generator's defaults per part type.
+ * pools / changeBars override the generator's defaults per part type (only
+ * looks a real rig can do: no random-hits / starburst / sparkle / heartbeat,
+ * see POOLS in src/ShowGenerator.js).
  * cool / warm: colour names (src/Cues.js CUE_COLORS) for calm / loud parts.
  * strobeBeats: strobe length before a drop for [normal, wild] (ruhig: none).
  * led: LED-wall picture per part type (src/LedVisuals.js).
@@ -26,7 +28,7 @@ export const GENRES = {
     techno: {
         pools: {
             strophe: ['chase', 'sidesweep', 'mirror-sweep', 'pingpong', 'cascade', 'zigzag', 'cybertron-scan'],
-            drop: ['kick-snap', 'scissors', 'xcross', 'salvo', 'shutter', 'random-hits', 'heartbeat'],
+            drop: ['kick-snap', 'scissors', 'xcross', 'salvo', 'shutter', 'crown', 'tunnel'],
         },
         changeBars: { strophe: 16, drop: 16 },
         cool: ['blau', 'cyan', 'lila'], warm: ['rot', 'lila', 'blau', 'cyan'],
@@ -37,7 +39,7 @@ export const GENRES = {
     house: {
         pools: {
             strophe: ['wave', 'fan', 'helix', 'figure8', 'dna', 'ocean-wave'],
-            drop: ['crown', 'starburst', 'fan', 'quasar-spin', 'supernova', 'heartbeat'],
+            drop: ['crown', 'mirror-sweep', 'fan', 'quasar-spin', 'supernova', 'bounce'],
         },
         cool: ['lila', 'blau', 'pink'], warm: ['pink', 'orange', 'gelb', 'lila'],
         strobeBeats: [3, 3],
@@ -47,7 +49,7 @@ export const GENRES = {
     hardstyle: {
         pools: {
             buildup: ['ladder', 'spiral-out', 'chase-fast', 'vortex', 'shutter'],
-            drop: ['supernova', 'starburst', 'salvo', 'kick-snap', 'blood-sweep', 'flame', 'scissors', 'random-hits'],
+            drop: ['supernova', 'xcross', 'salvo', 'kick-snap', 'blood-sweep', 'flame', 'scissors', 'crown'],
         },
         changeBars: { drop: 4 },
         cool: ['cyan', 'blau', 'lila'], warm: ['rot', 'orange', 'gelb'],
@@ -57,8 +59,8 @@ export const GENRES = {
     },
     dnb: {
         pools: {
-            strophe: ['chase-fast', 'zigzag', 'sparkle', 'scatter', 'pingpong'],
-            drop: ['random-hits', 'kick-snap', 'scissors', 'salvo', 'radioactive', 'toxic-spill', 'xcross'],
+            strophe: ['chase-fast', 'zigzag', 'sidesweep', 'cascade', 'pingpong'],
+            drop: ['bounce', 'kick-snap', 'scissors', 'salvo', 'radioactive', 'toxic-spill', 'xcross'],
         },
         changeBars: { strophe: 8, drop: 8 },
         cool: ['grün', 'cyan', 'blau'], warm: ['grün', 'gelb', 'rot', 'cyan'],
@@ -68,9 +70,9 @@ export const GENRES = {
     },
     pop: {
         pools: {
-            intro: ['starlight', 'aurora-flow', 'sine', 'glacier'],
+            intro: ['ocean-wave', 'aurora-flow', 'sine', 'glacier'],
             strophe: ['wave', 'fan', 'sine', 'ocean-wave', 'figure8', 'liquid'],
-            drop: ['fan', 'crown', 'starburst', 'helix', 'quasar-spin', 'supernova'],
+            drop: ['fan', 'crown', 'mirror-sweep', 'helix', 'quasar-spin', 'supernova'],
         },
         changeBars: { strophe: 8, drop: 8 },
         cool: ['blau', 'lila', 'cyan', 'pink'], warm: ['pink', 'gelb', 'orange', 'lila', 'cyan'],

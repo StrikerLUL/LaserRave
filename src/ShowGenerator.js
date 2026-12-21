@@ -15,14 +15,20 @@ import { laserLayerCues } from './ShowLaserLayers.js';
 import { CUE_COLORS } from './Cues.js';
 import { GENRES } from './ShowGenres.js';
 
-/** Pattern pools per part type; every name must exist in ALL_PATTERN_NAMES. */
+/**
+ * Pattern pools per part type; every name must exist in ALL_PATTERN_NAMES.
+ * Only looks a real laser rig can do and that stay readable: no random
+ * per-beam jumps (random-hits), no per-beam flicker faster than 4/s
+ * (starburst, sparkle, rain), no double bounce on every beat (heartbeat).
+ * Checked with scripts/show-check.mjs (src/ShowRealism.js).
+ */
 export const POOLS = {
-    intro: ['aurora-flow', 'ocean-wave', 'liquid', 'glacier', 'starlight', 'sine'],
-    strophe: ['fan', 'sidesweep', 'wave', 'mirror-sweep', 'helix', 'dna', 'chase', 'cascade', 'figure8', 'pingpong'],
+    intro: ['aurora-flow', 'ocean-wave', 'liquid', 'glacier', 'sine'],
+    strophe: ['fan', 'sidesweep', 'wave', 'mirror-sweep', 'helix', 'dna', 'cascade', 'figure8', 'pingpong'],
     break: ['liquid', 'aurora-flow', 'wave', 'sine', 'eclipse', 'helix'],
     buildup: ['ladder', 'spiral-out', 'tunnel', 'chase-fast', 'vortex', 'shutter'],
-    drop: ['kick-snap', 'supernova', 'xcross', 'crown', 'starburst', 'scissors', 'salvo', 'random-hits', 'quasar-spin', 'heartbeat'],
-    outro: ['aurora-flow', 'glacier', 'eclipse', 'starlight', 'ocean-wave'],
+    drop: ['kick-snap', 'supernova', 'xcross', 'crown', 'scissors', 'salvo', 'quasar-spin', 'tunnel', 'mirror-sweep', 'bounce'],
+    outro: ['aurora-flow', 'glacier', 'eclipse', 'ocean-wave'],
 };
 
 /** Bars between look changes inside one part. */

@@ -6,15 +6,20 @@
 //  the analysis (src/Stems.js: kick, snare, hat, bass, lead = melody, vocal)
 //  is measured against its own loudness in the whole song, plus the drum
 //  pattern per bar (src/DrumPatterns.js). The instruments that really play
-//  become "roles" (at most 4); every role gets its own lane of lasers:
+//  become "roles" (at most 3); every role gets its own lane of lasers.
+//  Lanes are blocks that sit mirrored on both sides of the stage, like real
+//  projector groups (never every 2nd / 3rd beam: that looks like a fault):
 //
 //    1 role   alle
 //    2 roles  aussen | mitte
-//    3 roles  aussen | mitte&ungerade | mitte&gerade
-//    4 roles  aussen&ungerade | aussen&gerade | mitte&ungerade | mitte&gerade
+//    3 roles  aussen | teil3/8|teil6/8 | teil4/8|teil5/8 (outer, inner, centre)
 //
-//  ("verteilt" layouts interleave the lanes instead: jeder3, jeder3+1, …)
-//  and a behaviour that fits the instrument (roleLayer).
+//  ("verteilt" swaps the blocks: the first role in the middle) and a
+//  behaviour that fits the instrument (roleLayer). Colours: the show's colour
+//  plus one partner colour (melody / vocal), white only for the snare in a
+//  drop – real rigs show one or two colours at a time. No lane flashes
+//  faster than the beat (hi-hats play on the offbeat, melody / bass / vocal
+//  set the brightness instead of flashing every note).
 // ═══════════════════════════════════════════════════════════════════════
 
 import { meanLevel, drumStyle } from './DrumPatterns.js';
@@ -96,19 +101,21 @@ export function pickRoles(act, type, max = 4) {
     const drums = on.kick || type === 'drop';
     const order = drums ? ['kick', 'snare', 'roll', 'lead', 'hat', 'vocal', 'bass']
         : ['vocal', 'lead', 'roll', 'bass', 'hat', 'kick', 'snare'];
+    max = Math.min(3, max); // more lanes than 3 no longer read as groups on a real rig
     let roles = order.filter(r => on[r]);
     // the vocal is the song's front: it keeps its lane even next to big drums
     if (on.vocal && drums && !roles.slice(0, max).includes('vocal')) roles.splice(max - 1, 0, 'vocal');
     return roles.slice(0, max);
 }
 
-/** Laser groups for n lanes; layout 'block' (outer / inner) or 'verteilt' (interleaved). */
+/**
+ * Laser groups for n lanes (1–3): mirrored blocks, outer → centre.
+ * layout 'verteilt' swaps them (first lane in the centre) for a second look.
+ */
 export function laneGroups(n, layout = 'block') {
     if (n <= 1) return ['alle'];
-    if (layout === 'verteilt') return n === 2 ? ['ungerade', 'gerade'] : Array.from({ length: n }, (_, k) => k ? `jeder${n}+${k}` : `jeder${n}`);
-    if (n === 2) return ['aussen', 'mitte'];
-    if (n === 3) return ['aussen', 'mitte&ungerade', 'mitte&gerade'];
-    return ['aussen&ungerade', 'aussen&gerade', 'mitte&ungerade', 'mitte&gerade'];
+    const lanes = n === 2 ? ['aussen', 'mitte'] : ['aussen', 'teil3/8|teil6/8', 'teil4/8|teil5/8'];
+    return layout === 'verteilt' ? lanes.reverse() : lanes;
 }
 
 const wrap = h => ((Math.round(h) % 360) + 360) % 360;
@@ -122,35 +129,45 @@ const wrap = h => ((Math.round(h) % 360) + 360) % 360;
 export function roleLayer(role, lasers, { type = 'drop', look = 0, hue = null, act = null } = {}) {
     const drop = type === 'drop';
     const kickSrc = act && act.kickOnly >= 3.2 ? 'kick' : 'beat';
-    const hatSrc = act && act.hats >= 6 ? 'hat' : 'offbeat';
     const v = { lasers };
+    const partner = hue !== null ? partnerHue(hue) : null;
     switch (role) {
         case 'kick':
-            // every other drop phrase: the kick runs as a fast ripple across its lane,
+            // every other drop phrase: the kick runs as a ripple across its lane,
             // every fourth: a chase that moves on with each kick
             if (look % 4 === 3 && drop) Object.assign(v, { chase: kickSrc, steps: 4, hit: kickSrc });
             else if (look % 2 === 1 && drop) Object.assign(v, { hit: kickSrc, stagger: 0.25 });
             else Object.assign(v, { hit: kickSrc });
-            if (/aussen|alle/.test(lasers)) v.mirror = true;
             break;
-        case 'snare': Object.assign(v, { hit: 'snare', color: 'weiss' }); break;
+        case 'snare':
+            Object.assign(v, { hit: 'snare' });
+            if (drop) v.color = 'weiss';
+            break;
         case 'roll': Object.assign(v, { chase: 'snare', steps: 8, hit: 'snare' }); break;
-        case 'hat': Object.assign(v, { hit: hatSrc, dim: 0.6 }); break;
-        case 'bass':
-            if (drop) Object.assign(v, { hit: 'bass' });
-            else Object.assign(v, { follow: 'bass', stagger: 1 });
-            break;
+        // hi-hats come 8–16 times a bar: a beam flashing that fast looks broken
+        // (and is above 3 flashes/s), so the hat lane plays the offbeat
+        case 'hat': Object.assign(v, { hit: 'offbeat', dim: 0.6 }); break;
+        // bass / melody / vocal notes come faster than a beam should flash:
+        // their loudness sets the brightness, the melody's line lifts the beams
+        case 'bass': Object.assign(v, { follow: 'bass', stagger: 1 }); break;
         case 'lead':
-            Object.assign(v, { hit: 'lead', aim: 'lead' });
-            if (hue !== null) v.color = wrap(hue + 150);
+            Object.assign(v, { follow: 'lead', aim: 'lead' });
+            if (partner !== null) v.color = partner;
             break;
         case 'vocal':
             Object.assign(v, { follow: 'vocal', stagger: 2, pattern: 'ocean-wave' });
-            if (hue !== null) v.color = wrap(hue + 40);
+            if (partner !== null) v.color = partner;
             break;
         default: break;
     }
+    // both sides of the stage move as mirror images
+    if (lasers !== 'alle' || role === 'kick') v.mirror = true;
     return v;
+}
+
+/** The one partner colour next to the show's colour (opposite on the colour wheel). */
+export function partnerHue(hue) {
+    return wrap(hue + 180);
 }
 
 /** Short German text for a set of roles ("Kick + Snare + Melodie"). */

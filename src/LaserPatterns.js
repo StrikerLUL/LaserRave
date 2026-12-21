@@ -166,7 +166,7 @@ export function laserPatternPose(pat, ctx, out) {
             localPan  = Math.sin(vortexSpeed + phaseOff) * radius * (1 + bass * 0.5) + norm2 * 0.3;
             localTilt = tiltRad + Math.cos(vortexSpeed + phaseOff) * radius * (1 + mid * 0.5);
             // Add subtle energy-reactive shake
-            if (energy > 0.6) {
+            if (energy > 0.6 && !ctx.realistic) {
                 localPan += (Math.random() - 0.5) * energy * 0.1;
                 localTilt += (Math.random() - 0.5) * energy * 0.1;
             }
@@ -224,7 +224,7 @@ export function laserPatternPose(pat, ctx, out) {
             localPan = Math.cos(angle) * expandRadius * sp * (1 + buildUp * 0.5);
             localTilt = tiltRad + Math.sin(angle) * expandRadius * sp * (1 + buildUp * 0.5);
 
-            if (energy > 0.8) {
+            if (energy > 0.8 && !ctx.realistic) {
                 localPan += (Math.random() - 0.5) * 0.1;
                 localTilt += (Math.random() - 0.5) * 0.1;
             }
@@ -235,15 +235,17 @@ export function laserPatternPose(pat, ctx, out) {
             const spinSpeed = A(mb, 3.5);
             const expandRadius = 0.3 * sp + bass * 0.8 * sp;
             const angle = spinSpeed + (i / laserCount) * Math.PI * 8.0;
-            localPan = Math.cos(angle) * expandRadius + (kick * (Math.random() - 0.5) * 0.5);
-            localTilt = tiltRad + Math.sin(angle) * expandRadius + (kick * (Math.random() - 0.5) * 0.5);
+            // real scanners don't shake at random: the kick only widens the spin (ctx.realistic)
+            const kj = ctx.realistic ? 0 : kick;
+            localPan = Math.cos(angle) * (expandRadius + (ctx.realistic ? kick * 0.08 * sp : 0)) + (kj * (Math.random() - 0.5) * 0.5);
+            localTilt = tiltRad + Math.sin(angle) * expandRadius + (kj * (Math.random() - 0.5) * 0.5);
             break;
         }
         // ─── RADIOACTIVE: Jittery, oozing motion for toxic theme ─────────
         case 'radioactive': {
             const oozeSpeed = A(mb, 1.5);
-            const jitterX = energy > 0.6 ? (Math.random() - 0.5) * 0.1 * sp : 0;
-            const jitterY = energy > 0.6 ? (Math.random() - 0.5) * 0.1 * sp : 0;
+            const jitterX = energy > 0.6 && !ctx.realistic ? (Math.random() - 0.5) * 0.1 * sp : 0;
+            const jitterY = energy > 0.6 && !ctx.realistic ? (Math.random() - 0.5) * 0.1 * sp : 0;
             localPan = norm2 * 0.7 * sp + Math.sin(oozeSpeed + phaseOff * 2.0) * 0.3 * sp + jitterX;
             localTilt = tiltRad + Math.cos(oozeSpeed + norm2 * Math.PI) * 0.3 * sp + jitterY + bass * 0.2;
             break;

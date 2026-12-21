@@ -8,7 +8,7 @@ import { appState } from './state.js';
 import { laserObjects } from './lasers.js';
 import { getSyncTime } from './playback.js';
 import { getBeatInfo } from '../BeatSync.js';
-import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift, layerAim } from '../LaserLayers.js';
+import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift, layerAim, poseRank } from '../LaserLayers.js';
 import { laserPatternPose, laserPatternOpacity } from '../LaserPatterns.js';
 import { patternPose, isCustomPattern, findCustomPattern } from '../PatternEditor.js';
 
@@ -54,15 +54,16 @@ export function frameLayers(drumHits) {
  * Pose (and pattern gate) of a layered laser with its own pattern / speed /
  * phase. out gets { pan, tilt, gate }.
  */
-export function layeredPose(L, mainPat, i, r, n, ctx, out, extras) {
+export function layeredPose(L, mainPat, i, r0, n, ctx, out, extras) {
     const pat = L.pattern || mainPat;
+    const r = poseRank(L, r0, n); // mirror: the right half plays the left half's lasers
     if (isCustomPattern(pat)) {
         const def = findCustomPattern(appState.customPatterns, pat);
         if (def) {
             const sp = L.speed || 1, sh = layerShift(L, r, n);
             const pose = patternPose(def, r, n, ctx.tAnim * sp - sh * Math.PI / 4, { bass: ctx.bass, mid: ctx.mid, beatPos: (Number.isFinite(ctx.beat) ? ctx.beat * sp - sh : 0) });
             out.pan = pose.pan; out.tilt = ctx.tiltRad + pose.tilt; out.gate = pose.gate;
-            if (L.mirror && r >= n / 2) out.pan = -out.pan;
+            if (L.mirror && r0 >= n / 2) out.pan = -out.pan;
             return out;
         }
     }
@@ -71,7 +72,7 @@ export function layeredPose(L, mainPat, i, r, n, ctx, out, extras) {
     ctx.strobeOn = extras.strobeOn; ctx.playing = extras.playing;
     out.gate = laserPatternOpacity(pat, ctx);
     restoreCtx(ctx, _saved);
-    if (L.mirror && r >= n / 2) out.pan = -out.pan;
+    if (L.mirror && r0 >= n / 2) out.pan = -out.pan;
     return out;
 }
 

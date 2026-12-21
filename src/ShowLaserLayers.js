@@ -4,26 +4,31 @@
 //  instead of all beams doing the same.
 //
 //  With instrument tracks (map.stems, src/Stems.js) the lasers follow what
-//  really plays (src/InstrumentLanes.js): every 4 bars the instruments that
-//  carry the music get a lane each – the kick flashes the outer lasers, the
-//  clap the middle ones in white, the melody lifts its lane with its pitch,
-//  the vocal breathes as a slow wave … – and new cues are written only when
-//  the line-up changes (in drops also every 8 bars, with a new layout).
-//  Build-ups stay a chase that speeds up: per bar → per beat → per 16th.
+//  really plays (src/InstrumentLanes.js): per 8-bar phrase the instruments
+//  that carry the music get a lane each – mirrored blocks like real
+//  projector groups: the kick flashes the outer lasers, the clap the middle
+//  ones, the melody lifts its lane with its line, the vocal breathes as a
+//  slow wave … – and new cues are written only on a phrase start when the
+//  line-up changes (in drops every 8 bars a new layout). One or two colours
+//  at a time, nothing flashes faster than the beat.
+//  Build-ups stay a chase that speeds up: per bar → per beat → per 8th.
 //
 //  Without instrument tracks the old per-part templates are used:
 //    intro    a slow wave across the rig, once per bar
-//    strophe  even lasers on the kick, odd lasers on the snare
+//    strophe  outer lasers on the kick, middle lasers on the snare (mirrored)
 //    break    a wave across the rig on every beat
 //    drop     phrases take turns: outer thirds on the kick + white middle on
-//             the snare / a chase over all lasers on every kick /
-//             even on the kick + odd on the hi-hats
+//             the snare / a chase over all lasers on every kick (from both
+//             sides) / outer on the kick + middle on the offbeat
 //    outro    back to the normal show
 // ═══════════════════════════════════════════════════════════════════════
 
 import { extractDrumHits } from './LaserDynamics.js';
 import { kickOnly } from './LaserLayers.js';
 import { songReference, chunkActivity, pickRoles, laneGroups, roleLayer, rolesText } from './InstrumentLanes.js';
+
+/** Bars per lane decision: real shows change looks on 8-bar phrases, not on every fill. */
+const PHRASE = 8;
 
 const countIn = (times, a, b) => {
     let n = 0;
@@ -51,14 +56,15 @@ function buildupCues(p, next, { add, start, barNo, downbeatsIn, barSec, hat, qui
     const dbs = downbeatsIn(p.start, p.end);
     const lastBars = n => Math.max(p.start, (next ? next.start : p.end) - n * barSec);
     const closest = target => dbs.reduce((best, t) => Math.abs(t - target) < Math.abs(best - target) ? t : best, dbs[0]);
-    start({ lasers: 'alle', chase: 'takt', steps: 4 });
+    start({ lasers: 'alle', chase: 'takt', steps: 4, mirror: true });
     if (dbs.length >= 8) {
         const t8 = closest(lastBars(8));
-        if (t8 > p.start + 1e-3) add(t8, { lasers: 'alle', chase: 'beat', steps: 8 }, `${p.label} · Takt ${barNo(t8)} · Einzel-Laser: Lauf schneller`);
+        if (t8 > p.start + 1e-3) add(t8, { lasers: 'alle', chase: 'beat', steps: 8, mirror: true }, `${p.label} · Takt ${barNo(t8)} · Einzel-Laser: Lauf schneller`);
     }
     if (dbs.length >= 3 && !quiet) {
+        // 8ths, not 16ths: the run is fast, but a single beam still lights only every 2nd beat
         const t2 = closest(lastBars(2));
-        if (t2 > p.start + 1e-3) add(t2, { lasers: 'alle', chase: hat ? 'hat' : 'offbeat', steps: 16 }, `${p.label} · Takt ${barNo(t2)} · Einzel-Laser: Lauf am schnellsten`);
+        if (t2 > p.start + 1e-3) add(t2, { lasers: 'alle', chase: 'offbeat', steps: 16, mirror: true }, `${p.label} · Takt ${barNo(t2)} · Einzel-Laser: Lauf am schnellsten`);
     }
 }
 
@@ -101,9 +107,9 @@ function instrumentCues(map, parts, { style = 'normal', barNo = () => 0, hueAt =
         const dbs = downbeatsIn(p.start, p.end);
         if (!dbs.length || dbs[0] > p.start + 0.05) dbs.unshift(p.start);
         let sinceLook = 0;
-        for (let k = 0; k < dbs.length; k += 4) {
+        for (let k = 0; k < dbs.length; k += PHRASE) {
             const t = dbs[k];
-            const tEnd = dbs[k + 4] ?? p.end;
+            const tEnd = dbs[k + PHRASE] ?? p.end;
             const act = chunkActivity(map, t, tEnd, ref);
             const roles = pickRoles(act, p.type, maxRoles);
             const n = `${p.label} · Takt ${barNo(t)} · Einzel-Laser`;
@@ -115,10 +121,10 @@ function instrumentCues(map, parts, { style = 'normal', barNo = () => 0, hueAt =
             // drops: a new layout every 8 bars even when the line-up stays
             const fresh = p.type === 'drop' && k > 0 && sinceLook >= 8;
             const sig = roles.join('+');
-            sinceLook += 4;
+            sinceLook += PHRASE;
             const dropStart = k === 0 && p.isDropStart;
             if (sig === lastSig && !fresh && !dropStart) continue;
-            if (fresh || dropStart) { look++; sinceLook = 4; }
+            if (fresh || dropStart) { look++; sinceLook = PHRASE; }
             lastSig = sig;
             const layout = look % 2 === 1 && roles.length >= 2 && !quiet ? 'verteilt' : 'block';
             const lanes = laneGroups(roles.length, layout);
@@ -155,7 +161,7 @@ export function templateCues(map, parts, { style = 'normal', barNo = () => 0 } =
         const rate = k => countIn(hits[k], p.start, p.end) / bars;
         const kick = rate('kick') >= 1 ? 'kick' : 'beat';
         const snare = rate('snare') >= 0.8 ? 'snare' : 'offbeat';
-        const hat = rate('hat') >= 6 ? 'hat' : 'offbeat';
+        const hat = rate('hat') >= 6 ? 'hat' : 'offbeat'; // only says whether hats play; lasers flash on the offbeat
         const start = (value, t = p.start, n = note) => {
             if (layered) add(t, { lasers: 'alle', reset: true }, n);
             add(t, value, n);
@@ -167,8 +173,8 @@ export function templateCues(map, parts, { style = 'normal', barNo = () => 0 } =
             if (!quiet) start({ lasers: 'alle', hit: 'takt', stagger: 2 });
             else if (layered) { add(p.start, { lasers: 'alle', reset: true }, note); layered = false; }
         } else if (p.type === 'strophe') {
-            start({ lasers: 'gerade', hit: kick });
-            add(p.start, { lasers: 'ungerade', hit: snare }, note);
+            start({ lasers: 'aussen', hit: kick, mirror: true });
+            add(p.start, { lasers: 'mitte', hit: snare, mirror: true }, note);
         } else if (p.type === 'break') {
             start({ lasers: 'alle', hit: 'beat', stagger: 1, dim: 0.85 });
         } else if (p.type === 'buildup') {
@@ -186,10 +192,10 @@ export function templateCues(map, parts, { style = 'normal', barNo = () => 0 } =
                     add(t, { lasers: 'teil3/3', hit: kick, mirror: true }, n);
                     add(t, { lasers: 'teil2/3', hit: snare, color: 'weiss' }, n);
                 } else if (look === 1) {
-                    start({ lasers: 'alle', chase: kick, steps: 6, hit: kick }, t, n);
+                    start({ lasers: 'alle', chase: kick, steps: 6, hit: kick, mirror: true }, t, n);
                 } else {
-                    start({ lasers: 'gerade', hit: kick }, t, n);
-                    add(t, { lasers: 'ungerade', hit: hat, dim: 0.7 }, n);
+                    start({ lasers: 'aussen', hit: kick, mirror: true }, t, n);
+                    add(t, { lasers: 'mitte', hit: 'offbeat', dim: 0.7, mirror: true }, n);
                 }
             }
         } else if (layered) { // outro

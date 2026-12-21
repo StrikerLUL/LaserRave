@@ -113,14 +113,29 @@ test('roles: drops play kick + snare first, quiet parts the vocal and melody', (
     assert.equal(rolesText(['kick', 'lead']), 'Kick + Melodie');
 });
 
-test('lanes split the rig without overlap and cover every laser', () => {
-    for (const layout of ['block', 'verteilt']) for (let n = 1; n <= 4; n++) {
+test('lanes split the rig without overlap, cover every laser and are mirrored blocks', () => {
+    for (const layout of ['block', 'verteilt']) for (let n = 1; n <= 3; n++) for (const count of [24, 180]) {
         const groups = laneGroups(n, layout);
         assert.equal(groups.length, n);
-        const seen = new Array(24).fill(0);
-        for (const g of groups) for (const i of resolveGroup(parseGroup(g), 24)) seen[i]++;
+        const seen = new Array(count).fill(0);
+        for (const g of groups) {
+            const idx = resolveGroup(parseGroup(g), count);
+            const set = new Set(idx);
+            // like real projector groups: the same lasers on both sides of the stage …
+            for (const i of idx) assert.ok(set.has(count - 1 - i), `${g}: laser ${i} has no mirror partner`);
+            // … and neighbours, never every 2nd / 3rd beam
+            const left = idx.filter(i => i < count / 2);
+            assert.ok(left.length && left[left.length - 1] - left[0] === left.length - 1, `${g} is not one block per side`);
+            for (const i of idx) seen[i]++;
+        }
         assert.ok(seen.every(c => c === 1), `${layout} ${n}: ${seen.join('')}`);
     }
+});
+
+test('"|" joins groups (both ends of the rig)', () => {
+    assert.deepEqual(resolveGroup(parseGroup('teil1/4|teil4/4'), 8), [0, 1, 6, 7]);
+    assert.deepEqual(resolveGroup(parseGroup('teil1/4|teil4/4'), 8), resolveGroup(parseGroup('aussen'), 8));
+    assert.throws(() => parseGroup('|'), /zwei Gruppen/);
 });
 
 test('every role gives a valid laser cue', () => {
@@ -130,8 +145,18 @@ test('every role gives a valid laser cue', () => {
         const r = normalizeLayer(v, { patternNames: PATTERNS });
         assert.deepEqual(r.errors, [], JSON.stringify(v));
     }
-    assert.equal(roleLayer('lead', 'alle', { hue: 300 }).color, 90);
+    // one partner colour opposite the show colour; white only for the snare in a drop
+    assert.equal(roleLayer('lead', 'alle', { hue: 300 }).color, 120);
+    assert.equal(roleLayer('vocal', 'mitte', { hue: 300 }).color, 120);
+    assert.equal(roleLayer('snare', 'mitte', { type: 'drop', hue: 300 }).color, 'weiss');
+    assert.equal(roleLayer('snare', 'mitte', { type: 'strophe', hue: 300 }).color, undefined);
     assert.equal(roleLayer('kick', 'alle', { act: { kickOnly: 1 } }).hit, 'beat');
+    // nothing flashes faster than the beat: no hi-hat / note flashes
+    for (const role of ['kick', 'snare', 'roll', 'hat', 'bass', 'lead', 'vocal']) for (const type of ['drop', 'strophe']) {
+        const v = roleLayer(role, 'mitte', { type, hue: 0, act });
+        assert.ok(!['hat', 'lead', 'bass', 'vocal'].includes(v.hit), `${role}: hit ${v.hit}`);
+        assert.equal(v.mirror, true);
+    }
 });
 
 /** Song map with instrument tracks drawn by hand: 32 bars, drums + bass from bar 17, vocal in bars 1–16. */
@@ -142,7 +167,8 @@ function handMap() {
     const drop = 16 * 4 * BEAT;
     for (let f = 0; f < N; f++) {
         const t = f * hop;
-        env.lead[f] = 0.6;
+        // the melody plays in half-beat notes in the drop: its lane's brightness follows them
+        env.lead[f] = t < 16 * 4 * BEAT || (t % BEAT) < BEAT / 2 ? 0.6 : 0.1;
         if (t < drop) env.vocal[f] = 0.7;
         else { env.kick[f] = 0.8; env.bass[f] = 0.7; env.hat[f] = 0.5; }
     }
@@ -172,7 +198,7 @@ test('generated laser cues follow the instruments: vocal + melody before the dro
     for (const c of cues) assert.deepEqual(normalizeLayer(c.value, { patternNames: PATTERNS }).errors, [], JSON.stringify(c.value));
     const before = cues.filter(c => c.time < 16 * barSec - 0.01).map(c => c.value);
     assert.ok(before.some(v => v.follow === 'vocal'), 'vocal lane');
-    assert.ok(before.some(v => v.hit === 'lead' && v.aim === 'lead'), 'melody lane');
+    assert.ok(before.some(v => v.follow === 'lead' && v.aim === 'lead'), 'melody lane');
     assert.ok(!before.some(v => v.hit === 'kick' || v.hit === 'beat'), 'no kick before the drums come in');
     const inDrop = cues.filter(c => Math.abs(c.time - 16 * barSec) < 0.01).map(c => c.value);
     assert.ok(inDrop.some(v => v.hit === 'kick' || v.hit === 'beat'), JSON.stringify(inDrop));
@@ -194,8 +220,8 @@ test('without instrument tracks the old templates are used', () => {
     delete map.stems;
     const barSec = 4 * BEAT;
     const cues = laserLayerCues(map, [{ start: 0, end: 16 * barSec, type: 'strophe', label: 'Strophe' }]);
-    assert.ok(cues.some(c => c.value.lasers === 'gerade'));
-    assert.deepEqual(laserLayerCues(handMap(), [{ start: 0, end: 16 * barSec, type: 'strophe', label: 'S' }], { instruments: false }).map(c => c.value.lasers), ['gerade', 'ungerade']);
+    assert.ok(cues.some(c => c.value.lasers === 'aussen'));
+    assert.deepEqual(laserLayerCues(handMap(), [{ start: 0, end: 16 * barSec, type: 'strophe', label: 'S' }], { instruments: false }).map(c => c.value.lasers), ['aussen', 'mitte']);
 });
 
 test('song reference: a track counts as loud against its own song', () => {

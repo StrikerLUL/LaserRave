@@ -22,6 +22,7 @@ export const CFG = {
   laserVariety:  0.5,      // how often the look changes
   laserDrumMoves: true,    // kick / snare move the beams a little
   laserCalmShare: true,    // calm parts use only every 2nd laser
+  laserRealistic: true,    // like real lasers: beams above the audience, smooth aim (src/LaserPhysics.js)
   speed:         1.0,
   mhIntensity:   1.0,
   mhSpeed:       1.0,

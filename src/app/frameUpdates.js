@@ -674,7 +674,33 @@ async function initRenderer() {
             get forcedPattern() { return appState.forcedPatternNow; },
             get playing() { return appState.playing; },
             get songMap() { return appState.songMap; }, // debug / screenshot scripts
+            /** Aim of every laser as drawn: [x, y, tilt in degrees (> 0 = down), brightness] (debug / show checks). */
+            get laserAim() {
+                const buf = appState.customPoseBuf;
+                return laserObjects.map((l, i) => [l.pos.x, l.pos.y, buf && buf.length > i * 3 + 2 ? buf[i * 3 + 2] * 180 / Math.PI : l.rot.x * 180 / Math.PI, buf ? buf[i * 3] : 1]);
+            },
             get time() { return getPlaybackTime(); },
+            /**
+             * Screenshot scripts: stop the real-time loop and draw the show at
+             * song time t (s), like the video export does. Call it for a few
+             * frames in a row (t, t + 1/60, …) so smoothed values settle.
+             * stopAt() hands the loop back to the real-time clock.
+             */
+            renderAt(time) {
+                if (!appState.audioBuffer || !appState.audioCtx) return false;
+                renderer.setAnimationLoop(null);
+                appState.isOfflineRendering = true;
+                appState.playbackStartCtxTime = appState.audioCtx.currentTime;
+                appState.playbackStartOffset = time;
+                appState.playing = true;
+                animate();
+                return true;
+            },
+            stopAt() {
+                appState.isOfflineRendering = false;
+                appState.playing = false;
+                renderer.setAnimationLoop(animate);
+            },
             /**
              * Live brightness trim for the additive beams, relative to the
              * calibrated BEAM_HDR_SCALE. 1 = as shipped, >1 brighter, <1 dimmer.
