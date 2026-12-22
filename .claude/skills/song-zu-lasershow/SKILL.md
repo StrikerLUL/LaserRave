@@ -1,18 +1,18 @@
 ---
 name: song-zu-lasershow
-description: Programmiert aus einem Song (MP3/WAV/…) eine passende LaserRave-Lasershow als .laserrave-show.json, die man zusammen mit dem Song in LaserRave lädt. Nutzen, wenn jemand einen Song gibt und eine Lasershow, Laser-Choreo oder Cue-Liste dafür will.
+description: Programmiert aus einem Song (MP3/WAV/…) eine passende LaserRave-Lasershow samt Kamerafahrt als .laserrave-show.json, die man zusammen mit dem Song in LaserRave lädt. Nutzen, wenn jemand einen Song gibt und eine Lasershow, Laser-Choreo oder Cue-Liste dafür will.
 ---
 
 # Song → LaserRave-Lasershow
 
-Ziel: Zu einem Song eine Show-Datei `<Song>.laserrave-show.json` schreiben. Der Nutzer lädt sie zusammen mit **genau derselben Audiodatei** in LaserRave (Studio → Cues → **„Song + Show laden“**, beide Dateien zusammen auswählen). Alle Cue-Zeiten sind Sekunden ab Dateianfang, das Beat-Raster reist mit – darum passt alles synchron.
+Ziel: Zu einem Song eine Show-Datei `<Song>.laserrave-show.json` schreiben. Der Nutzer lädt sie zusammen mit **genau derselben Audiodatei** in LaserRave (Studio → Cues → **„Song + Show laden“**, beide Dateien zusammen auswählen). Alle Cue-Zeiten sind Sekunden ab Dateianfang, das Beat-Raster reist mit – darum passt alles synchron. In derselben Datei steckt auch die **Kamerafahrt** zur Show.
 
 Mit dem Nutzer Deutsch sprechen.
 
 ## 0. Vorbereitung
 
 1. LaserRave-Repo finden (Ordner mit `scripts/song-to-show.mjs`). Fehlt es: `git clone https://github.com/StrikerLUL/LaserRave` (nur Lesen nötig, kein `npm install` – die Skripte brauchen nur Node ≥ 18).
-2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js` oder `src/LaserLayers.js` (Einzel-Laser-Cues), ist das Repo zu alt: `git pull` auf `main`.
+2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js`, `src/LaserLayers.js` (Einzel-Laser-Cues) oder `scripts/camera-for-show.mjs` (Kamerafahrt), ist das Repo zu alt: `git pull` auf `main`.
 3. `ffmpeg -version` prüfen. Ohne ffmpeg gehen nur WAV-Dateien (16-bit PCM / 32-bit float); dann den Nutzer um eine WAV bitten oder ffmpeg installieren.
 4. Die Song-Datei hat bei Uploads oft keinen sinnvollen Namen: den echten Dateinamen mit `--name "Titel.mp3"` mitgeben (nur Anzeige, die Zuordnung in der App läuft über die Länge).
 
@@ -25,7 +25,8 @@ node scripts/song-to-show.mjs SONG --name "Titel.mp3" --bars --out OUT.laserrave
 Das macht dieselbe Analyse wie die App (Tempo, Beat-Raster, Takte, Intro/Strophe/Build-up/Drop/Break/Outro), schreibt einen ersten Entwurf und gibt aus:
 - **Takte**-Tabelle (eine Zeile pro Takt: Lautheit, Bass, Kick, Build-up, Teil laut Analyse),
 - **Teile** mit Taktnummer, Zeit und Länge, plus dieselben Teile als `--parts`-Text,
-- die **Cues** mit Zeit, Aktion, Wert und Notiz.
+- die **Cues** mit Zeit, Aktion, Wert und Notiz,
+- die **Kamerafahrt**: jede Einstellung mit Zeit, Länge und Name.
 
 Stil: `ruhig` (keine Strobos, seltener Wechsel), `normal`, `wild` (längere Strobos vor Drops, Extra-Drop-Hits). Wünscht der Nutzer nichts, `normal` nehmen. `--seed n` gibt einen anderen Entwurf (andere Muster/Farben) bei gleicher Struktur.
 
@@ -58,7 +59,8 @@ Die Show-Datei ist normales JSON und darf direkt bearbeitet werden. Format:
   "song": { "name": "Titel.mp3", "duration": 213.4, "bpm": 128 },
   "cues": [ { "time": 61.9, "action": "pattern", "value": "kick-snap", "note": "Drop 1 · Takt 33" } ],
   "grid": { "bpm": 128, "beats": [ … ], "drops": [61.9] },
-  "sections": [ … Song-Teile, steuern Tempo und Höhe der Bewegung … ]
+  "sections": [ … Song-Teile, steuern Tempo und Höhe der Bewegung … ],
+  "cameraPath": [ … Kamerafahrt, siehe Schritt 4 … ]
 }
 ```
 
@@ -104,13 +106,36 @@ Regeln für eine gute Show:
 - `hit: kick` nur, wo die Takte-Tabelle wirklich Kick zeigt; sonst `beat` nehmen (sonst bleibt die Gruppe dunkel).
 - Wünsche des Nutzers (Lieblingsfarben, „mehr Action im zweiten Drop“, Stelle X dunkel) gehen vor diesen Regeln.
 
-## 4. Prüfen
+## 4. Kamerafahrt
+
+Jede Show bekommt eine Kamerafahrt, passend zu ihren Teilen und Cues: Intro = Drohnenflug zur Bühne, Strophe = ruhige Fahrten (alle 8 Takte neue Ansicht), Break = schweben, Build-up = immer schneller ran an die Bühne bis zum Blackout, Drop = Schnitt genau auf den Drop auf die ganze Bühne mit Zoom-Stoß, danach alle 4 Takte ein Schnitt und leichter Zoom auf jedem Beat, Outro = zurück und hoch. Geschnitten wird nur auf der Takt-Eins, bevorzugt dort, wo der Laser-Look wechselt. Der Stil (`ruhig|normal|wild`) bestimmt, wie oft.
+
+**Nach jeder Änderung an Cues oder Teilen neu erzeugen** (sonst passen die Schnitte nicht mehr zu den Looks):
+
+```bash
+node scripts/camera-for-show.mjs OUT.laserrave-show.json [--style ruhig|normal|wild]
+```
+
+Das ersetzt nur `cameraPath`, der Rest der Datei bleibt. So bekommen auch alte Show-Dateien eine Kamerafahrt. Will der Nutzer keine: `song-to-show.mjs … --ohne-kamera`.
+
+Von Hand ändern (Wünsche wie „im zweiten Drop von der Seite“) geht als letzter Schritt, weil `camera-for-show.mjs` alles überschreibt. Eine Einstellung = zwei Punkte, Anfang und Ende:
+
+```json
+{ "time": 61.9, "view": "seite-links", "fov": 62, "ease": "linear", "pulse": 1.2, "note": "Drop 2 · Von der Seite" },
+{ "time": 69.4, "view": "front-links", "fov": 62, "ease": "hold" }
+```
+
+- `view`: `totale weit hoch himmel graben pult front ecke seite regie` (mit `-links` / `-rechts` für die Seite) oder Zahlen `{ "u": -1…1 (links…rechts), "v": 0…1 (unten…oben), "w": 0…1 (Bühne…hinten), "lx", "ly": Blickpunkt neben/über dem DJ in Metern }`. Ansichten gelten für jede Bühne, die App rechnet sie um. Keine festen `pos`/`target` von Hand schreiben: ohne `view` passen sie nur zu einer Bühne. Hat ein Punkt beides, zählt `view`.
+- `ease` = Bewegung bis zum nächsten Punkt: `linear`, `smooth` (weich), `in` (immer schneller), `hold` (stehen, dann Schnitt). `fov` = Zoom in Grad (38 nah, 60 normal, 75 weit). `pulse` = Zoom auf dem Beat in Grad (höchstens 2).
+- Der letzte Punkt einer Einstellung liegt 0,06 s vor dem Schnitt. Schnitte nur auf Takt-Eins, Einstellungen mindestens 4 s, sonst wird es hektisch. Auf jedem Drop muss geschnitten werden.
+
+## 5. Prüfen
 
 ```bash
 node scripts/validate-show.mjs OUT.laserrave-show.json SONG
 ```
 
-Muss mit `Ergebnis: OK` enden (Exit-Code 0). Fehler beheben und erneut prüfen. Hinweise lesen und bei Bedarf dem Nutzer nennen.
+Muss mit `Ergebnis: OK` enden (Exit-Code 0). Fehler beheben und erneut prüfen. Hinweise lesen und bei Bedarf dem Nutzer nennen. Die Zeile `Kamera:` muss Einstellungen zeigen; Hinweise zu Kameraschnitten neben dem Beat oder zu kurzen Einstellungen beheben.
 
 Realismus prüfen (würde das mit echten Lasern gehen, sitzt es auf der Musik?):
 
@@ -128,8 +153,9 @@ node scripts/laser-matrix.mjs SONG OUT.laserrave-show.json --from 60 --to 90 --p
 
 Zeigt pro 4 Takte, wie viele Instrumente gleichzeitig auf den Lasern liegen und wie viele Laser einem Instrument folgen (Anteil je Instrument), wie verschieden die Laser sind, und malt jeden Laser über die Zeit (Zeile = Laser von links nach rechts, oben Kick rot / Snare weiß / Hi-Hat blau). Das Bild ansehen: im Drop sollen Gruppen sichtbar abwechselnd auf den Schlägen blitzen, keine Gruppe dauerhaft dunkel.
 
-## 5. Abgeben
+## 6. Abgeben
 
 - Datei als `<Songname>.laserrave-show.json` an den Nutzer geben (anhängen bzw. in den Projektordner legen).
-- Kurz auf Deutsch: Tempo, die Teile (Takt/Zeit → Teil → Look), Stil, und die Anleitung: **LaserRave → Studio → Cues → „Song + Show laden“ → Song-Datei und Show-Datei zusammen auswählen**. Die Show ist danach pro Song gespeichert; „Show-Datei speichern“ exportiert Änderungen aus der App wieder.
+- Kurz auf Deutsch: Tempo, die Teile (Takt/Zeit → Teil → Look), Stil, die Kamerafahrt in einem Satz, und die Anleitung: **LaserRave → Studio → Cues → „Song + Show laden“ → Song-Datei und Show-Datei zusammen auswählen**. Die Show ist danach pro Song gespeichert; „Show-Datei speichern“ exportiert Änderungen aus der App wieder.
+- Zur Kamera dazusagen: Die Kamerafahrt läuft nach dem Laden von selbst mit, auch im Video-Export und auf jeder Bühne. Wer die Kamera selbst bewegen will, schaltet unter dem Lade-Knopf **„Kamerafahrt der Show abspielen“** aus.
 - Wichtig dazusagen: Es muss **dieselbe Audiodatei** sein (gleicher Schnitt, gleiche Länge, ±1,5 s). Eine andere Version (Radio Edit, Extended Mix) braucht eine eigene Show.

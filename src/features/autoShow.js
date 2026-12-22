@@ -12,6 +12,7 @@
 // Logic: src/AutoShow.js, src/ShowGenres.js, src/AutoCamera.js
 
 import { makeAutoShow, applyAutoShow, undoAutoShow, STYLE_LABELS, GENRE_LABELS } from '../AutoShow.js';
+import { setCameraPathPlaying } from '../CameraPathSwitch.js';
 import { extras, setExtra } from '../ExtrasUi.js';
 import { putShow, extractShow, showKey } from '../ShowStore.js';
 
@@ -110,11 +111,6 @@ export function init(host) {
         cameraBounds: CFG.autoShowCamera && host.camera.bounds ? host.camera.bounds() : null,
     });
 
-    function enableCameraPath() {
-        const cb = doc.getElementById('param-campath');
-        if (cb && !cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
-    }
-
     const ready = map => map && !map.isPlaceholder && Array.isArray(map.beats) && map.beats.length >= 2;
 
     /** Writes the show onto one map; for the playing song also refreshes the app. */
@@ -126,7 +122,7 @@ export function init(host) {
         } else if (map.cacheKey) {
             putShow(showKey(map.cacheKey), extractShow(map, name || map.fileName)).catch(() => {});
         }
-        if (show.cameraPath && show.cameraPath.length) enableCameraPath();
+        if (show.cameraPath && show.cameraPath.length) setCameraPathPlaying(doc, true);
         return u;
     }
 

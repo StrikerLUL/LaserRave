@@ -3,7 +3,7 @@
 //   node scripts/song-to-show.mjs song.mp3 [--out show.laserrave-show.json]
 //        [--style ruhig|normal|wild] [--seed 7] [--no-grid] [--json]
 //        [--name "Song.mp3"] [--bars] [--parts "1:intro,17:strophe,33:buildup,41:drop,…"]
-//        [--ohne-einzeln]
+//        [--ohne-einzeln] [--ohne-kamera]
 //
 // --bars prints one line per bar (loudness, bass, kick, build-up) to check
 // where the drops really are. --parts replaces the automatic song parts
@@ -11,6 +11,10 @@
 // in --bars). --ohne-einzeln leaves out the "laser" cues (groups of lasers on
 // kick / snare / hi-hat, chases, waves; src/ShowLaserLayers.js) – then all
 // lasers only follow the shared pattern cues, like shows before Dec 2026.
+//
+// The file also gets a camera flight that belongs to the show ("cameraPath",
+// src/AutoCamera.js); --ohne-kamera leaves it out. After editing the cues by
+// hand, scripts/camera-for-show.mjs makes it again to fit.
 //
 // Runs the same analysis as the app (beat grid, downbeats, intro / build-up /
 // drop parts), writes a first draft of the show (src/ShowGenerator.js) and
@@ -22,6 +26,8 @@ import { basename, dirname, join } from 'node:path';
 import { readAudio } from './lib/audio.mjs';
 import { analyzeAudioData, applyAutoDoubleTempo } from '../src/MusicAnalysis.js';
 import { generateShow, barTable, parsePartsSpec, STYLES } from '../src/ShowGenerator.js';
+import { cameraForShowFile } from '../src/AutoCamera.js';
+import { describeShots } from './lib/camera.mjs';
 import { buildShowFile, gridFromSongMap, validateShowFile, fmtTime, SHOW_FILE_SUFFIX } from '../src/ShowFile.js';
 import { ALL_PATTERN_NAMES } from '../src/LaserPatterns.js';
 import { describeLayer } from '../src/LaserLayers.js';
@@ -31,10 +37,10 @@ const flag = n => { const i = args.indexOf(n); if (i < 0) return null; const v =
 const bool = n => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
 const out0 = flag('--out'), style = flag('--style') || 'normal', seedArg = flag('--seed');
 const partsArg = flag('--parts'), nameArg = flag('--name');
-const noLayers = bool('--ohne-einzeln');
+const noLayers = bool('--ohne-einzeln'), noCamera = bool('--ohne-kamera');
 const noGrid = bool('--no-grid'), asJson = bool('--json'), showBars = bool('--bars');
 const song = args[0];
-if (!song) { console.log('node scripts/song-to-show.mjs song.mp3 [--out datei] [--style ruhig|normal|wild] [--seed n] [--name Song.mp3] [--parts "1:intro,41:drop"] [--bars] [--no-grid] [--json] [--ohne-einzeln]'); process.exit(1); }
+if (!song) { console.log('node scripts/song-to-show.mjs song.mp3 [--out datei] [--style ruhig|normal|wild] [--seed n] [--name Song.mp3] [--parts "1:intro,41:drop"] [--bars] [--no-grid] [--json] [--ohne-einzeln] [--ohne-kamera]'); process.exit(1); }
 let partsSpec = null;
 try { partsSpec = partsArg ? parsePartsSpec(partsArg) : null; } catch (e) { console.error(e.message); process.exit(1); }
 if (!STYLES.includes(style)) { console.error(`--style muss ${STYLES.join(' | ')} sein`); process.exit(1); }
@@ -46,13 +52,15 @@ map.duration = duration;
 const dbl = applyAutoDoubleTempo(map);
 const { cues, parts } = generateShow(map, { style, seed: seedArg !== null ? +seedArg : null, parts: partsSpec, lasers: !noLayers });
 const bars = barTable(map);
+const grid = gridFromSongMap(map);
 const file = buildShowFile({
     song: { name: nameArg || basename(song), duration, bpm: map.bpm },
     cues,
     // the show's own drops (after refinement or --parts), so the app's
     // pre-drop effects fire where the show has its drops
-    grid: noGrid ? null : { ...gridFromSongMap(map), drops: parts.filter((p, i) => p.type === 'drop' && i > 0 && parts[i - 1].type !== 'drop').map(p => p.start) },
+    grid: noGrid ? null : { ...grid, drops: parts.filter((p, i) => p.type === 'drop' && i > 0 && parts[i - 1].type !== 'drop').map(p => p.start) },
     sections: parts,
+    cameraPath: noCamera ? null : cameraForShowFile({ sections: parts, grid, cues }, { style }),
     generator: { tool: 'scripts/song-to-show.mjs', style, lasers: !noLayers, parts: partsArg || 'auto', seed: seedArg !== null ? +seedArg : null, createdAt: new Date().toISOString() },
 });
 const out = out0 || join(dirname(song), (nameArg || basename(song)).replace(/\.[^.]+$/, '') + SHOW_FILE_SUFFIX);
@@ -81,6 +89,7 @@ if (asJson) {
         const v = c.value !== undefined ? (c.action === 'laser' ? describeLayer(c.value) : String(c.value)) : '';
         console.log(`  ${fmtTime(c.time).padStart(7)}  ${c.action.padEnd(8)} ${v.padEnd(14)}${c.beats ? '  ' + c.beats + ' Beats  ' : '  '}${c.note || ''}`);
     }
+    if (file.cameraPath) console.log(`\n${describeShots(file.cameraPath, duration)}`);
     console.log(`\nGeschrieben: ${out}`);
     if (check.errors.length) console.log('FEHLER:\n  ' + check.errors.join('\n  '));
     if (check.warnings.length) console.log('Hinweise:\n  ' + check.warnings.join('\n  '));

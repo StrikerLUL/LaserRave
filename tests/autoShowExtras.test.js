@@ -5,7 +5,7 @@ import { GENRES, GENRE_LABELS, guessGenre, resolveGenre } from '../src/ShowGenre
 import { generateShow, POOLS } from '../src/ShowGenerator.js';
 import { makeAutoCameraPath } from '../src/AutoCamera.js';
 import { getCameraBounds, isInBounds } from '../src/CameraDirector.js';
-import { sampleCameraPath } from '../src/CameraPath.js';
+import { sampleCameraPath, shotStarts } from '../src/CameraPath.js';
 import { CUE_ACTIONS, CUE_LABELS, EFFECT_CUE_VALUES, ledCueAt, sanitizeCues } from '../src/Cues.js';
 import { VISUALS } from '../src/LedVisuals.js';
 import { ALL_PATTERN_NAMES } from '../src/LaserPatterns.js';
@@ -123,8 +123,9 @@ test('camera path: inside the audience zone, push-in before the drop, cuts in th
         }
         for (let i = 1; i < path.length; i++) assert.ok(path[i].time > path[i - 1].time);
         const drop = show.parts.find(p => p.type === 'drop');
-        const inDrop = path.filter(k => k.time >= drop.start - 1e-3 && k.time < drop.end);
-        assert.ok(inDrop.length >= 4 && inDrop.every(k => k.ease === 'hold'), `${preset}: cuts in the drop`);
+        const starts = shotStarts(path);
+        assert.ok(starts.some(t => Math.abs(t - drop.start) < 1e-3), `${preset}: cut exactly on the drop`);
+        assert.ok(starts.filter(t => t >= drop.start - 1e-3 && t < drop.end).length >= 2, `${preset}: cuts in the drop`);
         const before = path.filter(k => k.time < drop.start).pop();
         assert.ok(before.fov < 45, `${preset}: zoomed in just before the drop`);
         assert.ok(sampleCameraPath(path, drop.start + 0.1));

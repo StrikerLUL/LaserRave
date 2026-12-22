@@ -169,6 +169,9 @@ export function parseProject(data) {
                 } : null,
                 savedAt: Number(v.savedAt) || Date.now(),
             };
+            const cameraPath = sanitizeCameraPath(v.cameraPath), parts = sanitizeParts(v.parts);
+            if (cameraPath.length) shows[k].cameraPath = cameraPath;
+            if (parts.length) shows[k].parts = parts;
         }
     }
     return {

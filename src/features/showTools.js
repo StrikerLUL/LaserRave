@@ -13,7 +13,7 @@ import {
     LinkFollower, LinkClient,
 } from '../Timecode.js';
 import {
-    makeCameraKey, sampleCameraPath, upsertCameraKey, removeCameraKey, sanitizeCameraPath,
+    makeCameraKey, sampleCameraPath, upsertCameraKey, removeCameraKey, sanitizeCameraPath, resolveCameraPath, cameraPulse,
     EASES, EASE_LABELS, formatTime,
 } from '../CameraPath.js';
 import {
@@ -337,10 +337,17 @@ export function init(host) {
     const camList = el('div', { id: 'campath-list', style: 'max-height:130px; overflow-y:auto; font-size:0.72rem; margin-top:6px; display:flex; flex-direction:column; gap:3px;' });
     const camStatus = small('', 'campath-status');
     let camEnabled = false;
-    camEnable.addEventListener('change', () => { camEnabled = camEnable.checked; host.onCameraPathToggle(camEnabled); });
+    camEnable.addEventListener('change', () => { camEnabled = camEnable.checked; host.onCameraPathToggle(camEnabled); renderCamList(); });
     const map = () => host.song.map();
     function camPath() { const m = map(); return (m && Array.isArray(m.cameraPath)) ? m.cameraPath : []; }
-    function setCamPath(p) { const m = map(); if (!m) return; m.cameraPath = p; host.song.saveMap(); renderCamList(); }
+    // the path worked out for the stage that is up (views follow the stage)
+    let camReady = { path: null, bounds: null, keys: [] };
+    function camPathHere() {
+        const path = camPath(), bounds = host.camera.bounds();
+        if (camReady.path !== path || camReady.bounds !== bounds) camReady = { path, bounds, keys: resolveCameraPath(path, bounds) };
+        return camReady.keys;
+    }
+    function setCamPath(p) { const m = map(); if (!m) return; m.cameraPath = p; camReady.path = null; host.song.saveMap(); renderCamList(); }
     function renderCamList() {
         camList.innerHTML = '';
         const p = camPath();
@@ -350,8 +357,8 @@ export function init(host) {
             ease.value = k.ease;
             ease.addEventListener('change', () => { k.ease = ease.value; setCamPath(p); });
             camList.append(el('div', { style: 'display:flex; gap:4px; align-items:center;' }, [
-                el('span', { textContent: `${i + 1}. ${formatTime(k.time)} · FOV ${Math.round(k.fov)}`, style: 'flex:1; cursor:pointer; color:#ddd;', title: 'Hinspringen und Ansicht zeigen',
-                    onclick: () => { host.song.seek(k.time); host.camera.apply(k.pos, k.target, k.fov); } }),
+                el('span', { textContent: `${i + 1}. ${formatTime(k.time)} · ${k.note || `FOV ${Math.round(k.fov)}`}`, style: 'flex:1; cursor:pointer; color:#ddd;', title: 'Hinspringen und Ansicht zeigen',
+                    onclick: () => { const here = resolveCameraPath([k], host.camera.bounds())[0]; host.song.seek(k.time); host.camera.apply(here.pos, here.target, k.fov); } }),
                 ease,
                 el('button', { className: 'tl-btn', textContent: '⟳', title: 'Mit aktueller Ansicht überschreiben', style: 'padding:0 6px;',
                     onclick: () => { const v = host.camera.get(); setCamPath(upsertCameraKey(removeCameraKey(p, k.id), makeCameraKey(k.time, v.pos, v.target, v.fov, k.ease))); } }),
@@ -385,9 +392,11 @@ export function init(host) {
     /** Camera state for this frame, or null when the path is off/empty. */
     function cameraSample(songTime) {
         if (!camEnabled) return null;
-        const p = camPath();
+        const p = camPathHere();
         if (p.length < 1) return null;
-        return sampleCameraPath(p, songTime);
+        const s = sampleCameraPath(p, songTime, { bounds: camReady.bounds });
+        s.fov -= cameraPulse(p, map().beats, songTime);
+        return s;
     }
 
     // ═════════════ Presets ═════════════

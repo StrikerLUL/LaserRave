@@ -8,6 +8,8 @@
 import { parseShowFile, buildShowFile, gridFromSongMap, songMatches, SHOW_FILE_SUFFIX, fmtTime } from '../ShowFile.js';
 import { applyShow, extractShow, putShow, showKey } from '../ShowStore.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
+import { shotStarts } from '../CameraPath.js';
+import { setCameraPathPlaying, watchCameraPathSwitch } from '../CameraPathSwitch.js';
 
 export const id = 'show-file';
 
@@ -41,7 +43,19 @@ export function init(host) {
     status.className = 'hint';
     status.id = 'show-file-status';
     status.textContent = 'Audiodatei und .laserrave-show.json zusammen auswählen.';
-    anchorRow.after(row, status);
+    // the show's camera flight (same switch as in „Kamerafahrt“, visible in the simple view too)
+    const camLbl = doc.createElement('label');
+    camLbl.className = 'toggle';
+    camLbl.title = 'Schnitte und Fahrten passend zu Intro, Build-up und Drop. Aus = Kamera selbst bewegen.';
+    const camBox = doc.createElement('input');
+    camBox.type = 'checkbox';
+    camBox.id = 'show-file-camera';
+    const camText = doc.createElement('span');
+    camText.textContent = 'Kamerafahrt der Show abspielen';
+    camLbl.append(camBox, camText);
+    camBox.addEventListener('change', () => setCameraPathPlaying(doc, camBox.checked));
+    watchCameraPathSwitch(doc, on => { camBox.checked = on; });
+    anchorRow.after(row, camLbl, status);
     const say = t => { status.textContent = t; };
 
     let pending = null; // { name, file, parsed }
@@ -58,8 +72,10 @@ export function init(host) {
             host.song.saveMap();
         } else persist(map);
         const n = parsed.show.cues.length;
+        const shots = shotStarts(parsed.show.cameraPath).length;
+        if (shots) setCameraPathPlaying(doc, true);
         const extra = parsed.warnings.length ? ` Hinweis: ${parsed.warnings[0]}` : '';
-        say(`Show geladen: ${n} Cues${parsed.show.grid ? ' + Beat-Raster' : ''} auf „${parsed.song.name || map.fileName}“ (${fmtTime(mapDuration(map, buffer))}).${extra}`);
+        say(`Show geladen: ${n} Cues${parsed.show.grid ? ' + Beat-Raster' : ''}${shots ? ` + Kamerafahrt (${shots} Einstellungen)` : ''} auf „${parsed.song.name || map.fileName}“ (${fmtTime(mapDuration(map, buffer))}).${extra}`);
     }
 
     async function onFiles(files) {

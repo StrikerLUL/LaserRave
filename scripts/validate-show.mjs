@@ -23,6 +23,7 @@ const s = data && data.song ? data.song : {};
 console.log(`Show für: ${s.name || '?'} (${fmtTime(s.duration)}, ${s.bpm || '?'} BPM)${duration ? `, Audiodatei ${fmtTime(duration)}` : ''}`);
 console.log(`Cues: ${stats.cues}  ${Object.entries(stats.byAction).map(([k, v]) => `${k} ${v}`).join(', ')}${stats.strobeShare ? `  · Strobo ${Math.round(stats.strobeShare * 100)} %` : ''}`);
 console.log(`Raster: ${data && data.grid && Array.isArray(data.grid.beats) ? data.grid.beats.length + ' Beats' : 'keins (die App nimmt ihre eigene Analyse)'}`);
+console.log(`Kamera: ${stats.cameraShots ? `${stats.cameraShots} Einstellungen` : 'keine Kamerafahrt (scripts/camera-for-show.mjs macht eine)'}`);
 if (errors.length) console.log('FEHLER:\n  ' + errors.join('\n  '));
 if (warnings.length) console.log('Hinweise:\n  ' + warnings.join('\n  '));
 console.log(errors.length ? 'Ergebnis: NICHT ladbar' : 'Ergebnis: OK');

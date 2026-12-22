@@ -13,7 +13,7 @@
 //    "song":  { "name": "track.mp3", "duration": 213.4, "bpm": 128 },
 //    "cues":  [ { "time": 0, "action": "pattern", "value": "aurora-flow" }, … ],
 //    "grid":  { "bpm": 128, "beats": [ {time, frame, beatInBar, …}, … ], "drops": [61.9] },  // optional
-//    "cameraPath": [ … ],                                                                 // optional
+//    "cameraPath": [ { "time": 61.9, "view": "totale", "fov": 60, "ease": "linear" }, … ],  // optional, see CameraPath.js
 //    "sections": [ { "start": 0, "end": 30, "type": "intro", "label": "Intro" } ],          // optional, steers the laser motion (LaserChoreo.js)
 //    "generator": { "tool": "…", "createdAt": "…" }                                        // optional
 //  }
@@ -25,7 +25,8 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { CUE_ACTIONS, CUE_COLORS, sanitizeCues } from './Cues.js';
-import { sanitizeCameraPath } from './CameraPath.js';
+import { EASES, sanitizeCameraPath, shotStarts } from './CameraPath.js';
+import { CAMERA_VIEWS, parseView } from './CameraDirector.js';
 import { normalizeLayer } from './LaserLayers.js';
 import { sanitizeParts } from './ShowStore.js';
 
@@ -47,6 +48,40 @@ function packBeats(beats) {
         phraseBar: b.phraseBar, isPhraseStart: !!b.isPhraseStart,
         strength: Number.isFinite(b.strength) ? Math.round(b.strength * 100) / 100 : 1,
     }));
+}
+
+/** Compact copy of a camera path (view numbers and metres rounded, no ids). */
+function packCameraPath(path) {
+    const r2 = v => Math.round(v * 100) / 100;
+    return path.map(({ time, view, fov, ease, pulse, note, pos, target }) => ({
+        time: r3(+time),
+        ...(note ? { note } : {}),
+        ...(view ? { view: typeof view === 'string' ? view : Object.fromEntries(Object.entries(view).map(([k, v]) => [k, r3(v)])) } : {}),
+        fov: r2(+fov), ease,
+        ...(pulse ? { pulse } : {}),
+        // for open air; keys with a view are placed again for the stage that is up
+        ...(Array.isArray(pos) && Array.isArray(target) ? { pos: pos.map(r2), target: target.map(r2) } : {}),
+    }));
+}
+
+/** Hints for a camera path that is broken or would cut badly. */
+function checkCameraPath(path, { len, beats }) {
+    const out = [];
+    if (!Array.isArray(path)) return ['"cameraPath" ist keine Liste (wird ignoriert).'];
+    path.forEach((k, i) => {
+        const where = `Kamerapunkt ${i + 1}`;
+        if (!k || !Number.isFinite(+k.time) || +k.time < 0) { out.push(`${where}: ungültige Zeit (wird ignoriert).`); return; }
+        if (len > 0 && +k.time > len + 0.1) out.push(`${where} (${fmtTime(k.time)}): liegt nach dem Songende.`);
+        if (k.view !== undefined && !parseView(k.view)) out.push(`${where} (${fmtTime(k.time)}): unbekannte Ansicht ${JSON.stringify(k.view)} (Namen: ${Object.keys(CAMERA_VIEWS).join(', ')}, mit -links / -rechts).`);
+        else if (k.view === undefined && !(Array.isArray(k.pos) && Array.isArray(k.target))) out.push(`${where} (${fmtTime(k.time)}): braucht "view" oder "pos" und "target".`);
+        if (k.ease !== undefined && !EASES.includes(k.ease)) out.push(`${where} (${fmtTime(k.time)}): "ease" muss ${EASES.join(' | ')} sein.`);
+    });
+    const cuts = shotStarts(sanitizeCameraPath(path)).slice(1);
+    const off = beats.length ? cuts.filter(t => nearestDistance(beats, t) > 0.08) : [];
+    if (off.length) out.push(`${off.length} Kameraschnitt(e) liegen neben dem Beat (${off.slice(0, 4).map(fmtTime).join(', ')}).`);
+    const short = cuts.filter((t, i) => i > 0 && t - cuts[i - 1] < 2.5);
+    if (short.length) out.push(`${short.length} Kamera-Einstellung(en) sind kürzer als 2,5 s (${short.slice(0, 4).map(fmtTime).join(', ')}).`);
+    return out;
 }
 
 /** Builds a show file object. */
@@ -71,7 +106,7 @@ export function buildShowFile({ song = {}, cues = [], grid = null, cameraPath = 
     if (grid && Array.isArray(grid.beats) && grid.beats.length > 1) {
         out.grid = { bpm: +grid.bpm || out.song.bpm, beats: packBeats(grid.beats), drops: (grid.drops || []).filter(Number.isFinite).map(r3) };
     }
-    if (Array.isArray(cameraPath) && cameraPath.length) out.cameraPath = cameraPath;
+    if (Array.isArray(cameraPath) && cameraPath.length) out.cameraPath = packCameraPath(cameraPath);
     if (Array.isArray(sections) && sections.length) out.sections = sections;
     if (generator) out.generator = generator;
     return out;
@@ -180,6 +215,11 @@ export function validateShowFile(data, { patternNames = null, duration = null } 
             }
             if (off) warnings.push(`${off} Cue(s) liegen mehr als 80 ms neben einem Beat.`);
         }
+    }
+    if (data.cameraPath !== undefined && data.cameraPath !== null) {
+        const beats = data.grid && Array.isArray(data.grid.beats) ? data.grid.beats.map(b => b && b.time).filter(Number.isFinite) : [];
+        warnings.push(...checkCameraPath(data.cameraPath, { len, beats }));
+        stats.cameraShots = shotStarts(sanitizeCameraPath(data.cameraPath)).length;
     }
     if (Array.isArray(data.sections)) {
         for (const s of data.sections) if (s && s.type && !SECTION_TYPES.includes(s.type)) warnings.push(`Abschnitt "${s.label || s.type}": unbekannter Typ "${s.type}".`);
