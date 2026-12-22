@@ -42,6 +42,7 @@ let panelStudio; // set in setupBeamControls()
 
 export function switchMode(mode) {
   appState.currentMode = mode;
+  document.body.dataset.mode = mode;
   const sidebar = document.getElementById('timeline-sidebar');
   const svg = document.getElementById('timeline-svg');
   const addBtn = document.getElementById('btn-add-kf');

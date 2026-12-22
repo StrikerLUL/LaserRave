@@ -104,7 +104,7 @@ function renderMidiMappingTable() {
 
         const learnBtn = document.createElement('button');
         learnBtn.className = `midi-learn-btn ${midiManager.isLearning && midiManager.learningTarget === key ? 'learning' : ''}`;
-        learnBtn.textContent = (midiManager.isLearning && midiManager.learningTarget === key) ? 'Learning...' : 'Learn';
+        learnBtn.textContent = (midiManager.isLearning && midiManager.learningTarget === key) ? 'Wartet …' : 'Lernen';
         learnBtn.addEventListener('click', () => {
             if (midiManager.isLearning && midiManager.learningTarget === key) {
                 midiManager.cancelLearn();

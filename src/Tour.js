@@ -95,6 +95,8 @@ export function startTour(doc, hooks = {}, steps = TOUR_STEPS) {
         const st = steps[i];
         if (st.tab && hooks.switchTab) hooks.switchTab(st.tab);
         const el = firstTarget(doc, st.target);
+        const grid = el && el.closest && el.closest('.controls-grid.collapsed');
+        if (grid && grid.previousElementSibling) grid.previousElementSibling.click(); // unfold the section it is in
         const label = el && el.tagName === 'INPUT' && el.type === 'file' && el.closest('label') ? el.closest('label') : el;
         if (label && label.scrollIntoView) label.scrollIntoView({ block: 'center' }); // instant, so the ring below measures the final position
         setTimeout(() => {

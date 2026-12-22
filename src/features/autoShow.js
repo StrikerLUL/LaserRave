@@ -178,11 +178,13 @@ export function init(host) {
                 try {
                     if (!(await host.playlist.prepare(item)) || !ready(item.songMap)) { failed++; continue; }
                     const map = item.songMap;
-                    const show = makeAutoShow(map, { ...s, duration: item.audioBuffer ? item.audioBuffer.duration : 0 });
+                    const show = makeAutoShow(map, { ...s, duration: item.audioBuffer ? item.audioBuffer.duration : item.duration || 0 });
                     const u = putOn(map, show, item.name);
                     if (map === host.song.map() && undoMap !== map) { undo = u; undoMap = map; }
                     done++;
                 } catch (e) { console.warn('[Auto-Show]', item.name, e); failed++; }
+                // the show is stored: the decoded sound of songs further down the list can go
+                if (host.playlist.trimMemory) host.playlist.trimMemory();
             }
         } finally {
             busy = false;

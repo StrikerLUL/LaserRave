@@ -247,7 +247,10 @@ export function createProceduralStarfield(count = 2500, spread = 300) {
         color: 0xaaccff,
         size: 1.2,
         transparent: true,
-        opacity: 0.8
+        opacity: 0.8,
+        fog: false, // the fog painted the far stars dark: black specks on a bright sky
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
     });
     return new THREE.Points(geo, mat);
 }

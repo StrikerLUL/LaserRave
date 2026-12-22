@@ -14,6 +14,7 @@
 
 import { analyzeStems, entryDownbeatPhase, fitSteadyGrid, gridHitShare } from './Stems.js';
 import { findDrumHits } from './DrumPatterns.js';
+import { refineDrops } from './DropDetect.js';
 import { analyzeHarmony, computeChroma, beatChangeScores } from './Harmony.js';
 
 export const ANALYSIS_HOP_SEC = 0.023;
@@ -618,6 +619,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
         });
     }
     classifySections(sections, buildUpMap, N * hopSec);
+    refineDrops(sections, { beats, kickMap, bassMap, energyMap, buildUpMap, hopSec });
 
     onProgress(80, 'Detecting key, chords & vocals');
     let harmony = { key: null, chords: [], vocalMap: new Float32Array(N) };

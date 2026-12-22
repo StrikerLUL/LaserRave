@@ -24,7 +24,7 @@ import { appState } from './state.js';
 import { laserObjects, movingHeadObjects } from './lasers.js';
 import { features, getBeatPhase } from './playback.js';
 import {
-    _settingsStorage, fillCueValues, renderCueList, saveShowNow, syncSettingsUI,
+    _settingsStorage, cueUndoRedo, fillCueValues, renderCueList, saveShowNow, syncSettingsUI,
     toggleShortcutOverlay
 } from './cueEditor.js';
 import { switchMode } from './beamControls.js';
@@ -125,7 +125,7 @@ let peCommitTimer = 0;
 // sliders fire many input events: record one step when they pause
 function peCommit(debounce = false) {
   clearTimeout(peCommitTimer);
-  const go = () => { peHistory.commit({ cur: peCurrent, list: appState.customPatterns.filter(p => p.id !== '__live__') }); updateUndoButtons(); };
+  const go = () => { if (peHistory.commit({ cur: peCurrent, list: appState.customPatterns.filter(p => p.id !== '__live__') })) appState.undoArea = 'pattern'; updateUndoButtons(); };
   if (debounce) peCommitTimer = setTimeout(go, 400); else go();
 }
 function peUndoRedo(which) {
@@ -381,7 +381,7 @@ export function setupEditors() {
         if (tag === 'INPUT' && document.activeElement.type === 'text' || tag === 'TEXTAREA') return; // native text undo
         let done = false;
         if (stageBuilder.active) done = stageBuilder.undoRedo(which);
-        else if (appState.currentMode === 'studio') done = peUndoRedo(which);
+        else if (appState.currentMode === 'studio') done = appState.undoArea === 'cues' ? cueUndoRedo(which) : peUndoRedo(which);
         if (done || stageBuilder.active || appState.currentMode === 'studio') e.preventDefault();
       });
     }

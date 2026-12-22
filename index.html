@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Mainstage Laser Rave Simulator – 200+ Instanced Lights</title>
+    <title>LaserRave – 3D-Lasershow zu deiner Musik</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="manifest" href="/manifest.json">
@@ -76,7 +76,7 @@
         <div class="brand-row">
           <div class="brand-logo" aria-hidden="true"></div>
           <div class="brand-text">
-            <h1>Tiny Desk Raves</h1>
+            <h1>LaserRave</h1>
             <p>Virtueller Laser-Bühnen-Simulator</p>
           </div>
         </div>
@@ -527,10 +527,17 @@
         <div class="controls-grid" id="recording-settings-panel">
           <div class="btn-grid">
             <button id="btn-record" class="btn btn-rec">● Video aufnehmen</button>
-            <button id="btn-render" class="btn" disabled>4K-Export</button>
+            <button id="btn-render" class="btn" disabled>Video-Export</button>
             <button id="btn-screenshot" class="btn">Screenshot</button>
             <button id="btn-photo-mode" class="btn btn-glow">Fotomodus</button>
             <button id="btn-fullscreen" class="btn span-all">Vollbild (F)</button>
+          </div>
+          <div class="control-group" id="video-export-options" title="Der Video-Export rechnet die Show Bild für Bild in voller Qualität. Das dauert, ruckelt aber nie, auch auf langsamen Computern.">
+            <label for="param-export-size">Video-Export</label>
+            <select id="param-export-size" aria-label="Bildformat"></select>
+            <select id="param-export-range" aria-label="Welcher Teil"></select>
+            <select id="param-export-file" aria-label="Dateityp"></select>
+            <p id="export-note" class="hint" role="status" hidden></p>
           </div>
           <div class="toggle-list">
             <label class="toggle">
@@ -651,6 +658,17 @@
               <input id="cue-beats" type="number" min="1" max="64" value="4" title="Länge in Beats (Blackout/Strobo)">
             </div>
             <button id="btn-cue-add" class="btn btn-accent" title="Setzt den Cue am Abspielkopf (auf den nächsten Beat gerundet)">Cue am Abspielkopf</button>
+            <div id="cue-edit-row" class="cue-edit-row" hidden>
+              <input id="cue-time" type="text" inputmode="decimal" title="Zeit im Song (Minuten:Sekunden)" aria-label="Zeit im Song">
+              <button id="btn-cue-here" class="btn" title="Zeit vom Abspielkopf übernehmen">Abspielkopf</button>
+              <button id="btn-cue-save" class="btn btn-accent">Änderung speichern</button>
+              <button id="btn-cue-cancel" class="btn">Abbrechen</button>
+            </div>
+            <div class="cue-list-head">
+              <span id="cue-count"></span>
+              <button id="btn-cue-undo" class="tl-btn" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>↶</button>
+              <button id="btn-cue-redo" class="tl-btn" title="Wiederholen (Strg+Y)" aria-label="Wiederholen" disabled>↷</button>
+            </div>
             <div id="cue-list"></div>
             <div class="btn-row">
               <button id="btn-cue-export" class="btn">Export</button>
@@ -812,6 +830,7 @@
         <span id="tl-time">0:00 / 0:00</span>
         <span id="tl-section">—</span>
         <div>
+           <button class="tl-btn" id="btn-tl-fold" aria-expanded="true" title="Timeline ein- oder ausklappen">▾ Timeline</button>
            <button class="tl-btn" id="btn-add-kf">➕ Keyframe setzen</button>
            <button class="tl-btn" id="btn-del-kf">🗑️ Auswahl löschen</button>
            <span id="beat-editor" title="Beat-Raster korrigieren" style="margin-left: 0.8rem; display: inline-flex; gap: 3px; align-items: center;">
@@ -831,10 +850,11 @@
     <!-- Render Overlay -->
     <div id="render-overlay" style="display:none;">
        <div class="render-box">
-          <h2>Rendering 4K Video...</h2>
+          <h2 id="render-title">Video wird erstellt …</h2>
           <div id="render-progress-bar"><div id="render-progress-fill"></div></div>
-          <p id="render-status-text">0% - Initializing...</p>
-          <p id="render-eta" style="font-size: 0.8rem; color: #aaa; margin-top: 5px;">ETA: calculating...</p>
+          <p id="render-status-text">Wird vorbereitet …</p>
+          <p id="render-eta" style="font-size: 0.8rem; color: #aaa; margin-top: 5px;"></p>
+          <button id="btn-render-cancel" class="btn" style="margin-top: 0.8rem;">Abbrechen</button>
        </div>
     </div>
 
@@ -843,7 +863,7 @@
       <div class="photo-modal-container">
         <div class="photo-modal-header">
           <div class="photo-modal-title">
-            <span class="photo-badge">PRO FILTER LAB</span>
+            <span class="photo-badge">FILTER</span>
             <h2>📸 Fotostudio</h2>
           </div>
           <button id="btn-photo-close" class="photo-close-btn" title="Fotomodus schließen">✕</button>
@@ -857,14 +877,14 @@
 
           <div class="photo-sidebar">
             <div class="photo-section">
-              <label class="photo-label">🎨 Creative Filter</label>
+              <label class="photo-label">🎨 Filter</label>
               <div class="photo-filter-grid">
-                <button class="photo-filter-btn active" data-filter="raw"><span>✨</span> Raw</button>
+                <button class="photo-filter-btn active" data-filter="raw"><span>✨</span> Original</button>
                 <button class="photo-filter-btn" data-filter="vhs"><span>📼</span> VHS</button>
                 <button class="photo-filter-btn" data-filter="film"><span>🎞️</span> Film</button>
                 <button class="photo-filter-btn" data-filter="analog"><span>📻</span> Analog</button>
                 <button class="photo-filter-btn" data-filter="neon"><span>⚡</span> Neon</button>
-                <button class="photo-filter-btn" data-filter="hologram"><span>🌐</span> Hologram</button>
+                <button class="photo-filter-btn" data-filter="hologram"><span>🌐</span> Hologramm</button>
               </div>
             </div>
 
@@ -899,19 +919,19 @@
     <div id="midi-modal-overlay" class="glass-modal" style="display:none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(12px); z-index: 1050; align-items: center; justify-content: center;">
       <div style="background: rgba(15, 18, 28, 0.95); border: 1px solid #ff00ff; border-radius: 12px; padding: 1.5rem; width: 560px; max-width: 90vw; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 0 35px rgba(255, 0, 255, 0.3);">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">
-          <h2 style="margin: 0; color: #ff00ff; font-size: 1.2rem; display: flex; align-items: center; gap: 8px;">🎹 Web MIDI Controller Studio</h2>
+          <h2 style="margin: 0; color: #ff00ff; font-size: 1.2rem; display: flex; align-items: center; gap: 8px;">🎹 MIDI-Controller zuordnen</h2>
           <button id="btn-midi-close" class="photo-close-btn" style="background: none; border: none; color: #fff; font-size: 1.2rem; cursor: pointer;">✕</button>
         </div>
         <div style="margin-bottom: 0.8rem; font-size: 0.8rem; color: #aaa;">
           <div id="midi-device-list" style="color: #00ffcc; font-weight: bold; margin-bottom: 4px;">Erkannte Eingänge: keine (warte auf MIDI …)</div>
-          <div>Zuordnung der Live-Regler. Klicke <strong>Learn</strong> auf eine Zeile und bewege einen Regler, Fader oder Pad am Controller, um ihn zuzuweisen.</div>
+          <div>Zuordnung der Live-Regler. Klicke in einer Zeile auf <strong>Lernen</strong> und bewege einen Regler, Fader oder Pad am Controller, um ihn zuzuweisen.</div>
         </div>
         <div id="midi-mapping-table" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-bottom: 1rem; padding-right: 4px;">
           <!-- Dynamically populated rows -->
         </div>
         <div style="display: flex; gap: 8px; justify-content: flex-end;">
           <button id="btn-midi-reset" class="tl-btn" style="padding: 0.5rem 1rem; font-size: 0.8rem;">↺ Standard wiederherstellen</button>
-          <button id="btn-midi-done" class="photo-action-btn btn-save" style="width: auto; padding: 0.5rem 1.5rem; font-size: 0.8rem;">✓ Done</button>
+          <button id="btn-midi-done" class="photo-action-btn btn-save" style="width: auto; padding: 0.5rem 1.5rem; font-size: 0.8rem;">✓ Fertig</button>
         </div>
       </div>
     </div>

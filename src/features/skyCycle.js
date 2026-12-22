@@ -1,12 +1,12 @@
 // ── Feature: Sonnenuntergang beim Open-Air ───────────────────────────────────
-// A sky dome over the open-air stages: the set starts at sunset and gets
+// A sky dome over the open-air stages: the set starts at dusk and gets
 // darker song by song until it is night at the end of the playlist, so the
 // lasers get stronger the darker it gets. Or a fixed time of day.
 // Switch + select in „Bühne & Aufbau“. Logic: src/ShowExtras.js (skyAt)
 
 import * as THREE from 'three';
 import { LED_STAGE_PRESETS } from '../StageLayouts.js';
-import { skyAt, setProgress, isOutdoorStage, SKY_MODES } from '../ShowExtras.js';
+import { skyAt, setProgress, setSky, isOutdoorStage, SKY_MODES } from '../ShowExtras.js';
 import { extras, setExtra, switchRow, gridOf } from '../ExtrasUi.js';
 
 export const id = 'sky-cycle';
@@ -26,8 +26,8 @@ export function init(host) {
     if (grid) {
         const box = document.createElement('div');
         box.className = 'control-group';
-        box.title = 'Himmel über den Open-Air-Bühnen. Im Set-Modus beginnt die Playlist im Sonnenuntergang und endet in der Nacht.';
-        box.append(switchRow(CFG, { id: 'param-sky', key: 'sky', label: 'Sonnenuntergang (Open-Air)' }));
+        box.title = 'Himmel über den Open-Air-Bühnen. Im Set-Modus beginnt die Playlist in der Dämmerung und endet in der Nacht, damit die Laser von Anfang an kräftig leuchten.';
+        box.append(switchRow(CFG, { id: 'param-sky', key: 'sky', label: 'Himmel (Open-Air)' }));
         const sel = document.createElement('select');
         sel.id = 'param-sky-mode';
         sel.innerHTML = SKY_MODES.map(m => `<option value="${m}">${MODE_LABELS[m]}</option>`).join('');
@@ -87,7 +87,7 @@ export function init(host) {
     }
 
     return {
-        frame() {
+        showFrame() {
             const on = CFG.sky && isOutdoorStage(CFG.stagePreset || 'openair', LED_STAGE_PRESETS);
             if (!on) { if (dome.visible) { dome.visible = false; restoreLights(); } return; }
             // the stage code sets the light levels when a stage is built: take those as base
@@ -99,7 +99,7 @@ export function init(host) {
                 index: Math.max(0, host.playlist.index()), count: Math.max(1, list.length),
                 time: host.song.position(), duration: buf ? buf.duration : 0,
             });
-            const sky = skyAt(p, CFG.skyMode);
+            const sky = skyAt(setSky(p), CFG.skyMode);
             uniforms.uTop.value.setRGB(...sky.top);
             uniforms.uHorizon.value.setRGB(...sky.horizon);
             uniforms.uSun.value = sky.sun;

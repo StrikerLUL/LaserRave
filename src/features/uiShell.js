@@ -8,7 +8,7 @@
 //    header a quick-jump bar with one coloured button per group
 // Pure helpers live in src/UiShell.js.
 
-import { matchesQuery, sliderPercent, formatSliderValue, sectionKey, COLLAPSED_KEY } from '../UiShell.js';
+import { matchesQuery, sliderPercent, formatSliderValue, sectionKey, startsOpen, COLLAPSED_KEY, FOLD_DEFAULT_KEY } from '../UiShell.js';
 import { sectionStyle, groupsFor, GROUPS } from '../UiSections.js';
 
 export const id = 'ui-shell';
@@ -38,6 +38,10 @@ export function init(host) { // eslint-disable-line no-unused-vars
         if (grid) grid.classList.toggle('collapsed', folded);
         label.setAttribute('aria-expanded', String(!folded));
     }
+    // First start with the tidy layout: everything folded except the main sections.
+    // Sections built later (by other features) are folded as they appear, too.
+    let tidy = false;
+    try { tidy = !!store && store.getItem(FOLD_DEFAULT_KEY) !== '1'; } catch (e) { /* private mode */ }
     function decorate() {
         let folded = [];
         try { folded = JSON.parse((store && store.getItem(COLLAPSED_KEY)) || '[]'); } catch (e) { folded = []; }
@@ -46,7 +50,7 @@ export function init(host) { // eslint-disable-line no-unused-vars
             label.dataset.uiShell = '1';
             label.tabIndex = 0;
             label.setAttribute('role', 'button');
-            if (folded.includes(sectionKey(titleOf(label)))) setFolded(label, true);
+            if (tidy ? !startsOpen(titleOf(label)) : folded.includes(sectionKey(titleOf(label)))) setFolded(label, true);
             label.setAttribute('aria-expanded', String(!label.classList.contains('collapsed')));
             const st = sectionStyle(titleOf(label));
             label.dataset.group = st.group;
@@ -260,6 +264,12 @@ export function init(host) { // eslint-disable-line no-unused-vars
     paintAll();
     buildJump();
     ui.addEventListener('input', e => { if (e.target.type === 'range') paint(e.target); });
+    if (tidy) setTimeout(() => { // all features have built their sections by now
+        decorate();
+        tidy = false;
+        saveFolded();
+        try { store.setItem(FOLD_DEFAULT_KEY, '1'); } catch (e) { /* private mode */ }
+    }, 1500);
     // values also change from MIDI, presets, the phone remote …
     setInterval(() => { paintAll(); decorate(); buildJump(); }, 500);
 

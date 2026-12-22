@@ -69,12 +69,14 @@ export function createFlashGuard(maxHz = 3) {
          * flash started; a held "on" (no strobe) passes once that time is up.
          */
         filter(on, t) {
+            if (t < lastFlash - 1) lastFlash = -Infinity; // the clock was set back (video export ended)
             if (!on) out = false;
             else if (!out && t - lastFlash >= minGap) { lastFlash = t; out = true; }
             return out;
         },
         /** Single hits (blinders): true when a new hit is allowed now. */
         allow(t) {
+            if (t < lastFlash - 1) lastFlash = -Infinity;
             if (t - lastFlash >= minGap) { lastFlash = t; return true; }
             return false;
         },
@@ -158,6 +160,16 @@ export function setProgress({ index = 0, count = 1, time = 0, duration = 0 } = {
     const i = Math.min(Math.max(0, index), n - 1);
     const inSong = duration > 0 ? clamp01(time / duration) : 0;
     return clamp01((i + inSong) / n);
+}
+
+/**
+ * Where the "set" sky stands for a progress 0..1: it begins in the dusk, not in
+ * the full sunset. Lasers need a dark sky, on the bright one the first drops
+ * looked pale. The sunset itself stays available as a fixed time of day.
+ */
+export const SET_SKY_START = 0.7;
+export function setSky(progress) {
+    return SET_SKY_START + (1 - SET_SKY_START) * clamp01(progress);
 }
 
 /** Sky colours for a progress 0..1 (or a fixed mode). light: how bright the scene is (0 = night). */

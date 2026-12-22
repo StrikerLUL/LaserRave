@@ -3,14 +3,14 @@
 // file at the spot where this code used to run. Values that several modules change live in ./state.js.
 
 import { CFG } from '../config.js';
-import { runVideoExport } from '../VideoExport.js';
+import { setupVideoExport } from './videoExportRun.js';
 import { generatePhotoFilename, applyPhotoFilter } from '../PhotoMode.js';
 import { appState } from './state.js';
 import { timelineData } from '../main.js';
 import {
-    camera, glComposer, photoModeManager, renderer, scene
+    camera, photoModeManager, renderer, scene
 } from './scene.js';
-import { firePyro } from './pyro.js';
+import { firePyro, setPyroByUser } from './pyro.js';
 import { getPlaybackTime } from './playback.js';
 import { togglePlay } from './transport.js';
 import { getInterpolatedValue, updateTimeline } from './timeline.js';
@@ -128,9 +128,8 @@ export function setupStudioTools() {
     CFG.windX = 0;
     CFG.windY = 0;
     document.getElementById('param-pyro').addEventListener('change', e => {
-        appState.pyroEnabled = e.target.checked;
-        if (!appState.pyroEnabled) appState.pyroSystems.forEach(ps => { ps.points.visible = false; });
-        else firePyro(1.0); // short test shot, so you see right away that it works
+        setPyroByUser(e.target.checked);
+        if (e.target.checked) firePyro(1.0); // short test shot, so you see right away that it works
     });
     document.getElementById('param-pyro-flame').addEventListener('change', e => { appState.pyroFlameEnabled = e.target.checked; });
     document.getElementById('param-pyro-spark').addEventListener('change', e => { appState.pyroSparkEnabled = e.target.checked; });
@@ -221,6 +220,7 @@ export function setupStudioTools() {
         function stopDrag() {
             document.removeEventListener('mousemove', doDrag);
             document.removeEventListener('mouseup', stopDrag);
+            th.dispatchEvent(new CustomEvent('timeline-resized', { detail: th.clientHeight })); // remembered by src/features/timelineLayout.js
         }
         document.addEventListener('mousemove', doDrag);
         document.addEventListener('mouseup', stopDrag);
@@ -357,41 +357,5 @@ export function setupStudioTools() {
             }
         });
     }
-    // 4K video export (src/VideoExport.js). The exporter drives the show frame by
-    // frame through these hooks, so it can live outside main.js.
-    document.getElementById('btn-render').addEventListener('click', async () => {
-        if (!appState.audioBuffer) return;
-        if (appState.playing) togglePlay();
-        await runVideoExport({
-            audioBuffer: appState.audioBuffer,
-            canvas: renderer.domElement,
-            width: 3840, height: 2160, fps: 60,
-            silent: !!document.getElementById('param-tiktok-silent')?.checked,
-            ui: {
-                overlay: document.getElementById('render-overlay'),
-                progress: document.getElementById('render-progress-fill'),
-                status: document.getElementById('render-status-text'),
-                eta: document.getElementById('render-eta'),
-            },
-            begin() {
-                appState.isRecording = true;
-                appState.isOfflineRendering = true;
-                renderer.setSize(3840, 2160);
-            },
-            renderFrame(frameTime) {
-                appState.playbackStartCtxTime = appState.audioCtx.currentTime;
-                appState.playbackStartOffset = frameTime;
-                appState.playing = true; // simulate live playback
-                animate();
-            },
-            end() {
-                renderer.setSize(window.innerWidth, window.innerHeight);
-                if (glComposer) glComposer.setSize(window.innerWidth, window.innerHeight);
-                appState.playing = false;
-                appState.isRecording = false;
-                appState.isOfflineRendering = false;
-                animate(); // restart the real-time loop
-            },
-        });
-    });
+    setupVideoExport();
 }

@@ -29,6 +29,7 @@ export const appState = {
     projectedPoints: [], // Mapped points from svg/png
     // ── Pyrotechnik State ──
     pyroEnabled: false,
+    pyroUserOff: false, // switched off by hand: drops and cues must not switch it on again
     pyroFlameEnabled: true,
     pyroSparkEnabled: true,
     pyroSystems: [], // array of PyroSystem instances
@@ -141,6 +142,9 @@ export const appState = {
     playing: false,
     manualDropUntil: 0, // performance.now() timestamp until which a MIDI drop forces peak mode
     isOfflineRendering: false,
+    undoArea: 'pattern', // what Ctrl+Z works on in the Studio tab: 'cues' or 'pattern' (last change wins)
+    exportClockMs: 0, // show clock during the video export (see showNow in playback.js)
+    exportView: null, // {width, height} while a video is exported
     playbackStartCtxTime: 0, // audioCtx.currentTime when play started
     playbackStartOffset: 0, // offset in song (seconds) when play started
     songMap: null, // pre-analyzed song data

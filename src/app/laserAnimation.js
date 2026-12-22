@@ -159,7 +159,7 @@ export function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick
 
 // Reused per-laser inputs/outputs for LaserPatterns.js (no garbage per frame)
 const _patCtx = {};
-export const laserDyn = { accent: 0, width: 1 }; // smoothed part look (LaserDynamics.partLook)
+export const laserDyn = { accent: 0, width: 1, gain: 1 }; // smoothed part look (LaserDynamics.partLook)
 const _beamCol = new THREE.Color();
 const _patOut = { pan: 0, tilt: 0 };
 // "Wie echte Laser": the aim follows smoothed band levels (no shake with every
@@ -214,6 +214,8 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     const push = Number.isFinite(CFG.laserBeatPush) ? CFG.laserBeatPush : 0.4;
     laserDyn.accent += (look.accent * push - laserDyn.accent) * fl;
     laserDyn.width  += (look.width  - laserDyn.width)  * fl;
+    // up at once on the drop, down slowly after it
+    laserDyn.gain += (look.gain - laserDyn.gain) * (look.gain > laserDyn.gain ? fLerp(0.35) : fLerp(0.04));
     let kickEnv = 0, snareEnv = 0, hatEnv = 0;
     const drumHits = (appState.playing && appState.songMap && !liveInputActive) ? extractDrumHits(appState.songMap, CFG.laserSensitivity ?? 0.35) : null;
     if (drumHits) {
@@ -289,7 +291,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     laserUniforms.uBrightness.value = laserOutputGain({
         brightness: CFG.laserBrightness, autoLimit: CFG.laserAutoLimit,
         beamCount: count * (CFG.beamsPerLaser || 1),
-    });
+    }) * laserDyn.gain;
 
     if (appState.occludersDirty || (++appState._occFrame % 180) === 0) refreshBeamOccluders();
     // Sync the cloned uniforms to the actual materials so the shaders get them
@@ -596,6 +598,23 @@ export function applyPerformanceTier(tierChanged) {
         setBox('param-livecrowd', st.crowd);
     }
     appliedTier = tier;
+}
+
+/**
+ * Video export: full quality however slow the computer is (the automatic tier
+ * used to lower shadows and resolution in the middle of the file). Off: the
+ * chosen tier again.
+ */
+export function exportQuality(on) {
+    if (on) {
+        setShadowQuality(0);
+        if (glBloomPass) glBloomPass.enabled = true;
+        return;
+    }
+    recentFPS = [];
+    lodCheckTimer = 0;
+    appliedPixelRatio = 0;
+    applyPerformanceTier(false);
 }
 
 export function updateDynamicLOD(dt) {

@@ -29,7 +29,7 @@ import { updateLaserWriter } from './laserWriter.js';
 import {
     triggerConfettiBurst, triggerFogJet, updateConfetti, updateFogParticles, updateLEDCanvas
 } from './atmosphere.js';
-import { features, getPlaybackTime, getSyncTime, hueToHex } from './playback.js';
+import { features, getPlaybackTime, getSyncTime, hueToHex, showNow } from './playback.js';
 import { getCurrentSection } from './songAnalysis.js';
 import { liveInputActive } from './transport.js';
 import {
@@ -41,6 +41,7 @@ import {
 } from './laserAnimation.js';
 import { animate } from './renderLoop.js';
 import { saveScreenshot } from './studioTools.js';
+import { exportViewFov } from './videoExportRun.js';
 import { builderCamera, stageBuilder } from './controllers.js';
 import { collectDmxFixtures, dmxOut } from './editors.js';
 
@@ -432,6 +433,7 @@ export function updateLightsFxAndOutputs({ isSilent, bass, kick, energy, buildUp
             cue: appState.lightCue,
             colorAt: floorLightColor,
             flashGuard: appState.flashGuard,
+            nowSec: showNow() / 1000,
             dt: appState.frameDelta,
         });
     }
@@ -450,7 +452,8 @@ export function updateLightsFxAndOutputs({ isSilent, bass, kick, energy, buildUp
 
     syncScreenFxStyles();
 
-    if ((CFG.performanceTier || 'auto') === 'auto') {
+    if (appState.isOfflineRendering) { /* the export keeps its own quality (exportQuality) */ }
+    else if ((CFG.performanceTier || 'auto') === 'auto') {
         if (appliedTier !== 'auto') applyPerformanceTier(true);
         if (appState.realFrameDelta > 0 && appState.realFrameDelta < 1) updateDynamicLOD(appState.realFrameDelta);
     } else if (appliedTier !== CFG.performanceTier) applyPerformanceTier(true);
@@ -603,6 +606,9 @@ export function updateParticlesAndScene({ bass, kick, energy, mid, high, isPeakD
 // Render the frame (composer or plain) and take a pending screenshot (part of animateFrame).
 export function renderFrameOutput() {
   camera.position.add(_camShake);
+  // portrait video: open the lens so the stage still fits (only for this picture)
+  const wideFov = exportViewFov(camera.fov), baseFov = camera.fov;
+  if (wideFov && Math.abs(wideFov - baseFov) > 0.01) { camera.fov = wideFov; camera.updateProjectionMatrix(); }
 
   const activeCam = stageBuilder.active ? builderCamera : camera;
 
@@ -636,6 +642,7 @@ export function renderFrameOutput() {
   // The shake is only for this frame's picture. Leaving it in made the camera
   // drift (it was added again every frame and never taken out).
   camera.position.sub(_camShake);
+  if (camera.fov !== baseFov) { camera.fov = baseFov; camera.updateProjectionMatrix(); }
 }
 
 // The renderer is constructed synchronously above; this only wires up the post
@@ -689,6 +696,7 @@ async function initRenderer() {
             renderAt(time) {
                 if (!appState.audioBuffer || !appState.audioCtx) return false;
                 renderer.setAnimationLoop(null);
+                if (!appState.isOfflineRendering) appState.exportClockMs = performance.now();
                 appState.isOfflineRendering = true;
                 appState.playbackStartCtxTime = appState.audioCtx.currentTime;
                 appState.playbackStartOffset = time;
@@ -698,6 +706,7 @@ async function initRenderer() {
             },
             stopAt() {
                 appState.isOfflineRendering = false;
+                appState.manualDropUntil = 0;
                 appState.playing = false;
                 renderer.setAnimationLoop(animate);
             },

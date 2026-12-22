@@ -78,9 +78,9 @@ export function init(host) {
             let idx = pl.findIndex(it => it.name === f.name);
             if (idx < 0) { pl.push({ file: f, name: f.name, audioBuffer: null, songMap: null }); idx = pl.length - 1; host.playlist.refresh(); }
             const item = pl[idx];
-            if (item.songMap && !item.songMap.isPlaceholder && item.audioBuffer) {
+            if (item.songMap && !item.songMap.isPlaceholder && (item.audioBuffer || item.duration)) {
                 // already analysed: put the show on right away
-                const m = songMatches(parsed.song, { name: f.name, duration: item.audioBuffer.duration });
+                const m = songMatches(parsed.song, { name: f.name, duration: item.audioBuffer ? item.audioBuffer.duration : item.duration });
                 if (!m.ok) { say(m.reason); return; }
                 put(item.songMap, parsed, item.audioBuffer);
             } else {

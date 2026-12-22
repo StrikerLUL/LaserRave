@@ -62,6 +62,27 @@ export function removeCue(cues, id) {
     return (cues || []).filter(c => c.id !== id);
 }
 
+/** Changes one cue (id stays) and keeps the list in time order. */
+export function updateCue(cues, id, patch) {
+    return (cues || []).map(c => (c.id === id ? { ...c, ...patch, id: c.id } : c)).sort((a, b) => a.time - b.time);
+}
+
+/** "1:23.45" for 83.45 s. */
+export function formatCueTime(t, digits = 1) {
+    const unit = 10 ** digits, r = Math.round(Math.max(0, +t || 0) * unit) / unit;
+    const m = Math.floor(r / 60);
+    return `${m}:${(r - m * 60).toFixed(digits).padStart(digits + 3, '0')}`;
+}
+
+/** Seconds from "1:23.4", "1:23,4" or "83.4"; null when it is no time. */
+export function parseCueTime(text) {
+    const m = /^\s*(?:(\d{1,3}):)?(\d{1,5}(?:[.,]\d+)?)\s*$/.exec(String(text ?? ''));
+    if (!m) return null;
+    const sec = parseFloat(m[2].replace(',', '.'));
+    if (m[1] !== undefined && sec >= 60) return null;
+    return (m[1] ? +m[1] * 60 : 0) + sec;
+}
+
 /**
  * State of the cue list at time t.
  * @param {Array} cues      sorted cue list

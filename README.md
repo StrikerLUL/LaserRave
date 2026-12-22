@@ -52,7 +52,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 🎇 **Bodenlichter (floor lights)** | Uplights with soft beams and light pools plus pixel tubes, placed per stage. They follow the song part (calm intro, chase on the beat in verses, faster chase in build-ups, fan with a wave in drops) and share one light cue with LED bars, blinders and moving heads: same beat grid, blackout and colours as the lasers. Mode select „Bodenlicht-Modus“. |
 | 🪩 **Discokugel** | Mirror ball above the crowd: turns slowly and throws light spots over the floor and the people, bright in calm parts, almost gone in a drop. Switch + brightness in „Bühnenlicht“. |
 | 📱 **Handylichter & Jubel** | In calm parts people hold up phones and lighters; on a drop the crowd cheers (synthesised, quiet under the music, own volume). |
-| 🎆 **Feuerwerk & Sonnenuntergang** | On open-air stages the set starts at sunset and gets darker song by song until night (or a fixed time of day); fireworks go up at the strongest drop of each song, at the end of the playlist or by button. |
+| 🎆 **Feuerwerk & Sonnenuntergang** | On open-air stages the set starts at dusk and gets darker song by song until night (or a fixed time of day); fireworks go up at the strongest drop of each song, at the end of the playlist or by button. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
 | 🌫️ **Haze & CO₂ Jets** | Volumetric haze plus cryo-jet bursts that fire on drops. |
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
@@ -71,7 +71,8 @@ Videos and photos of the simulator in action are on TikTok:
 | 🎹 **Web MIDI** | Connect a Launchpad, APC40 or any controller. Default CC and note mappings plus an interactive MIDI Learn dialog, persisted to `localStorage`. |
 | 🔮 **Laser Text & SVG Projection** | Type text or upload an SVG and a dedicated array projects it with simulated galvo-scanner physics — mechanical inertia, corner dwell flicker and beam blanking between glyphs. |
 | 🎨 **Colour Themes & Video Sync** | Dynamic, RGB, Cyberpunk, Warm, Matrix and more. Upload a background video and the lasers and screens mirror its colours. |
-| 📹 **Video Recording** | Capture the show as WebM/MKV straight from the browser at up to 35 Mbps. |
+| 📹 **Video Recording** | Capture the show as MP4 (or WebM, depending on the browser) straight from the browser at up to 35 Mbps. |
+| 🎬 **Video-Export** | Renders the show frame by frame, independent of how fast the computer is: 4K or Full HD landscape, or 9:16 portrait for TikTok / Reels / Shorts, as MP4 or WebM, the whole song or only the drop (30 seconds with the build-up). Fireworks and pyro are in the video, and it can be cancelled. |
 | 🕹️ **TikTok Mode** | Jumps to the highest-energy drop and formats the capture for 9:16, with optional muted export to avoid Content-ID matches. |
 | 📱 **Offline PWA** | Installable web app with a service worker: network-first navigation, cache-first hashed assets, and an offline fallback. |
 | 🌐 **Multiplayer** | Host or join a room over PeerJS to share a session. |
@@ -84,7 +85,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 🖼️ **LED-Wand-Bilder** | The LED walls show moving pictures in the lasers' colours, in time with the beat: tunnel, waves, rays, tiles, plasma. „Automatisch“ picks one per song part (a tunnel that speeds up in the build-up, rays and tiles in the drop) and changes every 8 bars; „Klassisch“ keeps the old bars and ring. Select „LED-Wand-Bild“ in „Nebel & Leinwände“. |
 | ✨ **Show automatisch erstellen** | Studio → Cues: one click writes a whole show for the loaded song (patterns and colours per part, strobe + blackout before each drop), style Ruhig / Normal / Wild and genre Techno / House / Hardstyle / Drum & Bass / Pop (or guessed from the tempo). Optional: effect cues (pyro and CO₂ on the drops, fireworks at the strongest drop, LED-wall picture per part) and a camera path (push-in in the build-up, cuts in the drop) for live and the video export. Click again for another draft, „Rückgängig“ brings back the cues from before. „Ganze Playlist programmieren“ does every song of the playlist in one go. |
 | 🎯 **Effekt-Cues** | Besides pattern / colour / blackout / strobe / drop, cues can fire pyro, CO₂ jets and fireworks and switch the LED-wall picture (cue list and timeline markers P, C, W, L). |
-| 📋 **Cues in der Timeline** | Cues appear as coloured markers on the waveform: drag to move (snaps to the beat, Shift = free), click to jump, right-click to delete. |
+| 📋 **Cues in der Timeline** | Cues appear as coloured markers on the waveform: drag to move (snaps to the beat, Shift = free), click to jump, right-click to delete. In the cue list ✎ changes a cue (time, effect, value), ↶ ↷ or Ctrl+Z undo. |
 | 🎨 **Übersichtliche Seitenleiste** | Every area has its own colour and icon, a jump bar under the search leads to each area, and on/off settings are real switches (also new: „Laser an“, „Nebel an“, „Leinwände an“). |
 | 💾 **Autosave** | The session (stage look, custom stage, studio laser settings, unsaved stage-builder draft, loaded songs and position) is saved every few seconds; after a crash or reload a bar offers to restore it. |
 | ↶ **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` (and ↶ ↷ buttons) in the stage builder and the pattern editor. |

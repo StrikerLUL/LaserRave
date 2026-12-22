@@ -59,16 +59,18 @@ function makeParticleMaterial(baseSize, baseOpacity) {
     return new THREE.ShaderMaterial({
         uniforms: {
             uOpacity: { value: baseOpacity },
+            uPointScale: { value: 350 }, // picture height, see PyroSystem.update
             uBokehStretch: { value: 1.0 }
         },
         vertexShader: `
             attribute float aSize;
             attribute vec3 aColor;
+            uniform float uPointScale;
             varying vec3 vCol;
             void main() {
                 vCol = aColor;
                 vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                gl_PointSize = aSize * (350.0 / -mvPosition.z);
+                gl_PointSize = aSize * (uPointScale / -mvPosition.z);
                 gl_Position = projectionMatrix * mvPosition;
             }
         `,
@@ -93,8 +95,44 @@ function makeParticleMaterial(baseSize, baseOpacity) {
 export let fireMaterial; // set in setupPyro()
 export let sparkMaterial; // set in setupPyro()
 let PYRO_SHARED_MEMORY; // set in setupPyro()
+// ── On / off ──
+// Drops and pyro cues switch the pyro on by themselves. Once the user has
+// switched it off it stays off (also after a reload) until the user switches
+// it on again or fires by hand.
+const PYRO_OFF_KEY = 'laserrave.pyroOff';
+export function setPyroByUser(on) {
+    appState.pyroUserOff = !on;
+    appState.pyroEnabled = !!on;
+    try { if (on) localStorage.removeItem(PYRO_OFF_KEY); else localStorage.setItem(PYRO_OFF_KEY, '1'); } catch (_) { /* private mode */ }
+    const el = document.getElementById('param-pyro');
+    if (el) el.checked = !!on;
+    if (!on) { appState.pyroFireTimer = 0; appState.pyroSystems.forEach(ps => { ps.points.visible = false; }); }
+}
+/** Automatic switch-on (drop, cue). Returns false when the user wants no pyro. */
+export function allowAutoPyro() {
+    if (appState.pyroUserOff) return false;
+    if (!appState.pyroEnabled) {
+        appState.pyroEnabled = true;
+        const el = document.getElementById('param-pyro');
+        if (el) el.checked = true;
+    }
+    return true;
+}
+
 export function firePyro(seconds = 1.2) {
     appState.pyroFireTimer = Math.max(appState.pyroFireTimer, seconds);
+}
+
+// The worker answers later. The video export waits for it after every frame,
+// so the flames move exactly one step per frame.
+let settled = null;
+const pyroBusy = () => appState.pyroSystems.some(p => p.isUpdating);
+export function pyroSettled() {
+    if (!pyroBusy()) return Promise.resolve();
+    return Promise.race([
+        new Promise(resolve => { settled = resolve; }),
+        new Promise(resolve => setTimeout(resolve, 1000)), // never hang on a lost answer
+    ]);
 }
 
 class PyroSystem {
@@ -174,6 +212,7 @@ class PyroSystem {
                 this.colorAttr.needsUpdate = true;
                 this.geo.setDrawRange(0, this.maxParticles);
                 this.isUpdating = false;
+                if (settled && !pyroBusy()) { const done = settled; settled = null; done(); }
 
                 // Sync light and sound
                 if (this.type === 'flame' && burstIntensity !== undefined) {
@@ -182,7 +221,8 @@ class PyroSystem {
                     if (!this.sound || !this.gainNode) return; // audio not unlocked yet
                     const now = this.sound.context.currentTime;
                     // Hiss/roar
-                    this.gainNode.gain.setTargetAtTime(burstIntensity * 1.5, now, 0.05);
+                    // no roar from the speakers while a video is exported
+                    this.gainNode.gain.setTargetAtTime(appState.isOfflineRendering ? 0 : burstIntensity * 1.5, now, 0.05);
                     this.filter.frequency.setTargetAtTime(500 + burstIntensity * 3000, now, 0.05);
                 }
             }
@@ -267,11 +307,14 @@ class PyroSystem {
     update(dt, globalT, energy, bass, mid, high, kick, windX, windY, pyroIntensity, isPeak) {
         if (this.isUpdating) return;
         this.isUpdating = true;
+        // Particle size follows the picture height, else a 4K video had tiny flames.
+        // The preview stays as it was (350 per 950 px).
+        this.points.material.uniforms.uPointScale.value = appState.exportView ? 350 * appState.exportView.height / 950 : 350;
 
         // The sound only exists after the first click/keypress (browser audio
         // policy). Without this check the first peak threw here, left
         // isUpdating stuck on true and froze that flame for good.
-        if (this.type === 'flame' && isPeak && kick > 0.8 && this.sound && this.sound.context) {
+        if (!appState.isOfflineRendering && this.type === 'flame' && isPeak && kick > 0.8 && this.sound && this.sound.context) {
             const ctx = this.sound.context;
             if (!this.lastBangTime || ctx.currentTime - this.lastBangTime > 0.25) {
                 this.lastBangTime = ctx.currentTime;
@@ -339,6 +382,7 @@ export function setupPyro() {
             window.addEventListener(evt, armPyroAudio, { once: true, passive: true })
         );
     }
+    try { appState.pyroUserOff = localStorage.getItem(PYRO_OFF_KEY) === '1'; } catch (_) { /* private mode */ }
     fireMaterial = makeParticleMaterial(0.8,  0.95);
     sparkMaterial = makeParticleMaterial(0.25, 0.95);
     PYRO_SHARED_MEMORY = typeof SharedArrayBuffer !== 'undefined'

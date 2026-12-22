@@ -1,7 +1,7 @@
 {
   "name": "LaserRave",
   "short_name": "LaserRave",
-  "description": "Real-Time 3D Laser Show Simulator",
+  "description": "3D-Lasershow zu deiner Musik",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

@@ -7,6 +7,7 @@ import { createFeatureRegistry } from '../FeatureRegistry.js';
 import * as THREE from 'three';
 import { makeGridBeats, makeFallbackSongMap } from '../MusicAnalysis.js';
 import { getBeatInfo, getOutputLatency, computeCrossfadeStart } from '../BeatSync.js';
+import { releaseSongs } from '../PlaylistMemory.js';
 import { appState } from './state.js';
 import { _col1 } from '../main.js';
 import { camera, rainAudioSynth, rainEnabled } from './scene.js';
@@ -251,8 +252,18 @@ export function initAudioContext() {
   }
 }
 
+/**
+ * Clock (ms) for everything timed inside the show (drop looks, flash guard).
+ * During the video export it follows the video's frames, not the wall clock,
+ * so "2 bars" stays 2 bars however long a frame takes to render.
+ */
+export function showNow() {
+  return appState.isOfflineRendering ? appState.exportClockMs : performance.now();
+}
+
 export function getPlaybackTime() {
   if (!appState.playing || !appState.audioBuffer) return 0;
+  if (appState.isOfflineRendering) return appState.playbackStartOffset % appState.audioBuffer.duration; // export: exactly this frame
   const now = appState.audioCtx ? appState.audioCtx.currentTime : (performance.now() / 1000);
   const elapsed = (now - appState.playbackStartCtxTime) + appState.playbackStartOffset;
   return elapsed % appState.audioBuffer.duration; // handle loop
@@ -421,7 +432,15 @@ export async function playPlaylistItem(idx) {
   updatePlaylistUI();
   
   const item = appState.playlist[appState.playlistIndex];
-  
+  trimPlaylistMemory();
+  // analysed before, only the sound was freed: decode it again, keep analysis and show
+  if (!item.audioBuffer && item.file && item.songMap && !item.songMap.isPlaceholder && appState.audioCtx) {
+    const tn = document.getElementById('track-name');
+    if (tn) tn.textContent = `${item.name} wird geladen …`;
+    try { await decodePlaylistItem(item); } catch (e) { console.warn('[Playlist] decode failed, loading from scratch', e); }
+    if (appState.playlist[appState.playlistIndex] !== item) return; // another song was picked meanwhile
+  }
+
   if (item.audioBuffer) {
     appState.playbackStartOffset = 0;
     appState.audioBuffer = item.audioBuffer;
@@ -493,6 +512,17 @@ export async function clearPlaylist() {
   document.getElementById('song-timeline').classList.add('hidden');
 }
 
+/** Frees the decoded sound of songs that are not current, next or previous. */
+export function trimPlaylistMemory() {
+  return releaseSongs(appState.playlist, appState.playlistIndex);
+}
+
+async function decodePlaylistItem(item) {
+  if (item.audioBuffer) return;
+  const ab = await item.file.arrayBuffer();
+  item.audioBuffer = await appState.audioCtx.decodeAudioData(ab);
+}
+
 /** Decodes and analyses a playlist item in the background (no UI switch). */
 export function preparePlaylistItem(item) {
   if (!item || !appState.audioCtx) return Promise.resolve(false);
@@ -502,10 +532,7 @@ export function preparePlaylistItem(item) {
   return item._preparing;
 }
 async function _preparePlaylistItem(item) {
-  if (!item.audioBuffer) {
-    const ab = await item.file.arrayBuffer();
-    item.audioBuffer = await appState.audioCtx.decodeAudioData(ab);
-  }
+  await decodePlaylistItem(item);
   if (!item.songMap || item.songMap.isPlaceholder) {
     item.songMap = makeFallbackSongMap(item.audioBuffer.duration);
     const label = document.getElementById('track-name')?.textContent;
@@ -567,6 +594,7 @@ export async function crossfadeToNext() {
       appState.audioBuffer = item.audioBuffer;
       appState.songMap = item.songMap;
       appState.playlistIndex = nextIdx;
+      trimPlaylistMemory();
       appState.playbackStartCtxTime = startAt;
       appState.playbackStartOffset = offset;
       beatCrossing.reset();

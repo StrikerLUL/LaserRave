@@ -11,7 +11,7 @@ import {
     camera, glBloomPass, glComposer, rebuildPostChain, renderer, syncScreenFxStyles
 } from './scene.js';
 import { buildStageEnvironment } from './stageEnvironment.js';
-import { firePyro, initPyroSystems } from './pyro.js';
+import { firePyro, initPyroSystems, setPyroByUser } from './pyro.js';
 import { initLasers, initMovingHeads } from './lasers.js';
 import { triggerFogJet } from './atmosphere.js';
 import { features, getPlaybackTime, initAudioContext } from './playback.js';
@@ -101,9 +101,7 @@ export function handleRemoteCommand(action, value) {
         case 'strobe': showOverride.strobe = !!value; break;
         case 'color': showOverride.hue = (value === null || value === 'auto') ? null : (((+value % 360) + 360) % 360); break;
         case 'pyro': {
-            appState.pyroEnabled = true;
-            const elPyro = document.getElementById('param-pyro');
-            if (elPyro) elPyro.checked = true;
+            setPyroByUser(true); // fired by hand
             triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4);
             triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4);
             firePyro(1.5); // the remote button only switched pyro on before, nothing fired
@@ -154,6 +152,7 @@ export function setupRemoteSync() {
     //  RESIZE
     // ─────────────────────────────────────────────
     window.addEventListener('resize', () => {
+      if (appState.exportView) return; // the video export has its own size; endExportView() catches up
       const W = window.innerWidth, H = window.innerHeight;
       let renderW = W;
       let renderH = H;
