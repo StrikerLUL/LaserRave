@@ -102,6 +102,7 @@ export function stopLiveInput() {
 
 export async function togglePlay() {
   try {
+  if (appState.exportView) return; // a video is being exported
   // Pressing Play while the live input runs switches back to the song
   if (liveInputActive) stopLiveInput();
 
@@ -275,6 +276,9 @@ export function toggleRecording() {
 
       let options = { videoBitsPerSecond: 35000000 }; // 35 Mbps for high quality motion
       const mimeTypes = [
+          'video/mp4;codecs=avc1.640033,mp4a.40.2', // MP4 plays everywhere (TikTok, iPhone)
+          'video/mp4;codecs=avc1,mp4a.40.2',
+          'video/mp4;codecs=avc1',
           'video/x-matroska;codecs=avc1', // Hardware accelerated H264
           'video/webm;codecs=h264',
           'video/webm;codecs=vp9',
@@ -289,8 +293,8 @@ export function toggleRecording() {
           }
       }
 
-      const isMkv = options.mimeType && options.mimeType.includes('matroska');
-      const ext = isMkv ? 'mkv' : 'webm';
+      const mime = options.mimeType || '';
+      const ext = mime.includes('mp4') ? 'mp4' : mime.includes('matroska') ? 'mkv' : 'webm';
       const exportFilename = tiktokSilentMode 
         ? `lasershow_TIKTOK_STUMM_${Date.now()}.${ext}`
         : `lasershow_export.${ext}`;
@@ -310,7 +314,7 @@ export function toggleRecording() {
 
         // TikTok Shortcut: Auto Copy Caption & Show Success Modal
         if (tiktokSilentMode || document.getElementById('param-tiktok')?.checked) {
-          const defaultCaption = "Self-coded 3D Lasershow 🔴⚡ #lasershow #vj #rave #techno #hardstyle #threejs";
+          const defaultCaption = "Selbst programmierte 3D-Lasershow 🔴⚡ #lasershow #vj #rave #techno #hardstyle #threejs";
           try {
             navigator.clipboard.writeText(defaultCaption);
             console.log("📋 TikTok caption copied to clipboard");
@@ -322,7 +326,7 @@ export function toggleRecording() {
       appState.mediaRecorder.start();
     } catch (error) {
       console.error("Error starting recording:", error);
-      alert("Recording could not be started. A fallback or unsupported browser might be in use.");
+      alert('Die Aufnahme konnte nicht gestartet werden. Wahrscheinlich kann dieser Browser das nicht. Nimm Chrome oder Edge.');
       appState.isRecording = false;
       btn.textContent = '● Video aufnehmen';
       btn.style.backgroundColor = '#aa2222';
@@ -390,21 +394,21 @@ function showTikTokSuccessModal(filename, isSilent) {
 
   modal.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
-      <span style="font-weight:700; color:#ffb3d9; font-size:1rem;">🎬 TikTok export ready</span>
+      <span style="font-weight:700; color:#ffb3d9; font-size:1rem;">🎬 TikTok-Video ist fertig</span>
       <button onclick="document.getElementById('tiktok-success-modal').remove()" style="background:none; border:none; color:#aaa; font-size:1.2rem; cursor:pointer;">✕</button>
     </div>
     <p style="margin:0 0 0.6rem 0; font-size:0.85rem; color:#ccc;">
-      Saved <b>${filename}</b> and copied the caption.
+      <b>${filename}</b> ist gespeichert, der Text zum Video ist kopiert.
     </p>
     <div style="background:rgba(255,0,127,0.12); border-left:3px solid #ff007f; padding:8px; border-radius:4px; font-size:0.8rem; margin-bottom:0.8rem; line-height:1.4;">
-      <b>How to keep the sound in sync on TikTok:</b><br>
-      1️⃣ Open the TikTok uploader and pick this video.<br>
-      2️⃣ Add the same track from TikTok's library.<br>
-      3️⃣ <b>Volume:</b> set the TikTok sound to <b>0%</b> and the original audio to <b>100%</b>.
+      <b>So bleibt der Ton auf TikTok synchron:</b><br>
+      1️⃣ TikTok-Upload öffnen und dieses Video auswählen.<br>
+      2️⃣ Den gleichen Song aus der TikTok-Musik hinzufügen.<br>
+      3️⃣ ${isSilent ? 'Das Video hat keinen Ton: Schieb den Song in TikTok so, dass er zum Bild passt.' : '<b>Lautstärke:</b> TikTok-Song auf <b>0 %</b>, Originalton auf <b>100 %</b>.'}
     </div>
     <div style="display:flex; gap:8px;">
-      <button id="btn-tiktok-copy-modal" style="flex:1; background:linear-gradient(45deg, #ff007f, #b300b3); color:#fff; border:none; padding:8px 10px; border-radius:6px; font-size:0.8rem; font-weight:600; cursor:pointer;">📋 Caption copied</button>
-      <button onclick="window.open('https://www.tiktok.com/creator-center/upload', '_blank')" style="background:#333; color:#fff; border:1px solid #666; padding:8px 10px; border-radius:6px; font-size:0.8rem; cursor:pointer;">🚀 TikTok Upload</button>
+      <button id="btn-tiktok-copy-modal" style="flex:1; background:linear-gradient(45deg, #ff007f, #b300b3); color:#fff; border:none; padding:8px 10px; border-radius:6px; font-size:0.8rem; font-weight:600; cursor:pointer;">📋 Text kopiert</button>
+      <button onclick="window.open('https://www.tiktok.com/creator-center/upload', '_blank')" style="background:#333; color:#fff; border:1px solid #666; padding:8px 10px; border-radius:6px; font-size:0.8rem; cursor:pointer;">🚀 TikTok-Upload</button>
     </div>
   `;
 
@@ -413,10 +417,10 @@ function showTikTokSuccessModal(filename, isSilent) {
   const copyBtn = modal.querySelector('#btn-tiktok-copy-modal');
   if (copyBtn) {
     copyBtn.addEventListener('click', () => {
-      const defaultCaption = "Self-coded 3D Lasershow 🔴⚡ #lasershow #vj #rave #techno #hardstyle #threejs";
+      const defaultCaption = "Selbst programmierte 3D-Lasershow 🔴⚡ #lasershow #vj #rave #techno #hardstyle #threejs";
       navigator.clipboard.writeText(defaultCaption);
-      copyBtn.textContent = '✅ Copied';
-      setTimeout(() => copyBtn.textContent = '📋 Copy caption', 2000);
+      copyBtn.textContent = '✅ Kopiert';
+      setTimeout(() => copyBtn.textContent = '📋 Text kopieren', 2000);
     });
   }
 

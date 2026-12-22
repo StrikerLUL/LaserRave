@@ -14,6 +14,7 @@
 import { laserLayerCues } from './ShowLaserLayers.js';
 import { CUE_COLORS } from './Cues.js';
 import { GENRES } from './ShowGenres.js';
+import { barLevels, nearestBar } from './DropDetect.js';
 
 /**
  * Pattern pools per part type; every name must exist in ALL_PATTERN_NAMES.
@@ -200,6 +201,19 @@ function partsFromSpec(map, spec) {
     return finishParts(map, parts);
 }
 
+/**
+ * A break is really quiet: hardly any kick + bass, or little of it and below
+ * the song's usual loudness. A verse after a drop that keeps going is a verse, not a break.
+ */
+function isQuiet(levels, s, prev) {
+    if (!levels) return prev.type === 'drop' || prev.type === 'break';
+    // at least 4 bars: the first ones after a drop often still ring out
+    const a = nearestBar(levels.times, s.startTime), b = Math.max(a + 4, nearestBar(levels.times, s.endTime));
+    const avg = arr => { const x = arr.slice(a, b); return x.reduce((q, v) => q + v, 0) / Math.max(1, x.length); };
+    const low = avg(levels.low) / Math.max(0.02, levels.strong);
+    return low < 0.35 || (low < 0.45 && avg(levels.energy) < levels.usualEnergy * 0.85);
+}
+
 function autoParts(map) {
     const beats = map.beats || [];
     const downbeats = beats.filter(b => b.isDownbeat).map(b => b.time);
@@ -212,12 +226,12 @@ function autoParts(map) {
         for (const x of pool) if (Math.abs(x - t) < Math.abs(best - t)) best = x;
         return Math.abs(best - t) <= barSec * 0.5 ? best : t;
     };
-    const parts = [];
+    const parts = [], levels = barLevels(map);
     for (const s of map.sections || []) {
         const start = parts.length ? snap(s.startTime) : 0;
         let type = s.type || 'strophe';
         const prev = parts[parts.length - 1];
-        if (type === 'strophe' && prev && (prev.type === 'drop' || prev.type === 'break')) type = 'break';
+        if (type === 'strophe' && parts.some(p => p.type === 'drop') && isQuiet(levels, s, prev)) type = 'break';
         if (prev && start - prev.start < barSec * 2) {
             // too short to be its own part: a drop start wins, otherwise merge
             if (s.isDropStart) { prev.type = 'drop'; prev.isDropStart = true; }

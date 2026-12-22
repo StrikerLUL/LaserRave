@@ -2,6 +2,14 @@
 // No DOM here, so they can be tested with node --test.
 
 export const COLLAPSED_KEY = 'laserrave.collapsed.v1';
+/** Set once the tidy start layout was applied; after that only the user's own folding counts. */
+export const FOLD_DEFAULT_KEY = 'laserrave.folddefault.v1';
+
+/** Sections that start open: the ones a show is played and programmed with. */
+const START_OPEN = [/^laser$/i, /^cue-liste/i];
+export function startsOpen(title) {
+    return START_OPEN.some(re => re.test(sectionKey(title)));
+}
 
 /** Lower case, umlauts spelled out, emoji and punctuation removed. */
 export function normalizeText(s) {

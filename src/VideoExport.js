@@ -1,13 +1,71 @@
-// Offline video export (4K WebM via Mediabunny). The show is rendered frame
-// by frame at a fixed step, so the file is identical however fast the
-// machine is. main.js supplies the hooks that move the playhead and draw.
+// Offline video export (MP4 or WebM via Mediabunny). The show is rendered
+// frame by frame at a fixed step, so the file is identical however fast the
+// machine is. src/app/videoExportRun.js supplies the hooks that move the
+// playhead and draw; this module knows sizes, clip ranges, codecs and the file.
 
 import {
-    Output, WebMOutputFormat, StreamTarget, BufferTarget,
+    Output, WebMOutputFormat, Mp4OutputFormat, StreamTarget, BufferTarget,
     CanvasSource, AudioBufferSource, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
 
 export const VIDEO_CODECS = ['vp9', 'vp8', 'av1'];
+
+/** Picture sizes on offer. */
+export const EXPORT_SIZES = {
+    uhd: { label: 'Quer 4K (YouTube)', width: 3840, height: 2160, bitrate: 40e6, name: '4k' },
+    fhd: { label: 'Quer Full HD (schneller)', width: 1920, height: 1080, bitrate: 16e6, name: 'fullhd' },
+    portrait: { label: 'Hochformat 9:16 (TikTok, Reels, Shorts)', width: 1080, height: 1920, bitrate: 16e6, name: 'hochformat' },
+};
+export const EXPORT_RANGES = { song: 'Ganzer Song', drop: 'Nur der Drop (30 Sekunden)' };
+export const EXPORT_FILES = { mp4: 'MP4 (läuft überall)', webm: 'WebM' };
+
+/** What each container can hold, best first. */
+const CONTAINERS = {
+    mp4: { ext: 'mp4', mime: 'video/mp4', label: 'MP4-Video', video: ['avc'], audio: ['aac', 'opus'], make: clip => new Mp4OutputFormat(clip ? { fastStart: 'in-memory' } : {}) },
+    webm: { ext: 'webm', mime: 'video/webm', label: 'WebM-Video', video: VIDEO_CODECS, audio: ['opus'], make: () => new WebMOutputFormat() },
+};
+
+export const CLIP_SECONDS = 30, CLIP_LEAD = 8;
+
+/**
+ * Start and end (s) of the exported part. "drop" starts a few seconds before
+ * the strongest drop, so the build-up is in the clip.
+ */
+export function exportRange(range, duration, dropTime, { length = CLIP_SECONDS, lead = CLIP_LEAD } = {}) {
+    if (range !== 'drop' || !(duration > length)) return { start: 0, end: duration };
+    const drop = Number.isFinite(dropTime) ? dropTime : 0;
+    const start = Math.max(0, Math.min(drop - lead, duration - length));
+    return { start, end: start + length };
+}
+
+/**
+ * Vertical field of view for a picture that is narrower than the 16:9 view the
+ * camera was set up for: opens up so a good part of the stage width stays in.
+ */
+export function exportFov(fov, aspect, keep = 0.62, max = 95) {
+    const REF = 16 / 9;
+    if (!(aspect > 0) || aspect >= REF * 0.99) return fov;
+    const halfW = Math.tan(fov * Math.PI / 360) * REF * keep;
+    const wide = Math.atan(halfW / aspect) * 360 / Math.PI;
+    return Math.max(fov, Math.min(max, wide));
+}
+
+/** Copies seconds start..end of an AudioBuffer, with short fades so a clip does not click. */
+export function sliceAudio(buffer, start, end, makeBuffer) {
+    const sr = buffer.sampleRate;
+    const a = Math.max(0, Math.round(start * sr)), b = Math.min(buffer.length, Math.round(end * sr));
+    const n = Math.max(1, b - a);
+    const out = makeBuffer(buffer.numberOfChannels, n, sr);
+    const fadeIn = a > 0 ? Math.min(n, Math.round(0.03 * sr)) : 0;
+    const fadeOut = b < buffer.length ? Math.min(n, Math.round(0.6 * sr)) : 0;
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+        const src = buffer.getChannelData(c), dst = out.getChannelData(c);
+        for (let i = 0; i < n; i++) dst[i] = src[a + i];
+        for (let i = 0; i < fadeIn; i++) dst[i] *= i / fadeIn;
+        for (let i = 0; i < fadeOut; i++) dst[n - 1 - i] *= i / fadeOut;
+    }
+    return out;
+}
 
 /** First codec the browser can encode at this size, or null. */
 export async function pickVideoCodec(canEncode, { width, height, fps, bitrate = 40e6 }, codecs = VIDEO_CODECS) {
@@ -19,6 +77,26 @@ export async function pickVideoCodec(canEncode, { width, height, fps, bitrate = 
     return null;
 }
 
+/**
+ * Container + video codec for the wanted file type; falls back to the other
+ * one when the browser cannot encode it (e.g. no H.264 at 4K).
+ * @returns {Promise<{type:string, codec:string}|null>}
+ */
+export async function pickContainer(canEncode, wanted, size) {
+    const order = wanted === 'webm' ? ['webm', 'mp4'] : ['mp4', 'webm'];
+    for (const type of order) {
+        const codec = await pickVideoCodec(canEncode, size, CONTAINERS[type].video);
+        if (codec) return { type, codec };
+    }
+    return null;
+}
+
+/** File name without characters Windows does not allow. */
+export function exportFileName(song, { size = 'uhd', range = 'song', ext = 'mp4' } = {}) {
+    const base = String(song || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    return `${base || 'LaserRave'} - Lasershow${range === 'drop' ? ' Drop' : ''} ${(EXPORT_SIZES[size] || EXPORT_SIZES.uhd).name}.${ext}`;
+}
+
 /** Text for the progress line, e.g. "Rendern: 300 / 3600 Bilder · noch ca. 2:05". */
 export function progressText(frame, total, elapsedSec) {
     const tpf = elapsedSec / Math.max(1, frame + 1);
@@ -27,76 +105,104 @@ export function progressText(frame, total, elapsedSec) {
     return { status: `Rendern: ${frame} / ${total} Bilder`, eta: `noch ca. ${mm}:${ss}` };
 }
 
+async function pickAudioCodec(codecs, buffer) {
+    for (const c of codecs) {
+        try {
+            if (await canEncodeAudio(c, { numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate, bitrate: 192e3 })) return c;
+        } catch (e) { /* try the next one */ }
+    }
+    return null;
+}
+
 /**
  * @param {object} o
- *   audioBuffer, canvas, width, height, fps, silent,
- *   ui: { overlay, progress, status, eta },
- *   begin(), renderFrame(frameTime), end(),
- *   fileName (optional), onFrame(frameTime) (optional, e.g. camera path)
+ *   audioBuffer, canvas, fps, silent, songName,
+ *   size: key of EXPORT_SIZES, file: 'mp4' | 'webm', range: 'song' | 'drop', dropTime,
+ *   makeBuffer(channels, length, sampleRate) → AudioBuffer,
+ *   ui: { overlay, progress, status, eta, title },
+ *   begin({width, height}), renderFrame(songTime) (may return a promise), end(),
+ *   cancelled() → true to stop
+ * @returns {Promise<{ok:boolean, notes:string[], fileName?:string}>}
  */
 export async function runVideoExport(o) {
-    const { audioBuffer, canvas, width, height, fps, ui } = o;
-    const totalFrames = Math.floor(audioBuffer.duration * fps);
-    const fileName = o.fileName || 'lasershow_4k_export.webm';
+    const { audioBuffer, canvas, fps, ui } = o;
+    const size = EXPORT_SIZES[o.size] || EXPORT_SIZES.uhd;
+    const { width, height, bitrate } = size;
+    const clip = exportRange(o.range, audioBuffer.duration, o.dropTime);
+    const isClip = clip.end - clip.start < audioBuffer.duration - 0.01;
+    const totalFrames = Math.floor((clip.end - clip.start) * fps);
+    const notes = [];
     const show = (v) => { if (ui.overlay) ui.overlay.style.display = v ? 'flex' : 'none'; };
     const say = (txt) => { if (ui.status) ui.status.innerText = txt; };
+    if (ui.title) ui.title.innerText = `Video wird erstellt (${size.label})`;
+    if (ui.progress) ui.progress.style.width = '0%';
+    if (ui.eta) ui.eta.innerText = '';
     show(true);
-    say(`4K-Export wird vorbereitet … [0 / ${totalFrames} Bilder]`);
+    say(`Export wird vorbereitet … [0 / ${totalFrames} Bilder]`);
 
-    const videoCodec = await pickVideoCodec(canEncodeVideo, { width, height, fps });
-    if (!videoCodec) {
-        alert('4K-Export (WebCodecs) wird von diesem Browser nicht unterstützt.');
+    const picked = await pickContainer(canEncodeVideo, o.file, { width, height, fps, bitrate });
+    if (!picked) {
+        alert('Dieser Browser kann in dieser Größe kein Video erstellen. Nimm Chrome oder Edge, oder eine kleinere Größe.');
         show(false);
-        return false;
+        return { ok: false, notes };
     }
+    const box = CONTAINERS[picked.type];
+    if (picked.type !== (o.file === 'webm' ? 'webm' : 'mp4')) notes.push(`${o.file === 'webm' ? 'WebM' : 'MP4'} geht in dieser Größe auf diesem Gerät nicht, das Video ist ${box.label}.`);
+    const fileName = exportFileName(o.songName, { size: o.size, range: isClip ? 'drop' : 'song', ext: box.ext });
 
     let writableStream = null;
     try {
         if (window.showSaveFilePicker) {
             const fileHandle = await window.showSaveFilePicker({
                 suggestedName: fileName,
-                types: [{ description: 'WebM-Video', accept: { 'video/webm': ['.webm'] } }],
+                types: [{ description: box.label, accept: { [box.mime]: ['.' + box.ext] } }],
             });
             writableStream = await fileHandle.createWritable();
-        } else {
-            alert('Hinweis: Dieser Browser kann die Aufnahme nicht direkt auf die Festplatte schreiben, sie wird im Arbeitsspeicher gehalten. Lange Videos können den Speicher sprengen. Chrome oder Edge wird empfohlen.');
+        } else if (!isClip) {
+            alert('Hinweis: Dieser Browser kann das Video nicht direkt auf die Festplatte schreiben, es wird im Arbeitsspeicher gehalten. Lange Videos können den Speicher sprengen. Chrome oder Edge wird empfohlen.');
         }
     } catch (e) {
         console.warn('Save dialog cancelled', e);
         show(false);
-        return false;
+        return { ok: false, notes };
     }
 
-    o.begin();
     const target = writableStream ? new StreamTarget(writableStream, { chunked: true }) : new BufferTarget();
-    const output = new Output({ format: new WebMOutputFormat(), target });
-    const canvasSource = new CanvasSource(canvas, { codec: videoCodec, bitrate: 40e6 });
+    const output = new Output({ format: box.make(isClip), target });
+    const canvasSource = new CanvasSource(canvas, { codec: picked.codec, bitrate });
     output.addVideoTrack(canvasSource, { frameRate: fps });
 
     let audioSource = null;
     if (!o.silent && typeof AudioBuffer !== 'undefined' && audioBuffer instanceof AudioBuffer) {
         try {
-            if (await canEncodeAudio('opus', { numberOfChannels: audioBuffer.numberOfChannels, sampleRate: audioBuffer.sampleRate, bitrate: 192e3 })) {
-                audioSource = new AudioBufferSource({ codec: 'opus', bitrate: 192e3 });
+            const codec = await pickAudioCodec(box.audio, audioBuffer);
+            if (codec) {
+                audioSource = new AudioBufferSource({ codec, bitrate: 192e3 });
                 output.addAudioTrack(audioSource);
-            }
-        } catch (e) { console.warn('[4K Export] audio track skipped', e); }
+                if (picked.type === 'mp4' && codec !== 'aac') notes.push('Der Browser kann kein AAC, der Ton liegt als Opus in der MP4. Manche Apps spielen das ohne Ton ab.');
+            } else notes.push('Der Browser kann keinen Ton speichern, das Video ist stumm.');
+        } catch (e) { console.warn('[Video-Export] audio track skipped', e); }
     }
 
-    const startRealTime = performance.now();
-    let ok = false;
+    let ok = false, stopped = false;
+    o.begin({ width, height });
     try {
+        // run in: fades, flames and haze settle before the first saved frame
+        const warm = Math.min(90, Math.floor(clip.start * fps));
+        for (let f = warm; f > 0; f--) await o.renderFrame(clip.start - f / fps, true);
+        if (!warm) for (let f = 0; f < 5; f++) await o.renderFrame(0, true);
+
         await output.start();
         if (audioSource) {
-            await audioSource.add(audioBuffer);
+            await audioSource.add(isClip ? sliceAudio(audioBuffer, clip.start, clip.end, o.makeBuffer) : audioBuffer);
             audioSource.close();
         }
+        const startRealTime = performance.now();
         for (let f = 0; f < totalFrames; f++) {
-            const frameTime = f / fps;
-            if (o.onFrame) o.onFrame(frameTime);
-            o.renderFrame(frameTime);
+            if (o.cancelled && o.cancelled()) { stopped = true; break; }
+            await o.renderFrame(clip.start + f / fps, false);
             // Encodes the canvas; awaiting respects the encoder's backpressure
-            await canvasSource.add(frameTime, 1 / fps, { keyFrame: f % (fps * 2) === 0 });
+            await canvasSource.add(f / fps, 1 / fps, { keyFrame: f % (fps * 2) === 0 });
             if (f % 5 === 0) {
                 if (ui.progress) ui.progress.style.width = (f / totalFrames) * 100 + '%';
                 const p = progressText(f, totalFrames, (performance.now() - startRealTime) / 1000);
@@ -105,18 +211,22 @@ export async function runVideoExport(o) {
                 await new Promise(r => setTimeout(r, 0)); // let the UI update
             }
         }
-        say('Videodatei wird abgeschlossen …');
-        canvasSource.close();
-        await output.finalize(); // also closes the file stream
-        ok = true;
+        if (stopped) {
+            await output.cancel();
+        } else {
+            say('Videodatei wird abgeschlossen …');
+            canvasSource.close();
+            await output.finalize(); // also closes the file stream
+            ok = true;
+        }
     } catch (e) {
-        console.error('4K render loop failed:', e);
+        console.error('Video export failed:', e);
         try { await output.cancel(); } catch (_) {}
-        alert('Rendern fehlgeschlagen. Dieser Browser unterstützt WebCodecs oder Canvas-Export nicht vollständig.');
+        alert('Der Export ist fehlgeschlagen. Probier eine kleinere Größe oder Chrome / Edge.');
     }
 
     if (ok && !writableStream && target.buffer) {
-        const url = URL.createObjectURL(new Blob([target.buffer], { type: 'video/webm' }));
+        const url = URL.createObjectURL(new Blob([target.buffer], { type: box.mime }));
         const a = document.createElement('a');
         a.href = url;
         a.download = fileName;
@@ -127,5 +237,5 @@ export async function runVideoExport(o) {
     }
     show(false);
     o.end();
-    return ok;
+    return { ok, notes, fileName };
 }

@@ -3,7 +3,8 @@
 //  also used by scripts/song-to-show.mjs) run on the song that is loaded.
 //
 //  makeAutoShow() writes the cues: laser looks per song part, in the style
-//  of a genre (src/ShowGenres.js), optionally effect cues (pyro, CO₂,
+//  of a genre (src/ShowGenres.js), single lasers / groups that play the
+//  instruments (src/ShowLaserLayers.js), optionally effect cues (pyro, CO₂,
 //  fireworks, LED-wall pictures) and a camera path (src/AutoCamera.js).
 //  applyAutoShow() puts them on the song map and lines the song's drops up
 //  with the show's drops (as loading a show file does), and returns what is
@@ -89,7 +90,7 @@ export function makeAutoShow(map, { style = 'normal', genre = 'auto', effects = 
     if (!STYLES.includes(style)) style = 'normal';
     const src = duration > 0 ? { ...map, duration } : map;
     const g = resolveGenre(genre, map.bpm);
-    const { cues, parts } = generateShow(src, { style, seed, genre: g });
+    const { cues, parts } = generateShow(src, { style, seed, genre: g, lasers: true });
     let all = cues;
     if (effects) all = cues.concat(effectCues(src, parts, { style, genre: g })).sort((a, b) => a.time - b.time);
     const cameraPath = cameraBounds ? makeAutoCameraPath(parts, { bounds: cameraBounds, downbeats: downbeatTimes(src), style }) : null;

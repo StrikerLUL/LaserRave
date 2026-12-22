@@ -4,6 +4,25 @@ import { createSheetBeamMaterial } from './BeamMaterials.js';
 
 const TAU = Math.PI * 2;
 
+let _glareTex = null;
+/** Soft round glow: without a picture the glare plane showed as a hard white square. */
+function glareTexture() {
+    if (_glareTex || typeof document === 'undefined') return _glareTex;
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    r.addColorStop(0, 'rgba(255,255,255,1)');
+    r.addColorStop(0.12, 'rgba(255,255,255,0.62)');
+    r.addColorStop(0.35, 'rgba(255,255,255,0.2)');
+    r.addColorStop(0.7, 'rgba(255,255,255,0.04)');
+    r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r;
+    g.fillRect(0, 0, 128, 128);
+    _glareTex = new THREE.CanvasTexture(c);
+    return _glareTex;
+}
+
 /**
  * LED bars, strobe blinders and kinetic lights.
  * (The pixel tubes moved to src/FloorLightRig.js together with the uplights.)
@@ -96,7 +115,7 @@ export class FixtureManager {
             // Fake glare/flare plane
             const glareGeo = new THREE.PlaneGeometry(low ? 12 : 35, low ? 12 : 35);
             const glareMat = new THREE.MeshBasicMaterial({
-                color: 0xffffff, transparent: true, opacity: 0.0,
+                color: 0xffffff, transparent: true, opacity: 0.0, map: glareTexture(),
                 blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
             });
             const glareMesh = new THREE.Mesh(glareGeo, glareMat);
@@ -178,7 +197,7 @@ export class FixtureManager {
             let blinderGate = 1;
             if (state.flashGuard && playing) {
                 const wants = (isPeakDrop && (state.kickHit || 0) > 0.35) || (buildUp > 0.7 && (state.snareHit || 0) > 0.35);
-                if (wants && !this._blinderHeld) this._blinderHeld = state.flashGuard.allow(performance.now() / 1000) ? 'on' : 'off';
+                if (wants && !this._blinderHeld) this._blinderHeld = state.flashGuard.allow(state.nowSec ?? performance.now() / 1000) ? 'on' : 'off';
                 else if (!wants) this._blinderHeld = null;
                 if (this._blinderHeld === 'off') blinderGate = 0;
             }
@@ -201,7 +220,7 @@ export class FixtureManager {
                 const intensity = strobeMax * amount;
                 sb.mat.emissiveIntensity = intensity;
                 sb.light.intensity = intensity * 8.0;  // lights up the stage on the hit
-                sb.glareMat.opacity = amount * 0.3;    // flare on camera, short and not blinding
+                sb.glareMat.opacity = amount * 0.45;   // flare on camera, short and not blinding
             });
         }
 

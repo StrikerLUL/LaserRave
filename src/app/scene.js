@@ -469,7 +469,7 @@ export function setupScene() {
       fallbackDiv.style.borderRadius = '10px';
       fallbackDiv.style.fontFamily = 'sans-serif';
       fallbackDiv.style.zIndex = '9999';
-      fallbackDiv.innerHTML = '<h3>WebGL Error</h3><p>Sorry, your browser or device does not support the WebGL rendering required by this application.</p>';
+      fallbackDiv.innerHTML = '<h3>3D-Grafik geht hier nicht</h3><p>Dieser Browser oder dieses Gerät unterstützt kein WebGL. Probier Chrome oder Edge und schalte dort die Hardwarebeschleunigung ein.</p>';
       document.body.appendChild(fallbackDiv);
 
       // Mock renderer to prevent immediate downstream TypeError crashes

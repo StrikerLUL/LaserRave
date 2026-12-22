@@ -25,9 +25,10 @@ import {
 } from './lasers.js';
 import { compileScannerPoints } from './laserWriter.js';
 import { triggerFogJet } from './atmosphere.js';
+import { allowAutoPyro } from './pyro.js';
 import {
     crossfadeToNext, currentTransitionPlan, features, getBeatPhase, getPlaybackTime,
-    getSyncTime, hueToHex, preparePlaylistItem
+    getSyncTime, hueToHex, preparePlaylistItem, showNow
 } from './playback.js';
 import { getCurrentSection, getSongFrame, livePatternDecider, videoCtx } from './songAnalysis.js';
 import { liveInputActive } from './transport.js';
@@ -105,6 +106,7 @@ function animateFrame() {
 
   controls.update();
   if (!appState.isOfflineRendering) features.call('frame', performance.now());
+  features.call('showFrame', { dt: appState.frameDelta, offline: appState.isOfflineRendering });
 
   // Basic t increment always moving for UI/Background noise
   appState.t += 0.6 * appState.frameDelta;
@@ -157,7 +159,7 @@ function animateFrame() {
     const beatSec = 60 / (appState.songMap.bpm || 120);
     appState.cueState = cueStateAt(appState.songMap.cues, syncT, beatSec);
     for (const c of cuesCrossed(appState.songMap.cues, appState.lastCueT, syncT)) {
-      if (c.action === 'drop') { appState.manualDropUntil = performance.now() + beatSec * 8000; beatState.flashDecay = 1.0; }
+      if (c.action === 'drop') { appState.manualDropUntil = showNow() + beatSec * 8000; beatState.flashDecay = 1.0; }
       else features.call('cueFired', c); // effect cues (src/features/cueEffects.js, fireworks.js)
     }
     appState.lastCueT = syncT;
@@ -204,9 +206,7 @@ function animateFrame() {
               triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4);
               triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4);
               
-              appState.pyroEnabled = true;
-              const elPyro = document.getElementById('param-pyro');
-              if (elPyro) elPyro.checked = true;
+              allowAutoPyro(); // stays off when the user switched it off
 
               beatState.flashDecay = 1.0;
               beatState.strobeOn = true;
@@ -247,7 +247,7 @@ function animateFrame() {
   // > 0.8 on each hit), so normal parts kept jumping to the drop looks.
   const loudInDrop = energy > 0.85 && (!section || section.type === 'drop' || hasRt);
   const isPeakDrop = (appState.playing && appState.peakModeEnabled && (inDropHit || loudInDrop || (hasRt && subBass > 0.8 && energy > 0.7)) && buildUp < 0.2)
-                  || (appState.playing && performance.now() < appState.manualDropUntil);
+                  || (appState.playing && showNow() < appState.manualDropUntil);
 
   // ── Pre-drop blackout: lasers fade out over the last beat before a drop ──
   appState.preDropBlackoutAmt = (hasGrid && CFG.preDropBlackout && appState.peakModeEnabled)
@@ -304,7 +304,7 @@ function animateFrame() {
   updateBeatReactions({ hasRt, rtKick, rtHigh, hasGrid, gridCross, bass, drums, kick, energy, vocal, buildUp, isPeakDrop, secPat, rawBeatPhase });
     // Blitz-Schutz (src/features/flashGuard.js): at most 3 flashes per second
     appState.flashGuard = features.first('flashGuard');
-    if (appState.flashGuard) beatState.strobeOn = appState.flashGuard.filter(beatState.strobeOn, performance.now() / 1000);
+    if (appState.flashGuard) beatState.strobeOn = appState.flashGuard.filter(beatState.strobeOn, showNow() / 1000);
 
     // ── Playlist: beat-matched crossfade into the next song ──────
     const _plan = currentTransitionPlan();
@@ -353,7 +353,7 @@ function animateFrame() {
         hue: overrideHue, time: appState.t,
     });
 
-    if (!appState.isOfflineRendering) features.call('lightFrame', appState.lightCue, { dt: appState.frameDelta, isPeakDrop, section, playing: appState.playing });
+    features.call('lightFrame', appState.lightCue, { dt: appState.frameDelta, isPeakDrop, section, playing: appState.playing, offline: appState.isOfflineRendering });
 
     // ── Floor lights (uplights + pixel tubes) ─────────────────────
   updateLightsFxAndOutputs({ isSilent, bass, kick, energy, buildUp, isPeakDrop, secPat, hasVideoColor });
@@ -374,6 +374,7 @@ function advanceFrameClock() {
   if (appState.isOfflineRendering) {
       appState.frameDelta = FIXED_STEP;
       appState.lastFrameTs = 0;
+      appState.exportClockMs += FIXED_STEP * 1000;
   } else {
       const nowTs = performance.now();
       if (appState.lastFrameTs === 0) {
@@ -473,8 +474,8 @@ function updatePyroFromMusic({ frame, section, bass, kick, energy, subBass, sigE
       _pyroBass = Math.max(_pyroBass, 0.9);
       _pyroEnergy = Math.max(_pyroEnergy, 0.9);
   }
-  if (appState.pyroEnabled && !appState.isOfflineRendering) {
-      const dt = appState.frameDelta; // real elapsed time
+  if (appState.pyroEnabled) {
+      const dt = appState.frameDelta; // real elapsed time, one fixed step in the video export
       appState.pyroSystems.forEach(ps => {
           const isFlame = ps.type === 'flame';
           const isSpark = ps.type === 'spark';
@@ -493,7 +494,7 @@ function updatePyroFromMusic({ frame, section, bass, kick, energy, subBass, sigE
               _pyroIsPeak
           );
       });
-  } else if (!appState.pyroEnabled) {
+  } else {
       appState.pyroSystems.forEach(ps => { ps.points.visible = false; });
   }
 }
@@ -708,7 +709,7 @@ function updateBeatReactions({ hasRt, rtKick, rtHigh, hasGrid, gridCross, bass, 
           if (isBeat) beatStrength = Math.min(1, 0.4 + kick);
           if (lt.drop && appState.peakModeEnabled) {
             // Kick back after a break: treat it like a drop for two bars
-            appState.manualDropUntil = performance.now() + (60000 / lt.bpm) * 8;
+            appState.manualDropUntil = showNow() + (60000 / lt.bpm) * 8;
             beatState.flashDecay = 1.0;
             console.log('🔥 [Live Input] drop detected');
           }

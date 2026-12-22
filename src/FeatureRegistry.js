@@ -17,6 +17,7 @@
  */
 export const HOOKS = {
     frame: 'call: once per rendered frame (nowMs); not during the video export',
+    showFrame: 'call: ({dt, offline}) once per rendered frame, also during the video export: anything that belongs in the picture',
     decoratePlaylistItem: 'call: (itemEl, item, idx) after a playlist row is built',
     songPrepared: 'call: (item, songMap) after a playlist song is decoded and analysed',
     transitionPlan: 'first: () → {mode, fadeSec?, pauseSec?} for the current song’s end',
@@ -25,7 +26,7 @@ export const HOOKS = {
     cameraSample: 'first: (songTime) → {pos, target, fov} to drive the camera, or null',
     dmxFixtures: 'call: ({lasers, heads}) before DMX goes out; may lower intensities (safety zones, panic)',
     forceBlackout: 'first: () → true to keep the show dark (panic)',
-    lightFrame: 'call: (lightCue, {dt, isPeakDrop, section, playing}) once per frame after the shared light cue is built',
+    lightFrame: 'call: (lightCue, {dt, isPeakDrop, section, playing, offline}) once per frame after the shared light cue is built; offline = video export (no sounds then)',
     ledOverlay: 'call: (ctx2d, w, h, dt) to draw on top of the LED-wall picture, before the LED-grid mask',
     ledPicture: 'first: (ctx2d, w, h, {dt, energy, bass, mid, high, isPeakDrop, hues}) → true when the feature drew the LED-wall picture (instead of the built-in bars and ring)',
     ledOwnColors: 'first: () → true while the LED-wall picture brings its own colours (no theme tint on the screen material)',

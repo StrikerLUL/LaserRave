@@ -231,7 +231,7 @@ export async function loadAudio(file) {
 
   } catch (error) {
     console.error("Error loading audio:", error);
-    alert("Could not load the audio file. Falling back to a silent placeholder track.");
+    alert('Die Audiodatei konnte nicht geladen werden. Probier eine MP3- oder WAV-Datei. Bis dahin läuft eine stumme Spur.');
 
     // Graceful fallback for audio buffer
     try {

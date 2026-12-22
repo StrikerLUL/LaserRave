@@ -635,7 +635,17 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 .cue-add-row { display: flex; gap: 4px; }
 .cue-add-row select { flex: 1; }
 #ui-container #cue-beats { width: 56px; flex: none; }
-#cue-list { max-height: 160px; overflow-y: auto; font-family: var(--mono); font-size: 0.72rem; display: flex; flex-direction: column; gap: 2px; }
+#ui-container .cue-edit-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#ui-container .cue-edit-row[hidden], #ui-container .btn[hidden] { display: none; }
+#ui-container #cue-time { font-family: var(--mono); min-width: 0; }
+#ui-container #cue-time.is-error { border-color: #ff6b6b; }
+.cue-list-head { display: flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--ui-faint); }
+.cue-list-head #cue-count { flex: 1; }
+.cue-row { display: flex; gap: 4px; align-items: center; background: rgba(255, 255, 255, 0.04); padding: 2px 4px 2px 6px; border-radius: 3px; }
+.cue-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cue-row.is-editing { background: rgba(246, 185, 85, 0.18); box-shadow: inset 2px 0 0 var(--amber); }
+#ui-container .cue-row .tl-btn { padding: 0 6px; margin: 0; flex: none; }
+#cue-list { max-height: max(220px, 45vh); overflow-y: auto; font-family: var(--mono); font-size: 0.72rem; display: flex; flex-direction: column; gap: 2px; }
 #pe-preview { width: 100%; height: 150px; background: #050506; border: 1px solid #000; border-radius: var(--ui-r); }
 #pe-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 0.7rem; }
 #pe-list { flex: 2 1 0; }
@@ -780,3 +790,11 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 #ui-container .ai-lyrics { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 #ui-container .ai-lyrics progress { width: 100%; height: 6px; }
 #ui-container .ai-lyrics .hint.is-error { color: #ff6b6b; }
+
+/* ── Timeline: beside the sidebar, foldable (src/features/timelineLayout.js) ── */
+#song-timeline.folded #timeline-tracks-container, #song-timeline.folded #timeline-resizer, #song-timeline.folded #beat-editor { display: none !important; }
+#timeline-meta { gap: 10px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+#ui-container .controls-grid #video-export-options { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 900px) {
+  #song-timeline { left: 0; }
+}

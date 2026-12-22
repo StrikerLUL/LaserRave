@@ -378,7 +378,7 @@ select {
 #song-timeline {
   position: absolute;
   bottom: 0;
-  left: 0;
+  left: min(var(--ui-w, 372px), 100vw); /* beside the sidebar, not on top of it */
   right: 0;
   height: 250px;
   z-index: 20;
@@ -506,7 +506,12 @@ select {
   font-family: 'Outfit', sans-serif;
   background: #000;
   border-top: 1px solid rgba(255,255,255,0.05);
+  gap: 0.6rem;
+  white-space: nowrap;
 }
+#tl-section { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#timeline-meta > div { display: flex; align-items: center; gap: 4px; flex: none; }
+#timeline-meta .tl-btn { margin: 0; padding-left: 7px; padding-right: 7px; }
 
 #tl-time   { color: var(--accent); font-weight: 600; letter-spacing: 0.5px; }
 #tl-section { color: var(--text-main); font-weight: 500; }

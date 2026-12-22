@@ -117,12 +117,12 @@ export function init(host) {
 
     let prevPart, lastCheer = -1e9, time = 0;
     return {
-        lightFrame(cue, { dt }) {
+        lightFrame(cue, { dt, offline }) {
             time += dt;
             // cheering
             if (CFG.cheer && cheerOnPartChange(prevPart, cue.part) && time - lastCheer > 8) {
                 lastCheer = time;
-                playCheer(host.audio.ctx(), CFG.cheerVolume);
+                if (!offline) playCheer(host.audio.ctx(), CFG.cheerVolume);
             }
             prevPart = cue.part;
 

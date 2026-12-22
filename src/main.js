@@ -19,13 +19,13 @@ import {
     camera, controls, midiManager, refreshCameraZone, renderer, scene, setupScene
 } from './app/scene.js';
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
-import { firePyro, setupPyro } from './app/pyro.js';
+import { allowAutoPyro, firePyro, setPyroByUser, setupPyro } from './app/pyro.js';
 import { crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
 import { setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
 import { setupAtmosphere, triggerFogJet } from './app/atmosphere.js';
 import {
     clearPlaylist, features, getBeatPhase, getPlaybackTime, getSyncTime, playNextSong,
-    playPlaylistItem, preparePlaylistItem, updatePlaylistUI, setupPlayback
+    playPlaylistItem, preparePlaylistItem, trimPlaylistMemory, updatePlaylistUI, setupPlayback
 } from './app/playback.js';
 import { setupSongAnalysis } from './app/songAnalysis.js';
 import { liveInputActive, togglePlay } from './app/transport.js';
@@ -285,12 +285,10 @@ function localBpm() {
 const appHost = {
   CFG, midiManager, scene, renderer,
   pyro: {
-    fire: (seconds) => {
-      if (!appState.pyroEnabled) {
-        appState.pyroEnabled = true;
-        const el = document.getElementById('param-pyro');
-        if (el) el.checked = true;
-      }
+    /** auto = by a cue: does nothing when the user switched the pyro off */
+    fire: (seconds, { auto = false } = {}) => {
+      if (!auto) setPyroByUser(true);
+      else if (!allowAutoPyro()) return;
       firePyro(seconds);
     },
     enabled: () => appState.pyroEnabled,
@@ -315,6 +313,7 @@ const appHost = {
   outputLatency: () => (appState.audioCtx ? getOutputLatency(appState.audioCtx) : 0),
   audio: { ctx: () => appState.audioCtx },
   canvas: () => renderer.domElement,
+  offline: () => appState.isOfflineRendering, // a video is being exported
   lights: { ambient: ambientLight, sun: sunLight },
   crowd: () => crowdObjects,
   lasers: {
@@ -332,6 +331,7 @@ const appHost = {
     refresh: updatePlaylistUI,
     next: playNextSong,
     prepare: preparePlaylistItem,
+    trimMemory: trimPlaylistMemory,
     play: i => playPlaylistItem(i),
     set: async (items, play) => {
       if (play) await clearPlaylist();

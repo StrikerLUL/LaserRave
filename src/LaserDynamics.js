@@ -4,7 +4,7 @@
 //  • extractDrumHits(map)  – times of kick / snare / hi-hat hits from the analysis maps
 //  • hitEnvelope(times, t) – 1 right on a hit, fading out afterwards (survives seeking)
 //  • warpBeat(x, accent)   – beat position that moves fast on the beat and slow in between
-//  • partLook(...)         – brightness level, punch, width, share of beams per song part
+//  • partLook(...)         – brightness level, punch, width, share of beams, output gain per song part
 //  • laserLevel(...)       – final brightness level 0..1 for this frame
 
 import { findDrumHits } from './DrumPatterns.js';
@@ -245,6 +245,13 @@ export function hitEnvelope(times, t, tau = 0.12, lead = 0.01, strength = null) 
 }
 
 /**
+ * How much brighter the beams are drawn in a drop than in a verse. The level
+ * (laserLevel) is already near 1 on every kick of a verse, so without this the
+ * drop had no headroom and looked weaker than the calm start of the song.
+ */
+export const DROP_GAIN = 1.8;
+
+/**
  * Look of each song part (pro rule: calm parts small and dark, build-ups
  * tighten and speed up, the drop releases everything).
  * @returns {{base, punch, width, share, accent}}
@@ -255,19 +262,19 @@ export function hitEnvelope(times, t, tau = 0.12, lead = 0.01, strength = null) 
  *   accent – how strongly motion pushes on the beat (warpBeat)
  */
 export function partLook({ sectionType = '', energy = 0.5, buildUp = 0, isPeakDrop = false, playing = true, isSilent = false } = {}) {
-    if (!playing) return { base: 0.85, punch: 0, width: 1, share: 1, accent: 0 };
-    if (isSilent) return { base: 0.2, punch: 0, width: 0.6, share: 0.5, accent: 0 };
-    if (isPeakDrop || sectionType === 'drop') return { base: 0.5, punch: 0.5, width: 1.25, share: 1, accent: 0.85 };
+    if (!playing) return { base: 0.85, punch: 0, width: 1, share: 1, accent: 0, gain: 1 };
+    if (isSilent) return { base: 0.2, punch: 0, width: 0.6, share: 0.5, accent: 0, gain: 0.8 };
+    if (isPeakDrop || sectionType === 'drop') return { base: 0.6, punch: 0.4, width: 1.25, share: 1, accent: 0.85, gain: DROP_GAIN };
     if (sectionType === 'buildup' || buildUp > 0.45) {
         const b = Math.min(1, Math.max(0, buildUp));
-        return { base: 0.22 + b * 0.3, punch: 0.45, width: 1 - b * 0.35, share: 0.5 + b * 0.5, accent: 0.5 + b * 0.4 };
+        return { base: 0.22 + b * 0.3, punch: 0.45, width: 1 - b * 0.35, share: 0.5 + b * 0.5, accent: 0.5 + b * 0.4, gain: 0.95 + b * 0.25 };
     }
     if (sectionType === 'intro' || sectionType === 'outro' || energy < 0.3) {
-        return { base: 0.16, punch: 0.45, width: 0.65, share: 0.5, accent: 0.35 };
+        return { base: 0.16, punch: 0.45, width: 0.65, share: 0.5, accent: 0.35, gain: 0.85 };
     }
     // normal parts: grow with the energy
     const e = Math.min(1, Math.max(0, (energy - 0.3) / 0.55));
-    return { base: 0.2 + e * 0.2, punch: 0.6, width: 0.8 + e * 0.3, share: e > 0.5 ? 1 : 0.5, accent: 0.55 + e * 0.25 };
+    return { base: 0.2 + e * 0.2, punch: 0.6, width: 0.8 + e * 0.3, share: e > 0.5 ? 1 : 0.5, accent: 0.55 + e * 0.25, gain: 0.95 + e * 0.1 };
 }
 
 /**

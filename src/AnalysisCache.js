@@ -2,7 +2,7 @@
 // once loads instantly next time. Bump ANALYSIS_VERSION whenever the
 // analysis output changes, so stale maps are not reused.
 
-export const ANALYSIS_VERSION = 4; // 4: instrument tracks (map.stems) + steady grid fitted to the kicks
+export const ANALYSIS_VERSION = 5; // 5: drops checked on the bar grid (DropDetect.js); 4: instrument tracks (map.stems) + steady grid fitted to the kicks
 const DB_NAME = 'laserrave-analysis';
 const STORE = 'songMaps';
 const MAX_ENTRIES = 40;

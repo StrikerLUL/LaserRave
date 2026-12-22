@@ -56,6 +56,8 @@ export function init(host) {
         if (!ownCtx && typeof AudioContext !== 'undefined') ownCtx = new AudioContext();
         return ownCtx;
     };
+    // no sound while a video is exported (the file has the song's own track)
+    const quiet = () => !!(host.offline && host.offline());
     const sound = createFireworksSound(getCtx);
     sound.setVolume(CFG.fwVolume);
 
@@ -151,7 +153,7 @@ export function init(host) {
     const rockets = [];
     function launch(r) {
         rockets.push(r);
-        sound.launch(pan(r.x), RISE, soundDelay(dist(r.x, 0, r.z)) + Math.max(0, r.wait), Math.random() < 0.3);
+        if (!quiet()) sound.launch(pan(r.x), RISE, soundDelay(dist(r.x, 0, r.z)) + Math.max(0, r.wait), Math.random() < 0.3);
     }
 
     function burst(r) {
@@ -169,6 +171,7 @@ export function init(host) {
         L.l.position.set(r.x, r.y, r.z);
         L.l.color.setRGB(...r.colors[0]);
         L.level = 1.6 * s;
+        if (quiet()) return;
         const d = soundDelay(dist(r.x, r.y, r.z));
         sound.boom(pan(r.x), s, d);
         if (r.type === 'knister') sound.crackle(pan(r.x), d + 0.75, 1.1, 60);
@@ -214,7 +217,7 @@ export function init(host) {
 
     let prevT = 0, dropAt = null, mapRef = null, firedEnd = false, lastSong = '', lastHue = null;
     return {
-        frame() {
+        showFrame() {
             const map = host.song.map();
             if (map !== mapRef) { mapRef = map; dropAt = map ? strongestDropTime(map.sections) : null; }
             // a show with its own fireworks cues decides when they go up (see cueFired)

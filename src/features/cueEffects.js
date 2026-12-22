@@ -12,7 +12,7 @@ export function init(host) {
             if (!c) return;
             if (c.action === 'pyro' && host.pyro) {
                 const sec = Math.max(0.5, Math.min(8, +c.value || 2));
-                host.pyro.fire(sec);
+                host.pyro.fire(sec, { auto: true }); // not when the pyro is switched off
             } else if (c.action === 'co2' && host.effects) {
                 host.effects.co2(c.value === 'gross');
             }
