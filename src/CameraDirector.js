@@ -216,32 +216,74 @@ const TV_SHOTS = [
 
 export const TV_SHOT_COUNT = TV_SHOTS.length;
 
-/** Builds absolute TV shots for a camera zone. */
-export function buildTvShots(bounds) {
-    const cx = (bounds.minX + bounds.maxX) / 2;
-    const hw = (bounds.maxX - bounds.minX) / 2;
+/**
+ * Named camera views for camera paths, in the same stage-independent form as
+ * the TV shots: u, v, w = place in the audience zone, lx, ly = look target as
+ * an offset from the stage focus. Views with u ≠ 0 stand on the right side;
+ * "-links" / "-rechts" pick a side ("seite-links").
+ */
+export const CAMERA_VIEWS = {
+    totale: { u: 0, v: 0.28, w: 0.7, lx: 0, ly: 4 },      // whole stage from the front
+    weit: { u: 0, v: 0.08, w: 0.95, lx: 0, ly: 6 },       // far back, over the crowd
+    hoch: { u: 0, v: 0.95, w: 0.95, lx: 0, ly: 0 },       // drone view from the back
+    himmel: { u: 0, v: 0.08, w: 0.95, lx: 0, ly: 14 },    // far back, looking up (fireworks)
+    graben: { u: 0, v: 0.06, w: 0.18, lx: 0, ly: 8 },     // front of the stage, looking up
+    pult: { u: 0.15, v: 0.12, w: 0.25, lx: 0, ly: 1 },    // close to the DJ
+    front: { u: 0.5, v: 0.08, w: 0.5, lx: -4, ly: 5 },    // in the crowd, slightly from the side
+    ecke: { u: 0.75, v: 0.28, w: 0.7, lx: -4, ly: 4 },    // diagonal through the show
+    seite: { u: 0.9, v: 0.15, w: 0.3, lx: -7, ly: 3 },    // from the side
+    regie: { u: 0.25, v: 0.5, w: 0.85, lx: -1, ly: 2 },   // from the sound desk tower
+};
+
+/** The same view from the other side of the stage. */
+export const mirrorView = v => ({ ...v, u: -v.u || 0, lx: -v.lx || 0 });
+
+/**
+ * Reads a view: a name ("totale", "seite-links") or { u, v, w, lx, ly }.
+ * Returns the numbers, or null when it is not a view.
+ */
+export function parseView(view) {
+    if (typeof view === 'string') {
+        const m = /^([a-z]+?)(?:-(links|rechts))?$/.exec(view.trim().toLowerCase());
+        const base = m && Object.hasOwn(CAMERA_VIEWS, m[1]) ? CAMERA_VIEWS[m[1]] : null;
+        if (!base) return null;
+        return m[2] === 'links' ? mirrorView(base) : { ...base };
+    }
+    if (!view || typeof view !== 'object' || ![view.u, view.v, view.w].every(Number.isFinite)) return null;
+    const off = n => (Number.isFinite(n) ? clamp(n, -40, 40) : 0);
+    return { u: clamp(view.u, -1, 1), v: clamp(view.v, 0, 1), w: clamp(view.w, 0, 1), lx: off(view.lx), ly: off(view.ly) };
+}
+
+/** Camera position and look target of a view in a stage's camera zone. */
+export function viewPose(view, bounds) {
     const s = bounds.scale ?? 1;
     const f = bounds.focus;
-    return TV_SHOTS.map(sh => {
-        let pos;
-        if (bounds.ring) {
-            // Arena: place shots around the ring, same angle spread
-            const ang = sh.u * Math.PI * 0.6;
-            const r = bounds.ring.minR + sh.w * (Math.min(bounds.maxZ, bounds.maxX) - bounds.ring.minR) * 0.8;
-            pos = { x: bounds.ring.x + Math.sin(ang) * r, y: bounds.minY + sh.v * (bounds.maxY - bounds.minY), z: bounds.ring.z + Math.cos(ang) * r };
-        } else {
-            pos = {
-                x: cx + sh.u * hw,
-                y: bounds.minY + sh.v * (bounds.maxY - bounds.minY),
-                z: bounds.minZ + sh.w * (bounds.maxZ - bounds.minZ),
-            };
-        }
-        return {
-            pos: clampToBounds(pos, bounds),
-            look: { x: f.x + sh.look.x * s, y: Math.max(0, f.y + sh.look.y * s), z: f.z },
-            drift: 1.5 * s + 0.2,
+    const y = bounds.minY + view.v * (bounds.maxY - bounds.minY);
+    let pos;
+    if (bounds.ring) {
+        // Arena: place the camera around the ring, same angle spread
+        const ang = view.u * Math.PI * 0.6;
+        const r = bounds.ring.minR + view.w * (Math.min(bounds.maxZ, bounds.maxX) - bounds.ring.minR) * 0.8;
+        pos = { x: bounds.ring.x + Math.sin(ang) * r, y, z: bounds.ring.z + Math.cos(ang) * r };
+    } else {
+        pos = {
+            x: (bounds.minX + bounds.maxX) / 2 + view.u * (bounds.maxX - bounds.minX) / 2,
+            y,
+            z: bounds.minZ + view.w * (bounds.maxZ - bounds.minZ),
         };
-    });
+    }
+    return {
+        pos: clampToBounds(pos, bounds),
+        look: { x: f.x + (view.lx || 0) * s, y: Math.max(0, f.y + (view.ly || 0) * s), z: f.z },
+    };
+}
+
+/** Builds absolute TV shots for a camera zone. */
+export function buildTvShots(bounds) {
+    return TV_SHOTS.map(sh => ({
+        ...viewPose({ u: sh.u, v: sh.v, w: sh.w, lx: sh.look.x, ly: sh.look.y }, bounds),
+        drift: 1.5 * (bounds.scale ?? 1) + 0.2,
+    }));
 }
 
 /**

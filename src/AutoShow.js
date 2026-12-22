@@ -16,6 +16,7 @@ import { generateShow, downbeatTimes, STYLES } from './ShowGenerator.js';
 import { placeDrops } from './ShowStore.js';
 import { GENRE_LABELS, resolveGenre, genreSpec } from './ShowGenres.js';
 import { makeAutoCameraPath } from './AutoCamera.js';
+import { shotStarts } from './CameraPath.js';
 import { CUE_LABELS } from './Cues.js';
 
 export { STYLES, GENRE_LABELS };
@@ -93,13 +94,13 @@ export function makeAutoShow(map, { style = 'normal', genre = 'auto', effects = 
     const { cues, parts } = generateShow(src, { style, seed, genre: g, lasers: true });
     let all = cues;
     if (effects) all = cues.concat(effectCues(src, parts, { style, genre: g })).sort((a, b) => a.time - b.time);
-    const cameraPath = cameraBounds ? makeAutoCameraPath(parts, { bounds: cameraBounds, downbeats: downbeatTimes(src), style }) : null;
+    const cameraPath = cameraBounds ? makeAutoCameraPath(parts, { bounds: cameraBounds, downbeats: downbeatTimes(src), cues: all, style }) : null;
     const drops = dropStarts(parts);
     const names = [];
     for (const p of parts) if (names[names.length - 1] !== p.label) names.push(p.label);
     const shown = names.length > 8 ? names.slice(0, 7).concat('…') : names;
     const fx = effects ? all.filter(c => c.action === 'pyro' || c.action === 'co2' || c.action === 'fireworks').length : 0;
-    const extra = [fx ? `${fx} Effekte` : '', cameraPath && cameraPath.length ? `${cameraPath.length} Kamerapunkte` : ''].filter(Boolean).join(', ');
+    const extra = [fx ? `${fx} Effekte` : '', cameraPath && cameraPath.length ? `Kamerafahrt mit ${shotStarts(cameraPath).length} Einstellungen` : ''].filter(Boolean).join(', ');
     const summary = `${GENRE_LABELS[g]}: ${all.length} Cues${extra ? ` (${extra})` : ''}, ${drops.length} ${drops.length === 1 ? 'Drop' : 'Drops'} · ${shown.join(' → ')}`;
     return { cues: all, parts, drops, cameraPath, genre: g, summary };
 }
