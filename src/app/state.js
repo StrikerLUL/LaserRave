@@ -14,6 +14,8 @@ export const appState = {
     mhHeadIM: undefined,
     mhCoreIM: undefined,
     mhWashIM: undefined,
+    mhScale: 1, // size of the moving heads (small when many hang on one truss)
+    laserBodyScale: 1,
     laserBodyIM: undefined,
     laserCoreIM: undefined,
     laserTubeIM: undefined,

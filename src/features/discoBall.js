@@ -37,8 +37,7 @@ export function init(host) {
         new THREE.MeshStandardMaterial({ color: 0xd8d8e0, metalness: 0.85, roughness: 0.18, emissive: 0x303038, flatShading: true }),
     );
     group.add(ball);
-    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3, 4), new THREE.MeshBasicMaterial({ color: 0x222222 }));
-    wire.position.y = 2.05;
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1, 4).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0x222222 }));
     group.add(wire);
 
     const dirs = discoDirections(N_DIRS);
@@ -72,6 +71,9 @@ export function init(host) {
                 preset = CFG.stagePreset;
                 pos = discoBallPosition(preset);
                 group.position.set(pos[0], pos[1], pos[2]);
+                ball.scale.setScalar(pos[3]);
+                wire.position.y = 0.55 * pos[3];
+                wire.scale.y = pos[4];
             }
             const target = discoLevel(cue.part) * cue.master * (CFG.discoLevel ?? 1);
             level += (target - level) * (1 - Math.exp(-dt * 3));

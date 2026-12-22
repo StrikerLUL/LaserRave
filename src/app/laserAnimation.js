@@ -75,21 +75,23 @@ export function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick
         const mhOp = headOpacity(hs, _headOpCtx) * (1 - appState.preDropBlackoutAmt * 0.97);
 
         // ── Matrices (always absolute — no accumulation drift) ─────────
-        // 1. Base housing (sits on truss)
+        // 1. Base housing (hangs below the truss)
+        const ms = appState.mhScale;
+        dummy.scale.setScalar(ms);
         dummy.position.copy(mh.pos);
         dummy.rotation.set(0, 0, 0);
         dummy.updateMatrix();
         appState.mhBaseIM.setMatrixAt(i, dummy.matrix);
 
         // 2. Yoke — pans around Y axis
-        dummy.position.set(mh.pos.x, mh.pos.y - 0.05, mh.pos.z);
+        dummy.position.set(mh.pos.x, mh.pos.y - 0.05 * ms, mh.pos.z);
         dummy.rotation.set(0, hs.pan, 0);
         dummy.updateMatrix();
         appState.mhYokeIM.setMatrixAt(i, dummy.matrix);
 
         // 3. Head (cylinder) — tilt pivots around local X after pan
         //    Euler order 'YXZ': first pan around world-Y, then tilt around body-X
-        dummy.position.set(mh.pos.x, mh.pos.y - 0.55, mh.pos.z);
+        dummy.position.set(mh.pos.x, mh.pos.y - 0.55 * ms, mh.pos.z);
         dummy.rotation.set(hs.tilt, hs.pan, 0, 'YXZ');
         dummy.updateMatrix();
         appState.mhHeadIM.setMatrixAt(i, dummy.matrix);
@@ -97,6 +99,8 @@ export function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick
         // 4. Beam cone (same pivot as head)
         //    Beam geometry shoots along +Z; combined YXZ rotation sweeps it like a real MH.
         //    With tilt > 0 the beam is directed downward (–Y component) → hits the floor correctly.
+        dummy.scale.set(1, 1, 1); // the light keeps its size
+        dummy.updateMatrix();
         appState.mhCoreIM.setMatrixAt(i, dummy.matrix);
         appState.mhWashIM.setMatrixAt(i, dummy.matrix);
 
@@ -126,7 +130,7 @@ export function updateInstancedMovingHeads(t, tAnim, energy, vocals, drums, kick
         }
 
         if (mhOp > 0.05) {
-            pushBeam(mh.pos.x, mh.pos.y - 0.55, mh.pos.z, hs.tilt, hs.pan, _col1, false);
+            pushBeam(mh.pos.x, mh.pos.y - 0.55 * ms, mh.pos.z, hs.tilt, hs.pan, _col1, false);
         }
     }
 
@@ -503,8 +507,10 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         // Body: just sits at position, no rotation
         dummy.position.copy(l.pos);
         dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(appState.laserBodyScale);
         dummy.updateMatrix();
         appState.laserBodyIM.setMatrixAt(i, dummy.matrix);
+        dummy.scale.set(1, 1, 1);
 
         // Beam: position + YXZ euler (handled on GPU shader)
         dummy.rotation.set(0, 0, 0);

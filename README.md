@@ -45,7 +45,7 @@ Videos and photos of the simulator in action are on TikTok:
 | Feature | Description |
 |---|---|
 | 🏗️ **Custom Stage Builder** | Top-down orthographic editor with a 0.5 m snapping grid. Place trusses, screens, lasers, moving heads, CO₂ jets and up-lights, then compile the layout into a live show. Saved to `localStorage`. |
-| 🏟️ **Four Venue Presets** | Berghain (concrete bunker, dense haze), Open-Air Festival (procedural starfield, grass, rain), Arena (in-the-round, 360° rig, 200-strong crowd) and Basement Club (8×8×3 m, neon signs, max haze). |
+| 🏟️ **17 stages** | Open-air festival, Berghain bunker, arena in the round, basement club; LED stages (curved wall, tunnel, cube, columns, pyramid); castle, LED arches, claw, UFO, warehouse, cathedral, beach, rooftop. Every stage is a list of solid parts plus mount points for the lights (`src/stages/`); `npm test` checks that nothing sticks in anything else, whatever formation or number of lights is set. |
 | 💡 **Instanced Laser Fixtures** | Front, twin, side, surround, corner, aerial and dancefloor formations with zone-aware choreography. Beams stop at trusses, screens and the floor and fade out softly into the haze. |
 | 🔦 **Instanced Moving Heads** | Spring-physics pan/tilt with an ADSR envelope and gobo textures. |
 | 🌑 **Real-Time Shadows** | A pool of shadow-casting spotlights is re-aimed each frame at the brightest active heads, so structures block light instead of glowing through it. Resolution scales down automatically when the frame rate drops. |

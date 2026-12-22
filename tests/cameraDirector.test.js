@@ -6,7 +6,7 @@ import {
     pickNextShot, buildTvShots, TV_SHOT_COUNT, cinematicTarget, povCandidates, canPovHop,
 } from '../src/CameraDirector.js';
 
-const PRESETS = ['openair', 'berghain', 'basement', 'arena', 'ledwall', 'ledtunnel', 'ledcube', 'ledpillars', 'ledpyramid', 'custom'];
+const PRESETS = ['openair', 'berghain', 'basement', 'arena', 'ledwall', 'ledtunnel', 'ledcube', 'ledpillars', 'ledpyramid', 'castle', 'arches', 'claw', 'ufo', 'warehouse', 'cathedral', 'beach', 'rooftop', 'custom'];
 
 test('cuts: no cut before the minimum shot length', () => {
     const c = createShotClock(0);

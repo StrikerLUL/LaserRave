@@ -4,7 +4,6 @@
 
 import { CFG } from '../config.js';
 import * as THREE from 'three';
-import { STAGE_PRESETS } from '../StagePresets.js';
 import { getPyroLayout } from '../StageLayouts.js';
 import { appState } from './state.js';
 import { camera, scene } from './scene.js';
@@ -367,7 +366,7 @@ export function initPyroSystems() {
 
     // Positions per stage (src/StageLayouts.js): flames at the stage edge,
     // spark fountains on the DJ table, nothing inside walls.
-    const pyro = getPyroLayout(presetKey, CFG.stageSize, STAGE_PRESETS[presetKey] || null);
+    const pyro = getPyroLayout(presetKey, CFG.stageSize);
     pyro.flames.forEach(f => appState.pyroSystems.push(new PyroSystem({ ...f, type: 'flame' })));
     pyro.sparks.forEach(sp => appState.pyroSystems.push(new PyroSystem({ ...sp, type: 'spark' })));
 }

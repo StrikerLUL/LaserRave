@@ -45,7 +45,14 @@ export function collectOccluderBoxes(root, { exclude = [], max = MAX_OCCLUDERS }
     if (!root) return [];
     root.updateMatrixWorld(true);
     const out = [];
+    const push = (b) => {
+        b.getSize(_size);
+        if (_size.x > 150 || _size.z > 150 || Math.max(_size.x, _size.y, _size.z) < 0.3) return;
+        out.push({ min: b.min.clone(), max: b.max.clone(), area: _size.x * _size.y + _size.y * _size.z + _size.x * _size.z });
+    };
     root.traverse(obj => {
+        // stages built from a plan bring their own boxes (their meshes are merged by material)
+        if (obj.visible && obj.userData.occluderBoxes) obj.userData.occluderBoxes.forEach(push);
         if (!obj.isMesh || !obj.visible || exclude.includes(obj) || obj.userData.noOcclusion) return;
         if (obj.material && obj.material.side === THREE.BackSide) return;
         if (!obj.geometry) return;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LED_STAGE_PRESETS } from './StageLayouts.js';
+import { LED_STAGE_PRESETS, THEME_STAGE_PRESETS, CLASSIC_LOOKS } from './StageLayouts.js';
 
 export const STAGE_PRESETS = {
     berghain: {
@@ -32,8 +32,8 @@ export const STAGE_PRESETS = {
         starfield: { enabled: true, count: 2500, spread: 300 },
         ground: { type: 'grass', proceduralTexture: true },
         towers: [
-            { id: 'tower-left', x: -20.0, y: 10.0, z: -5.0, height: 20 },
-            { id: 'tower-right', x: 20.0, y: 10.0, z: -5.0, height: 20 }
+            { id: 'tower-left', x: -20.0, y: 10.0, z: -8.2, height: 20 },
+            { id: 'tower-right', x: 20.0, y: 10.0, z: -8.2, height: 20 }
         ],
         defaultWeather: { rain: true, intensity: 4000 },
         cameraPreset: { x: 0, y: 4.0, z: 32, fov: 65 }
@@ -85,11 +85,13 @@ export const STAGE_PRESETS = {
             memberCount: 30,
             minDist: 0.4
         },
-        cameraPreset: { x: 0, y: 1.6, z: 3.8, fov: 80 }
+        cameraPreset: { x: 0, y: 1.6, z: 3.4, fov: 80 }
     },
-    // Stages with big LED video walls (built from their `layout`, see StageLayouts.js)
-    ...LED_STAGE_PRESETS
+    // LED stages and themed stages (see StageLayouts.js and src/stages/)
+    ...LED_STAGE_PRESETS,
+    ...THEME_STAGE_PRESETS,
 };
+for (const id of Object.keys(CLASSIC_LOOKS)) STAGE_PRESETS[id].layout = CLASSIC_LOOKS[id];
 
 /**
  * Returns preset definition with fallback.

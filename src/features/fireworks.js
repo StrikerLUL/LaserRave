@@ -7,7 +7,7 @@
 // Pyrotechnik section. Logic: src/Fireworks.js, sound: src/FireworksSound.js.
 
 import * as THREE from 'three';
-import { LED_STAGE_PRESETS } from '../StageLayouts.js';
+import { STAGE_PRESETS } from '../StagePresets.js';
 import { strongestDropTime, crossed, isOutdoorStage } from '../ShowExtras.js';
 import { extras, switchRow, sliderRow, selectRow, button, gridOf, toggleList } from '../ExtrasUi.js';
 import {
@@ -46,7 +46,7 @@ void main() {
 export function init(host) {
     const CFG = extras(host.CFG);
     const scene = host.scene;
-    const outdoor = () => isOutdoorStage(CFG.stagePreset || 'openair', LED_STAGE_PRESETS);
+    const outdoor = () => isOutdoorStage(CFG.stagePreset || 'openair', STAGE_PRESETS);
 
     // ── Sound ────────────────────────────────────────────────────────────────
     let ownCtx = null;

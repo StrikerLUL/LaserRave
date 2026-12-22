@@ -646,10 +646,10 @@ function updateLedScreenAndHues({ section, isSilent, bass, energy, mid, high, bu
                }
            }
        }
-       // 0.4: at full colour the big screen bloomed into a white wall behind
+       // 0.55: at full colour the big screen bloomed into a white wall behind
        // the stage and hid the lasers (the "Leinwand-Helligkeit" slider still scales it)
        if (ledHold) ledScreenMat.color.multiplyScalar(0.45 * Math.max(0.6, CFG.screenBrightness));
-       else ledScreenMat.color.multiplyScalar(0.4 * targetIntensity * (1 - appState.preDropBlackoutAmt * 0.9));
+       else ledScreenMat.color.multiplyScalar(0.55 * targetIntensity * (1 - appState.preDropBlackoutAmt * 0.9));
     }
 
     // ── Smooth hue lerp toward targets (circular) ─────────────────

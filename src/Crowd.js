@@ -12,25 +12,42 @@
 // glow, so the "volumetric crowd lighting" look stays the same.
 
 import * as THREE from 'three';
+import { getStagePlan } from './stages/index.js';
 import { generateConcentricCrowd, generateCompactDancefloor } from './StagePresets.js';
 
 export const CROWD_AMBIENT = 0x1a1824;
 
+/** n people in a rectangle, at least about an arm's length apart. */
+function scatter(out, { x0, x1, z0, z1, n }, rand) {
+    for (let i = 0; i < n; i++) {
+        let best = null, bestD = -1;
+        for (let k = 0; k < 14; k++) { // best of 14 tries: the one farthest from everyone
+            const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0);
+            let d = Infinity;
+            for (const o of out) d = Math.min(d, Math.hypot(o.x - x, (o.z - z) * 1.6));
+            if (d > bestD) { bestD = d; best = { x, z }; }
+        }
+        out.push({ ...best, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.3 + rand() * 0.4 });
+    }
+}
+
 /** Positions for a stage preset: [{x, z, rotY, jumpHeight}] (pure, testable). */
 export function createCrowdLayout(presetKey, rand = Math.random) {
     const out = [];
-    if (presetKey === 'arena') {
-        for (const m of generateConcentricCrowd(200, 8.0, 28.0, 6)) {
+    const plan = getStagePlan(presetKey);
+    if (presetKey === 'arena') { // rings start behind the uplights and flames at the stage edge
+        for (const m of generateConcentricCrowd(200, 10.6, 29.0, 6)) {
             out.push({ x: m.x, z: m.z, rotY: m.lookAtStageAngle, jumpHeight: 0.35 + rand() * 0.45 });
         }
     } else if (presetKey === 'basement') {
         for (const m of generateCompactDancefloor(30, 8.0, 8.0, 0.4)) {
-            out.push({ x: m.x, z: m.z, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.2 + rand() * 0.3 });
+            // the front quarter of the room belongs to the DJ and the flames
+            out.push({ x: m.x * 0.8, z: 1.05 + m.z * 0.55, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.2 + rand() * 0.3 });
         }
     } else if (presetKey === 'berghain') {
-        for (let i = 0; i < 60; i++) {
-            out.push({ x: (rand() - 0.5) * 20, z: -5 + rand() * 20, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.3 + rand() * 0.4 });
-        }
+        scatter(out, { x0: -10, x1: 10, z0: -8, z1: 9, n: 60 }, rand);
+    } else if (plan && plan.crowd) {
+        scatter(out, plan.crowd, rand);
     } else {
         for (let i = 0; i < 180; i++) {
             const row = Math.floor(i / 30), col = i % 30;

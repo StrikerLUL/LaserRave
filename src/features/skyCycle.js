@@ -5,7 +5,7 @@
 // Switch + select in „Bühne & Aufbau“. Logic: src/ShowExtras.js (skyAt)
 
 import * as THREE from 'three';
-import { LED_STAGE_PRESETS } from '../StageLayouts.js';
+import { STAGE_PRESETS } from '../StagePresets.js';
 import { skyAt, setProgress, setSky, isOutdoorStage, SKY_MODES } from '../ShowExtras.js';
 import { extras, setExtra, switchRow, gridOf } from '../ExtrasUi.js';
 
@@ -88,7 +88,7 @@ export function init(host) {
 
     return {
         showFrame() {
-            const on = CFG.sky && isOutdoorStage(CFG.stagePreset || 'openair', LED_STAGE_PRESETS);
+            const on = CFG.sky && isOutdoorStage(CFG.stagePreset || 'openair', STAGE_PRESETS);
             if (!on) { if (dome.visible) { dome.visible = false; restoreLights(); } return; }
             // the stage code sets the light levels when a stage is built: take those as base
             if (amb && amb.intensity !== ambSet) ambBase = amb.intensity;

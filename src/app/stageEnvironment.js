@@ -5,8 +5,10 @@
 import { CFG } from '../config.js';
 import * as THREE from 'three';
 import { loadLayoutFromStorage, compileCustomStageLayout } from '../StageBuilder.js';
-import { STAGE_PRESETS, createProceduralStarfield, createProceduralGrassTexture, createNeonSign } from '../StagePresets.js';
-import { createScreenGeometry } from '../StageLayouts.js';
+import { getStagePreset, createProceduralStarfield, createNeonSign } from '../StagePresets.js';
+import { getStagePlan } from '../stages/index.js';
+import { customParts } from '../StageLayouts.js';
+import { buildPartMeshes, disposePartMeshes, applyFloorLook } from './stageMeshes.js';
 import { createDJAvatarMesh } from '../DJAvatar.js';
 import { appState } from './state.js';
 import { renderer, scene, setRainState } from './scene.js';
@@ -21,22 +23,11 @@ import { currentLODLevel } from './laserAnimation.js';
 let floorGeo; // set in setupStageEnvironment()
 let floor; // set in setupStageEnvironment()
 let grid; // set in setupStageEnvironment()
-let trussMat; // set in setupStageEnvironment()
 
-let backWall = null;
 export let stageGroup; // set in setupStageEnvironment()
 let screenMeshes = [];
 export let stageBuildQueue = [];
 
-// Massive Truss Structure helper
-function createTruss(w, h, d, x, y, z, rx=0, ry=0, rz=0) {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    const mesh = new THREE.Mesh(geo, trussMat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    stageGroup.add(mesh); // Changed to stageGroup so we can clear it
-    return mesh;
-}
 // Dynamic LED Wall Canvas Texture
 export let ledCanvas; // set in setupStageEnvironment()
 export let ledCtx; // set in setupStageEnvironment()
@@ -48,14 +39,6 @@ let patCtx; // set in setupStageEnvironment()
 export let ledPattern; // set in setupStageEnvironment()
 export let ledScreenMat; // set in setupStageEnvironment()
 
-function addScreen(w, h, x, y, z, ry=0) {
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(w, h), ledScreenMat);
-    s.position.set(x, y, z);
-    s.rotation.y = ry;
-    stageGroup.add(s);
-    screenMeshes.push(s);
-    return s;
-}
 export let ambientLight; // set in setupStageEnvironment()
 let stageLight; // set in setupStageEnvironment()
 let fillLeft; // set in setupStageEnvironment()
@@ -95,6 +78,11 @@ export let sunLight; // set in setupStageEnvironment()
 //  coloured beams are legible again.
 // ─────────────────────────────────────────────────────────────────────────────
 export const BEAM_HDR_SCALE = 0.45;
+// Beams of the moving heads. The heads hang close together on their trusses now
+// (they used to float across 120 m), so each beam is thinner in the haze: at the
+// old values they added up to a pale curtain that hid the stage.
+export const mhCoreOpacity = haze => (0.02 + haze * 0.06) * BEAM_HDR_SCALE * 0.55;
+export const mhWashOpacity = haze => haze * 0.02 * BEAM_HDR_SCALE * 0.45;
 
 const SHADOW_CASTER_COUNT = 4;
 export const SHADOW_MAP_SIZES = [1024, 512, 0]; // indexed by LOD level; 0 = shadows off
@@ -117,7 +105,7 @@ export function applyShadowFlags() {
         if (!obj.isMesh) return;
         const isScreen = screenMeshes.indexOf(obj) !== -1;
         obj.receiveShadow = true;
-        obj.castShadow = !isScreen; // LED panels are flat emitters, not blockers
+        obj.castShadow = !isScreen && !/^stage-(windows|water|glass|cable)$/.test(obj.name); // LED panels are flat emitters, not blockers
     });
 
     // The crowd (src/Crowd.js) is a lit Lambert InstancedMesh that casts and
@@ -246,55 +234,26 @@ export function getShadowStats() {
     };
 }
 
-/** Builds a data-driven stage (preset with a `layout`, see src/StageLayouts.js). */
-function buildLayoutStage(preset) {
-    const L = preset.layout;
-    const li = L.lights || {};
+/** Builds a stage from its plan (src/stages/) with the look of its preset (src/StageLayouts.js). */
+function buildPlannedStage(preset, plan) {
+    const L = preset.layout, li = L.lights;
     setRainState(L.rain === 'checkbox' ? !!document.getElementById('param-weather-rain')?.checked : false, 4000);
-    ambientLight.intensity = li.ambient ?? 0.5;
-    stageLight.intensity = li.stage ?? 2.2;
-    fillLeft.intensity = li.fill ?? 1.0;
-    fillRight.intensity = li.fill ?? 1.0;
-    sunLight.intensity = li.sun ?? 0.5;
+    ambientLight.intensity = li.ambient;
+    stageLight.intensity = li.stage;
+    fillLeft.intensity = li.fill;
+    fillRight.intensity = li.fill;
+    sunLight.intensity = li.sun;
     CFG.hazeDensity = preset.hazeDensity;
-
+    if (L.theme) CFG.theme = L.theme;
     if (L.starfield) stageGroup.add(createProceduralStarfield(2500, 300));
-    if (L.floor === 'grass') {
-        const grassTex = createProceduralGrassTexture();
-        if (grassTex && floor && floor.material) {
-            floor.material.map = grassTex;
-            floor.material.needsUpdate = true;
-        }
-    }
+    applyFloorLook(floor, grid, L.floor, plan.floor);
 
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0e0e12, roughness: 0.75, metalness: 0.2 });
-    if (L.deck) {
-        const d = L.deck;
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(d.w, d.h, d.d), darkMat);
-        deck.position.set(0, d.h / 2, d.z);
-        stageGroup.add(deck);
-    }
-    (L.trusses || []).forEach(tr => createTruss(...tr));
-
-    (L.screens || []).forEach(sc => {
-        const mesh = new THREE.Mesh(createScreenGeometry(sc), ledScreenMat);
-        mesh.position.set(sc.x || 0, sc.y || 0, sc.z || 0);
-        mesh.rotation.set(sc.rx || 0, sc.ry || 0, 0);
-        stageGroup.add(mesh);
-        screenMeshes.push(mesh);
-    });
-
-    // DJ table + mixer on the deck
-    const top = L.deck ? L.deck.h : 0;
-    const djZ = L.dj ? L.dj.z : -15;
-    const djTable = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, 2.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-    djTable.position.set(0, top + 0.6, djZ);
-    stageGroup.add(djTable);
-    const eqMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.5 });
-    [[-1.4, 1.2], [0, 1.2], [1.4, 1.2]].forEach(([x, w]) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, 1.4), eqMat);
-        m.position.set(x, top + 1.29, djZ);
-        stageGroup.add(m);
+    const { group, screens } = buildPartMeshes(plan.parts, ledScreenMat);
+    stageGroup.add(group);
+    screenMeshes.push(...screens);
+    (preset.neonSigns || []).forEach(n => {
+        const p = n.position, side = Math.abs(p.x) > Math.abs(p.z);
+        stageGroup.add(createNeonSign(n.text, n.color, p, side ? -Math.sign(p.x) * Math.PI / 2 : 0));
     });
 }
 
@@ -303,6 +262,7 @@ export function buildStageEnvironment() {
     // Clear old stage
     while(stageGroup.children.length > 0){ 
         const child = stageGroup.children[0];
+        disposePartMeshes(child);
         stageGroup.remove(child); 
     }
     screenMeshes.length = 0;
@@ -310,155 +270,14 @@ export function buildStageEnvironment() {
 
     const presetKey = CFG.stagePreset || 'openair';
 
-    // Reset floor texture
-    if (floor && floor.material) {
-        floor.material.map = null;
-        floor.material.color.set(0x050505);
-        floor.material.roughness = 0.6;
-        floor.material.needsUpdate = true;
-    }
+    const isCustom = presetKey === 'custom';
+    const preset = getStagePreset(presetKey);
+    const plan = isCustom ? null : getStagePlan(preset.id);
 
-    if (presetKey === 'berghain') {
-        // ─── BERGHAIN BUNKER ───
-        setRainState(false);
-        ambientLight.intensity = 0.35;
-        stageLight.intensity = 1.8;
-        fillLeft.intensity = 0.8;
-        fillRight.intensity = 0.8;
-        sunLight.intensity = 0.2;
-        CFG.hazeDensity = 0.90;
-        CFG.theme = 'bloodmoon';
-
-        // Concrete bunker ceiling (5.0m concrete slab)
-        const concMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.95, metalness: 0.1 });
-        const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(30, 40), concMat);
-        ceiling.position.set(0, 5.0, -10);
-        ceiling.rotation.x = Math.PI / 2;
-        stageGroup.add(ceiling);
-
-        // Concrete bunker walls
-        const backW = new THREE.Mesh(new THREE.PlaneGeometry(30, 5.0), concMat);
-        backW.position.set(0, 2.5, -30);
-        stageGroup.add(backW);
-
-        const leftW = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.0), concMat);
-        leftW.position.set(-15, 2.5, -10);
-        leftW.rotation.y = Math.PI / 2;
-        stageGroup.add(leftW);
-
-        const rightW = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.0), concMat);
-        rightW.position.set(15, 2.5, -10);
-        rightW.rotation.y = -Math.PI / 2;
-        stageGroup.add(rightW);
-
-        // 8 Dark Steel I-Beams along ceiling at y = 4.8m
-        const beamMat = new THREE.MeshStandardMaterial({ color: 0x222226, metalness: 0.7, roughness: 0.4 });
-        for (let i = 0; i < 8; i++) {
-            const zPos = -28 + i * 5.0;
-            const beam = new THREE.Mesh(new THREE.BoxGeometry(30, 0.4, 0.4), beamMat);
-            beam.position.set(0, 4.8, zPos);
-            stageGroup.add(beam);
-        }
-
-        // DJ Table
-        const djTable = new THREE.Mesh(new THREE.BoxGeometry(5, 1.1, 2.0), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-        djTable.position.set(0, 0.55, -15);
-        stageGroup.add(djTable);
-
-    } else if (presetKey === 'arena') {
-        // ─── ARENA 360 (IN-THE-ROUND) ───
-        setRainState(false);
-        ambientLight.intensity = 0.45;
-        stageLight.intensity = 2.2;
-        fillLeft.intensity = 1.0;
-        fillRight.intensity = 1.0;
-        sunLight.intensity = 0.4;
-        CFG.hazeDensity = 0.60;
-
-        // Circular center stage platform
-        const stageMat = new THREE.MeshStandardMaterial({ color: 0x181820, roughness: 0.7, metalness: 0.2 });
-        const stagePlat = new THREE.Mesh(new THREE.CylinderGeometry(7.0, 7.0, 1.2, 32), stageMat);
-        stagePlat.position.set(0, 0.6, 0);
-        stageGroup.add(stagePlat);
-
-        // 360° Suspended Circular Truss Rig at y = 20.0m (radius 18m)
-        const circTrussGeo = new THREE.TorusGeometry(18.0, 0.4, 8, 48);
-        const circTruss = new THREE.Mesh(circTrussGeo, trussMat);
-        circTruss.position.set(0, 20.0, 0);
-        circTruss.rotation.x = Math.PI / 2;
-        stageGroup.add(circTruss);
-
-        // 360° Cylindrical Wrapping LED Screen at y = 14.0m (radius 12m, h 6m)
-        const cylScreenGeo = new THREE.CylinderGeometry(12.0, 12.0, 6.0, 64, 1, true);
-        const cylScreen = new THREE.Mesh(cylScreenGeo, ledScreenMat);
-        cylScreen.position.set(0, 14.0, 0);
-        stageGroup.add(cylScreen);
-        screenMeshes.push(cylScreen);
-
-        // DJ Table in center
-        const djTable = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.1, 2.0), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-        djTable.position.set(0, 1.75, 0);
-        stageGroup.add(djTable);
-
-    } else if (presetKey === 'basement') {
-        // ─── BASEMENT CLUB (8x8x3m) ───
-        setRainState(false);
-        ambientLight.intensity = 0.35;
-        stageLight.intensity = 1.2;
-        fillLeft.intensity = 0.5;
-        fillRight.intensity = 0.5;
-        sunLight.intensity = 0.1;
-        CFG.hazeDensity = 1.0;
-
-        const wallMat = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.95 });
-        // Ceiling at y = 3m
-        const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), wallMat);
-        ceiling.position.set(0, 3.0, 0);
-        ceiling.rotation.x = Math.PI / 2;
-        stageGroup.add(ceiling);
-
-        // 4 Walls (8m x 3m)
-        const backW = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.0), wallMat);
-        backW.position.set(0, 1.5, -4.0);
-        stageGroup.add(backW);
-
-        const frontW = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.0), wallMat);
-        frontW.position.set(0, 1.5, 4.0);
-        frontW.rotation.y = Math.PI;
-        stageGroup.add(frontW);
-
-        const leftW = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.0), wallMat);
-        leftW.position.set(-4.0, 1.5, 0);
-        leftW.rotation.y = Math.PI / 2;
-        stageGroup.add(leftW);
-
-        const rightW = new THREE.Mesh(new THREE.PlaneGeometry(8, 3.0), wallMat);
-        rightW.position.set(4.0, 1.5, 0);
-        rightW.rotation.y = -Math.PI / 2;
-        stageGroup.add(rightW);
-
-        // 3 Glowing Neon Signs
-        const signNoPhotos = createNeonSign('NO PHOTOS', 0xff0044, { x: -3.9, y: 2.0, z: 0 }, Math.PI / 2);
-        stageGroup.add(signNoPhotos);
-
-        const signClub = createNeonSign('CLUB', 0x00ffcc, { x: 3.9, y: 2.2, z: 1 }, -Math.PI / 2);
-        stageGroup.add(signClub);
-
-        const signRave = createNeonSign('RAVE', 0xffff00, { x: 0, y: 2.4, z: -3.9 }, 0);
-        stageGroup.add(signRave);
-
-        // Compact DJ Table
-        const djTable = new THREE.Mesh(new THREE.BoxGeometry(3, 1.0, 1.4), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-        djTable.position.set(0, 0.5, -3.0);
-        stageGroup.add(djTable);
-
-    } else if (STAGE_PRESETS[presetKey] && STAGE_PRESETS[presetKey].layout) {
-        // ─── LED STAGES (data in src/StageLayouts.js) ───
-        buildLayoutStage(STAGE_PRESETS[presetKey]);
-
-    } else if (presetKey === 'custom') {
+    if (isCustom) {
         // ─── CUSTOM STAGE LAYOUT ───
         setRainState(false);
+        applyFloorLook(floor, grid, 'dark');
         ambientLight.intensity = 0.6;
         stageLight.intensity = 2.0;
         fillLeft.intensity = 1.0;
@@ -468,85 +287,11 @@ export function buildStageEnvironment() {
         const layout = loadLayoutFromStorage();
         appState.compiledCustomLayout = compileCustomStageLayout(layout);
 
-        // Trusses
-        appState.compiledCustomLayout.trusses.forEach(tr => {
-            const sx = (tr.scale?.x || 1) * 4;
-            const sy = (tr.scale?.y || 1) * 0.4;
-            const sz = (tr.scale?.z || 1) * 0.4;
-            createTruss(sx, sy, sz, tr.position.x, tr.position.y, tr.position.z, tr.rotation?.x || 0, tr.rotation?.y || 0, tr.rotation?.z || 0);
-        });
-
-        // Screens
-        appState.compiledCustomLayout.screens.forEach(scr => {
-            const sw = (scr.scale?.x || 1) * 6;
-            const sh = (scr.scale?.y || 1) * 3.5;
-            addScreen(sw, sh, scr.position.x, scr.position.y, scr.position.z, scr.rotation?.y || 0);
-        });
-
-        const djTable = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, 2.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-        djTable.position.set(0, 0.6, -10);
-        stageGroup.add(djTable);
-
+        const { group, screens } = buildPartMeshes(customParts(appState.compiledCustomLayout), ledScreenMat);
+        stageGroup.add(group);
+        screenMeshes.push(...screens);
     } else {
-        // ─── OPEN-AIR FESTIVAL (DEFAULT) ───
-        const isRainChecked = document.getElementById('param-weather-rain')?.checked;
-        setRainState(!!isRainChecked, 4000);
-        ambientLight.intensity = 0.5;
-        stageLight.intensity = 2.5;
-        fillLeft.intensity = 1.2;
-        fillRight.intensity = 1.2;
-        sunLight.intensity = 0.6;
-        CFG.hazeDensity = 0.55;
-
-        // Procedural Starfield (2500 points)
-        const starfield = createProceduralStarfield(2500, 300);
-        stageGroup.add(starfield);
-
-        // Procedural Grass texture
-        const grassTex = createProceduralGrassTexture();
-        if (grassTex && floor && floor.material) {
-            floor.material.map = grassTex;
-            floor.material.needsUpdate = true;
-        }
-
-        // Horizontal Main Trusses (40m width)
-        createTruss(40, 0.4, 0.4, 0, 14, -10);
-        createTruss(40, 0.4, 0.4, 0, 14, -20);
-        createTruss(40, 0.4, 0.4, 0, 10, -15);
-
-        // Vertical Supports
-        for (let x of [-19, 19]) {
-            createTruss(0.4, 14, 0.4, x, 7, -10);
-            createTruss(0.4, 14, 0.4, x, 7, -20);
-        }
-
-        // Dual 22m Truss Towers at x = -20m and x = +20m, z = -5m
-        createTruss(2.0, 22.0, 2.0, -20.0, 11.0, -5.0);
-        createTruss(2.0, 22.0, 2.0, 20.0, 11.0, -5.0);
-
-        // 3 Screens: Main 30x15m wall + 2 Tower screens 8x20m
-        addScreen(30, 15, 0, 7.5, -25);
-        addScreen(8, 20, -20, 10, -5, Math.PI / 12);
-        addScreen(8, 20, 20, 10, -5, -Math.PI / 12);
-
-        // DJ Booth Screens
-        addScreen(8, 4, 0, 2, -15);
-
-        // DJ Table + CDJs
-        const djTable = new THREE.Mesh(new THREE.BoxGeometry(6, 1.2, 2.5), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-        djTable.position.set(0, 0.6, -15);
-        stageGroup.add(djTable);
-
-        const eqMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.5 });
-        const mixer = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 1.5), eqMat);
-        mixer.position.set(0, 1.3, -15);
-        stageGroup.add(mixer);
-        const cdj1 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.15, 1.4), eqMat);
-        cdj1.position.set(-1.4, 1.275, -15);
-        stageGroup.add(cdj1);
-        const cdj2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.15, 1.4), eqMat);
-        cdj2.position.set(1.4, 1.275, -15);
-        stageGroup.add(cdj2);
+        buildPlannedStage(preset, plan);
     }
 
     // Mount procedural 3D DJ Avatar behind the DJ booth (R6)
@@ -554,26 +299,25 @@ export function buildStageEnvironment() {
         appState.djAvatarRig.root.parent.remove(appState.djAvatarRig.root);
     }
     appState.djAvatarRig = createDJAvatarMesh();
-    if (presetKey === 'arena') {
-        appState.djAvatarRig.root.position.set(0, 0.6, -1.2);
-    } else if (presetKey === 'basement') {
-        appState.djAvatarRig.root.position.set(0, 0.0, -3.8);
-    } else if (presetKey === 'berghain') {
-        appState.djAvatarRig.root.position.set(0, 0.0, -16.2);
-    } else if (STAGE_PRESETS[presetKey] && STAGE_PRESETS[presetKey].layout) {
-        const L = STAGE_PRESETS[presetKey].layout;
-        appState.djAvatarRig.root.position.set(0, L.deck ? L.deck.h : 0, (L.dj ? L.dj.z : -15) - 1.2);
-    } else if (presetKey === 'small') {
-        appState.djAvatarRig.root.position.set(0, 0.0, -11.2);
-    } else {
-        appState.djAvatarRig.root.position.set(0, 0.0, -16.2);
-    }
+    // behind the table, on the deck (custom stages: table at z = -10)
+    if (plan) appState.djAvatarRig.root.position.set(plan.dj.x, plan.dj.y, plan.dj.standZ);
+    else appState.djAvatarRig.root.position.set(0, 0, -11.42);
     appState.djAvatarRig.root.visible = appState.djAvatarEnabled;
     stageGroup.add(appState.djAvatarRig.root);
 
     // Camera zone and TV shots depend on the stage: rebuild them lazily.
     appState.camBounds = null;
     appState.tvShots = [];
+}
+
+/** Trusses for lasers in a free formation (sides, corners …), rebuilt with the lasers. */
+let formationGroup = null;
+export function setFormationTrusses(parts) {
+    if (formationGroup) { disposePartMeshes(formationGroup); scene.remove(formationGroup); formationGroup = null; }
+    if (!parts || !parts.length) return;
+    formationGroup = buildPartMeshes(parts, ledScreenMat).group;
+    formationGroup.name = 'formation-trusses';
+    scene.add(formationGroup);
 }
 
 export function setupStageEnvironment() {
@@ -584,7 +328,6 @@ export function setupStageEnvironment() {
     grid = new THREE.GridHelper(200, 100, 0x222230, 0x111118);
     grid.position.y = 0.02;
     scene.add(grid);
-    trussMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.3, roughness: 0.8 });
     stageGroup = new THREE.Group();
     scene.add(stageGroup);
     ledCanvas = document.createElement('canvas');
