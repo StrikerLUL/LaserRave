@@ -15,6 +15,7 @@ const SLIDERS = [
 const TOGGLES = [
     ['laserDrumMoves', 'Kick/Snare bewegen die Strahlen', 'Kick lässt die Strahlen kurz abtauchen, Snare schiebt sie auseinander.'],
     ['laserCalmShare', 'Ruhige Teile mit weniger Lasern', 'Im Intro und in ruhigen Stellen läuft nur jeder 2. Laser.'],
+    ['laserChoreo', 'Bewegung folgt dem Song-Aufbau', 'Intro langsam und tief, Build-up steigt und wird schneller, Drop geht auf. Neue Looks gleiten ineinander, links und rechts spiegeln sich.'],
     ['laserRealistic', 'Wie echte Laser', 'Strahlen bleiben über dem Publikum (3 m), kein Zittern mit der Lautstärke – so ginge die Show auch mit echten Lasern.'],
 ];
 

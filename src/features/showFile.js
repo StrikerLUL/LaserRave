@@ -112,6 +112,7 @@ export function init(host) {
             cues: map.cues || [],
             grid: gridFromSongMap(map),
             cameraPath: map.cameraPath,
+            sections: map.showParts || null,
             generator: { tool: 'LaserRave', createdAt: new Date().toISOString() },
         });
         const a = doc.createElement('a');

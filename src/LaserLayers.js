@@ -112,7 +112,14 @@ export function parseGroup(spec) {
  */
 export function resolveGroup(g, count, xs = null) {
     const order = Array.from({ length: count }, (_, i) => i);
-    if (xs && xs.length >= count) order.sort((p, q) => (xs[p] - xs[q]) || (p - q));
+    if (xs && xs.length >= count) {
+        // lasers above each other (same x): the right half counts the other way
+        // round, so rank r and rank n-1-r sit on the same truss (mirror pairs)
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 0; i < count; i++) { lo = Math.min(lo, xs[i]); hi = Math.max(hi, xs[i]); }
+        const mid = (lo + hi) / 2;
+        order.sort((p, q) => (xs[p] - xs[q]) || (xs[p] > mid ? q - p : p - q));
+    }
     const pos = new Int32Array(count); // left → right rank of laser i in the whole rig
     order.forEach((i, r) => { pos[i] = r; });
     const n = count;
@@ -434,6 +441,7 @@ export function layerHsl(L, r, n) {
 const SAVED = ['wn', 'norm2', 'phaseOff', 'lxp', 'lyp', 'lzp', 'mb', 'beat', 'tAnim', 'laserCount'];
 export function fitCtx(ctx, L, r, n, saved) {
     for (const k of SAVED) saved[k] = ctx[k];
+    if (ctx.unison) { saved.i = ctx.i; saved.iPhase = ctx.iPhase; }
     const wn = n > 1 ? r / (n - 1) : 0.5;
     const phaseOff = wn * Math.PI * 2;
     ctx.lxp += phaseOff - ctx.phaseOff;
@@ -441,6 +449,7 @@ export function fitCtx(ctx, L, r, n, saved) {
     ctx.lzp += (phaseOff - ctx.phaseOff) * 1.3;
     ctx.wn = wn; ctx.norm2 = wn * 2 - 1; ctx.phaseOff = phaseOff;
     ctx.laserCount = n;
+    if (ctx.unison) { ctx.i = r; ctx.iPhase = r % 2 === 0 ? 1 : -1; } // mirror partners move alike (src/LaserChoreo.js)
     const sp = L.speed || 1, sh = layerShift(L, r, n);
     if (Number.isFinite(ctx.mb)) ctx.mb = ctx.mb * sp - sh;
     if (Number.isFinite(ctx.beat)) ctx.beat = ctx.beat * sp - sh;
@@ -448,6 +457,7 @@ export function fitCtx(ctx, L, r, n, saved) {
 }
 export function restoreCtx(ctx, saved) {
     for (const k of SAVED) ctx[k] = saved[k];
+    if (ctx.unison) { ctx.i = saved.i; ctx.iPhase = saved.iPhase; }
 }
 
 /** Short German summary of a laser cue for the cue list / timeline. */

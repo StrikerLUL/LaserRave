@@ -22,10 +22,18 @@ export function snapCyclesPerBeat(x) {
     const e = Math.round(Math.log2(x));
     return Math.pow(2, Math.max(-5, Math.min(2, e)));
 }
+// Speed window and direction of the current song part (src/LaserChoreo.js),
+// set from ctx at the start of a pose / gate call; without one: no limits.
+let _lo = 0, _hi = Infinity, _dir = 1;
+function setWindow(ctx) {
+    _lo = ctx.cycLo > 0 ? ctx.cycLo : 0;
+    _hi = ctx.cycHi > 0 ? ctx.cycHi : Infinity;
+    _dir = ctx.dir === -1 ? -1 : 1;
+}
 /** Angle for an old "tAnim * c" term, snapped to the beat grid. */
-function A(mb, c) { return TAU * mb * snapCyclesPerBeat(c / 8); }
+function A(mb, c) { return _dir * TAU * mb * Math.max(_lo, Math.min(_hi, snapCyclesPerBeat(c / 8))); }
 /** Linear position for an old "(tAnim * c) % 1" term, snapped to the beat grid. */
-function L(mb, c) { return mb * snapCyclesPerBeat(c * TAU / 8); }
+function L(mb, c) { return mb * Math.min(_hi * 2, snapCyclesPerBeat(c * TAU / 8)); }
 
 /** Patterns that move on the beat grid (ctx.beat). They snap, so they need fast following. */
 export const BEAT_PATTERNS = [
@@ -38,6 +46,8 @@ export const SNAPPY_PATTERNS = new Set(['kick-snap', 'pingpong', 'cascade', 'cro
 const BEAT_SHAPES = [1, 0.35, 0.8, -0.6];
 // fast start, soft landing: the jump happens right on the beat
 const snapEase = f => { const x = Math.min(1, Math.max(0, f) * 3.5); return 1 - (1 - x) * (1 - x) * (1 - x); };
+// quick attack over a tenth of a beat: opens fast, but as a sweep, not in one frame
+const attack = f => { const x = Math.min(1, Math.max(0, f) * 10); return x * x * (3 - 2 * x); };
 const smoothEase = f => { const x = Math.min(1, Math.max(0, f)); return x * x * (3 - 2 * x); };
 // deterministic 0..1 noise from an integer
 function hash(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
@@ -87,6 +97,7 @@ export function laserPatternPose(pat, ctx, out) {
         bass, mid, high, kick, energy, buildUp, isPeakDrop,
         salvoX, salvoZ, tunnelOmega, laserCount,
     } = ctx;
+    setWindow(ctx);
     const beat = Number.isFinite(ctx.beat) ? ctx.beat : tAnim;
     // musical time: every speed below snaps to 1/32 … 4 cycles per beat (see A / L)
     const mb = Number.isFinite(ctx.mb) ? ctx.mb : tAnim * 8 / TAU;
@@ -360,7 +371,7 @@ export function laserPatternPose(pat, ctx, out) {
             const e = snapEase(beat - k);
             const a = BEAT_SHAPES[k & 3], b = BEAT_SHAPES[(k + 3) & 3];
             localPan  = norm2 * sp * lerp(b, a, e) * 0.75;
-            localTilt = tiltRad + (k & 1 ? 0.18 : -0.05) * sp * e + bass * 0.15;
+            localTilt = tiltRad + lerp(k & 1 ? -0.05 : 0.18, k & 1 ? 0.18 : -0.05, e) * sp + bass * 0.15;
             break;
         }
         case 'bounce': {
@@ -392,7 +403,8 @@ export function laserPatternPose(pat, ctx, out) {
             // spiral that opens over a bar and snaps closed on the "1"
             const bp = beat / 4 - Math.floor(beat / 4);
             const ang = beat * Math.PI + phaseOff;
-            const r = (0.12 + bp * 0.55) * sp;
+            // closes within the first tenth of a beat instead of jumping
+            const r = (0.12 + (beat >= 4 && bp < 0.025 ? 1 - attack(bp * 4) : bp) * 0.55) * sp;
             localPan  = Math.sin(ang) * r;
             localTilt = tiltRad + 0.15 + Math.cos(ang) * r * 0.6;
             break;
@@ -404,13 +416,14 @@ export function laserPatternPose(pat, ctx, out) {
             const e = snapEase(d - k);
             const dir = (k & 1) ? -1 : 1;
             localPan  = norm2 * 0.45 * sp + dir * lerp(-0.25, 0.25, e) * sp;
-            localTilt = tiltRad + 0.1 + (1 - e) * 0.2 * sp;
+            localTilt = tiltRad + 0.1 + (1 - e) * attack(d - k) * 0.2 * sp;
             break;
         }
         case 'crown': {
             // V shape that opens wide on the beat and closes in between
             const f = beat - Math.floor(beat);
-            const open = 1 - snapEase(f) * 0.6;
+            // (opens in the last tenth of the beat before, so it is wide exactly on the beat)
+            const open = 0.4 + 0.6 * Math.max(1 - snapEase(f), attack((f - 0.9)));
             localPan  = norm2 * sp * (0.25 + 0.7 * open);
             localTilt = tiltRad + Math.abs(norm2) * 0.3 * sp * open - 0.05 + bass * 0.1;
             break;
@@ -418,7 +431,8 @@ export function laserPatternPose(pat, ctx, out) {
         case 'ladder': {
             // tilt steps through four levels, one per beat of the bar
             const k = Math.floor(beat);
-            const step = ((k + (iPhase > 0 ? 0 : 2)) & 3) / 3;
+            const at = n => ((n + (iPhase > 0 ? 0 : 2)) & 3) / 3;
+            const step = lerp(at(k - 1), at(k), snapEase(beat - k));
             localPan  = norm2 * 0.55 * sp;
             localTilt = tiltRad - 0.15 + step * 0.45 * sp;
             break;
@@ -501,6 +515,7 @@ export function laserPatternPose(pat, ctx, out) {
  */
 export function laserPatternOpacity(pat, ctx) {
     const { i, wn, iPhase, phaseOff, tAnim, strobeOn, playing } = ctx;
+    setWindow(ctx);
     const beat = Number.isFinite(ctx.beat) ? ctx.beat : tAnim;
     const mb = Number.isFinite(ctx.mb) ? ctx.mb : tAnim * 8 / TAU;
     let patternOpMod = 1.0;

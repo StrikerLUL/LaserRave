@@ -120,7 +120,9 @@ export function applyAutoShow(map, show, sanitize = c => c) {
         sections: Array.isArray(map.sections) ? map.sections.map(s => ({ ...s })) : null,
         cameraPath: Array.isArray(map.cameraPath) ? map.cameraPath.map(k => ({ ...k })) : null,
     };
+    if (map.showParts) undo.showParts = map.showParts;
     map.cues = sanitize(show.cues);
+    if (Array.isArray(show.parts) && show.parts.length) map.showParts = show.parts; // steers the laser motion (LaserChoreo.js)
     if (Array.isArray(show.cameraPath) && show.cameraPath.length) map.cameraPath = show.cameraPath;
     if (Array.isArray(map.sections) && show.drops.length) placeDrops(map.sections, show.drops, map.hopSec);
     return undo;
@@ -130,6 +132,7 @@ export function undoAutoShow(map, undo) {
     if (!map || !undo) return map;
     map.cues = undo.cues || [];
     if (undo.sections) map.sections = undo.sections;
+    if (undo.showParts) map.showParts = undo.showParts; else delete map.showParts;
     if ('cameraPath' in undo) {
         if (undo.cameraPath) map.cameraPath = undo.cameraPath; else delete map.cameraPath;
     }

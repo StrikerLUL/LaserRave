@@ -33,7 +33,7 @@ export function livePatternDecider(bass, mid, high, energy, kick, buildUp, melod
   return decidePattern(_lpd, {
     bass, mid, high, energy, kick, buildUp, melody, drums, section, isPeakDrop, isSilent,
     hasGrid, gridCross, dt, vocal, forced: appState.forcedPatternNow, playing: appState.playing, theme: CFG.theme,
-    variety: CFG.laserVariety,
+    variety: CFG.laserVariety, realistic: CFG.laserRealistic !== false,
   });
 }
 

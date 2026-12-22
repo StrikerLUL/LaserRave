@@ -24,6 +24,11 @@
 //                 a bar's first beat; kurz = changes less than 4 bars after
 //                 the one before (hectic)
 //    symmetrie    how alike the left and right half are (1 = mirrored)
+//    amAnschlag   share of lit beams that stick to the lower height limit
+//                 (within 1.5°): no up / down movement left to see
+//    hoehe        height range the beams use (degrees, 10th–90th percentile)
+//    tempo        mean speed of the lit beams in degrees per beat, per part
+//                 type: should rise from intro / break over strophe to drop
 // ═══════════════════════════════════════════════════════════════════════
 
 import { cueStateAt } from './Cues.js';
@@ -31,7 +36,8 @@ import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerAim, poseR
 import { laserPatternPose, laserPatternOpacity, SNAPPY_PATTERNS } from './LaserPatterns.js';
 import { getBeatInfo } from './BeatSync.js';
 import { extractDrumHits } from './LaserDynamics.js';
-import { peakJitter, smoothAudio, maxDownTilt, clampTiltAboveCrowd } from './LaserPhysics.js';
+import { peakJitter, smoothAudio, maxDownTilt } from './LaserPhysics.js';
+import { buildMotionPlan, motionAt, choreoCtx, placeLaser, fitTilt, PoseGlide } from './LaserChoreo.js';
 
 const DEG = 180 / Math.PI;
 
@@ -83,6 +89,12 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
     const flashTimes = Array.from({ length: lasers }, () => []);
     const turnTimes = Array.from({ length: lasers }, () => []);
     const maxDown = Math.atan((height - 3) / 40); // below this angle a beam comes down into the audience
+    // the app's choreography (src/LaserChoreo.js), with the show's own parts
+    const plan = legacy ? null : buildMotionPlan({ ...map, showParts: sections });
+    const glideState = new PoseGlide();
+    let lookId = 0, lookSeg = null, lookPat = '';
+    let stuckFrames = 0;
+    const heights = new Uint32Array(181), speed = {};
     let litFrames = 0, jumpFrames = 0, audFrames = 0, colorSum = 0, colorFrames = 0, over2 = 0, strobeFrames = 0;
     let symSum = 0, symN = 0;
     const strobeAt = new Uint8Array(frames);
@@ -105,6 +117,13 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
         // "Wie echte Laser" (app default since Dec 21 2026): the aim follows smoothed levels
         const aud = legacy ? raw : smoothAudio(audState, raw, f === 0 ? 1 : 0.09);
         Object.assign(ctx, { tAnim: info.phase * Math.PI * 2 / 8, beat: info.phase, mb: info.phase, ...aud, buildUp, isPeakDrop, realistic: !legacy });
+        const mo = plan ? motionAt(plan, Math.max(0, info.phase)) : null;
+        if (mo) {
+            choreoCtx(ctx, mo, { mb: mo.mb, spread: 1.2, ...aud });
+            ctx.laserCount = lasers;
+            if (lookSeg !== mo.seg || lookPat !== pat) { lookId++; lookSeg = mo.seg; lookPat = pat; }
+            glideState.frame(lasers, t);
+        }
         ctx.strobeOn = strobe && (Math.floor(t * 16) % 2 === 0); ctx.playing = true;
         const hues = new Set();
         const lv = new Float32Array(lasers);
@@ -113,6 +132,7 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
             ctx.i = i; ctx.wn = wn; ctx.norm2 = wn * 2 - 1; ctx.iPhase = i % 2 === 0 ? 1 : -1;
             ctx.phaseOff = wn * Math.PI * 2; ctx.lxp = ctx.phaseOff; ctx.lyp = ctx.phaseOff * 0.7; ctx.lzp = ctx.phaseOff * 1.3;
             ctx.lxf = 0.5 + (i * 0.7391 % 0.12); ctx.lyf = 0.5; ctx.lzf = 0.5;
+            const flip = mo ? placeLaser(ctx, pat, i, lasers, wn, 'front') : false;
             const L = layers && !strobe ? layers.layer[i] : null;
             const out = { pan: 0, tilt: 0 };
             let op;
@@ -125,6 +145,7 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
                 if (L.mirror && layers.rank[i] >= layers.size[i] / 2) out.pan = -out.pan;
             } else {
                 laserPatternPose(pat, ctx, out);
+                if (flip) out.pan = -out.pan;
                 op = laserPatternOpacity(pat, ctx);
             }
             if (L) {
@@ -139,11 +160,16 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
                 out.pan += j.pan; out.tilt += j.tilt;
             }
             // the app eases every beam towards its target (src/app/laserAnimation.js)
-            const ls = SNAPPY_PATTERNS.has(pt) ? 0.45 : 0.1;
-            if (f === 0) { rotPan[i] = out.pan; rotTilt[i] = out.tilt; }
-            rotPan[i] += (out.pan - rotPan[i]) * ls; rotTilt[i] += (out.tilt - rotTilt[i]) * ls;
-            out.pan = rotPan[i]; out.tilt = rotTilt[i];
-            if (!legacy) out.tilt = clampTiltAboveCrowd(out.tilt, crowdLimit);
+            if (mo) {
+                out.tilt = fitTilt(mo.height, out.tilt - mo.split * ctx.iPhase, crowdLimit);
+                glideState.apply(i, lookId, L, out, t, strobe ? 0.03 : mo.glideBeats * beatSec);
+                out.tilt = Math.min(out.tilt, crowdLimit);
+            } else {
+                const ls = SNAPPY_PATTERNS.has(pt) ? 0.45 : 0.1;
+                if (f === 0) { rotPan[i] = out.pan; rotTilt[i] = out.tilt; }
+                rotPan[i] += (out.pan - rotPan[i]) * ls; rotTilt[i] += (out.tilt - rotTilt[i]) * ls;
+                out.pan = rotPan[i]; out.tilt = rotTilt[i];
+            }
             if (cs.blackout) op = 0;
             op = Math.max(0, Math.min(1, op));
             lv[i] = op;
@@ -160,7 +186,13 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
                     if (Math.abs(dp) * DEG > 0.3 && Math.sign(dp) !== Math.sign(prevD[i]) && prevD[i] !== 0) turnTimes[i].push(t);
                     if (Math.abs(dp) * DEG > 0.3) prevD[i] = dp;
                 }
-                if (out.tilt > maxDown) audFrames++;
+                if (out.tilt > maxDown + 1e-9) audFrames++;
+                if (out.tilt > crowdLimit - 1.5 / DEG) stuckFrames++;
+                heights[Math.max(0, Math.min(180, Math.round(out.tilt * DEG) + 90))]++;
+                if (f > 0) {
+                    const sp = speed[part || '?'] || (speed[part || '?'] = { deg: 0, n: 0 });
+                    sp.deg += Math.hypot(out.pan - prevPan[i], out.tilt - prevTilt[i]) * DEG; sp.n++;
+                }
                 const hsl = L ? layerHsl(L, layers.rank[i], layers.size[i]) : null;
                 const h = hsl ? (hsl[1] < 0.1 || L.color === 'white' ? 'w' : Math.round(hsl[0] * 12) % 12) : Math.round(((cs.hue ?? 200) / 30)) % 12;
                 hues.add(h);
@@ -217,6 +249,9 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
         if (k > 0 && t - changeTimes[k - 1] < 4 * barSec - 0.1) short++;
     });
     const minutes = (end - from) / 60;
+    const heightAt = p => { let c = 0; for (let k = 0; k <= 180; k++) { c += heights[k]; if (c >= p * litFrames) return k - 90; } return 0; };
+    const tempo = {};
+    for (const [k, v] of Object.entries(speed)) tempo[k] = v.n ? v.deg / v.n * fps * beatSec : 0;
     return {
         seconds: end - from,
         farben: colorFrames ? colorSum / colorFrames : 0,
@@ -224,6 +259,9 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
         flackern: litFrames ? flickerLitFrames / litFrames : 0,
         spruenge: litFrames ? jumpFrames / litFrames : 0,
         zittern: litFrames ? shake / litFrames : 0,
+        amAnschlag: litFrames ? stuckFrames / litFrames : 0,
+        hoehe: litFrames ? heightAt(0.9) - heightAt(0.1) : 0,
+        tempo,
         publikum: litFrames ? audFrames / litFrames : 0,
         aufMusik: flashes ? onMusic / flashes : 0,
         zufall: cover / 400,
@@ -238,6 +276,7 @@ export function checkShowRealism(map, cues, { lasers = 60, fps = 60, sections = 
 
 /** German report lines for a metrics object (optionally next to a "before"). */
 export function realismReport(m, before = null) {
+    m = { ...m, ...m.tempo }; if (before) before = { ...before, ...before.tempo };
     const pct = x => `${Math.round(x * 100)} %`;
     const row = (label, k, fmt, good) => {
         const now = fmt(m[k]);
@@ -256,5 +295,9 @@ export function realismReport(m, before = null) {
         row('Wechsel auf der Takt-Eins', 'aufTakt', pct, 'Ziel: 100 %'),
         row('Wechsel nach weniger als 4 Takten', 'kurz', pct, 'weniger = ruhiger'),
         row('Links/rechts symmetrisch', 'symmetrie', pct, 'echt: hoch'),
+        row('Strahlen kleben an der unteren Grenze', 'amAnschlag', pct, 'Ziel: wenig'),
+        row('Genutzter Höhenbereich', 'hoehe', x => `${Math.round(x)}°`, 'mehr = Bewegung hoch/runter'),
+        ...['intro', 'break', 'strophe', 'buildup', 'drop', 'outro'].filter(k => m.tempo[k] !== undefined)
+            .map(k => row(`Tempo ${k} (Grad pro Beat)`, k, x => x === undefined ? '–' : x.toFixed(0), 'Drop am schnellsten, Intro am langsamsten')),
     ];
 }

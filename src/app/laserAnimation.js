@@ -24,9 +24,11 @@ import {
 } from './lasers.js';
 import { getBeatPhase, getSyncTime } from './playback.js';
 import { liveInputActive } from './transport.js';
-import { beatState } from './timeline.js';
-import { frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr, aimOf } from './laserLayers.js';
+import { beatState, quantizeMotionRate } from './timeline.js';
+import { rigRanks, frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr, aimOf } from './laserLayers.js';
 import { maxDownTilt, clampTiltAboveCrowd, smoothAudio } from '../LaserPhysics.js';
+import { motionPlan, motionAt, freeMotion, choreoCtx, placeLaser, fitTiltAt, PoseGlide } from '../LaserChoreo.js';
+
 
 const _layOut = { pan: 0, tilt: 0, gate: 1 };
 const _layExtras = { strobeOn: false, playing: true };
@@ -162,6 +164,9 @@ const _beamCol = new THREE.Color();
 const _patOut = { pan: 0, tilt: 0 };
 // "Wie echte Laser": the aim follows smoothed band levels (no shake with every
 // audio frame), see src/LaserPhysics.js
+const _glide = new PoseGlide();
+let _look = { id: 0, seg: null, pat: '' };
+const _pose = { pan: 0, tilt: 0 };
 const _aimAudio = { bass: 0, mid: 0, high: 0, kick: 0, energy: 0 };
 
 export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, skipPattern = false) {
@@ -198,7 +203,12 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     const buConverge  = buildUp > 0.45 ? (buildUp - 0.45) * 1.8 : 0;
     const energyBoost = Math.max(0, energy - 0.7) * (isPeakDrop ? 4.5 : 1.5);
     // ── Music dynamics: part look, drum hits, beat push ──────────────
-    const look = partLook({ sectionType: section ? section.type : '', energy, buildUp, isPeakDrop, playing: appState.playing, isSilent });
+    // Choreography (src/LaserChoreo.js): speed, height and size of the motion
+    // from the song's parts and bars. Needs the "Wie echte Laser" height rules.
+    const choreo = CFG.laserChoreo !== false && CFG.laserRealistic !== false && !skipPattern;
+    const plan = choreo && appState.playing && !liveInputActive ? motionPlan(appState.songMap) : null;
+    const motion = plan ? motionAt(plan, Math.max(0, getBeatPhase())) : null;
+    const look = partLook({ sectionType: motion ? motion.type : (section ? section.type : ''), energy, buildUp, isPeakDrop, playing: appState.playing, isSilent });
     const fl = fLerp(0.06); // ~0.3 s settle
     // "Schub auf dem Beat" slider: 0.4 (default) keeps the push subtle
     const push = Number.isFinite(CFG.laserBeatPush) ? CFG.laserBeatPush : 0.4;
@@ -309,6 +319,24 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     _patCtx.beat = getBeatPhase(); // beat-locked patterns follow the grid directly
     _patCtx.mb = mb;                // musical time for the classic patterns
     const snappy = SNAPPY_PATTERNS.has(pat);
+    let move = null, ranks = null, heightTrim = 0, glideSec = 0.5, songT = 0;
+    if (choreo) {
+        const rate = plan ? quantizeMotionRate(CFG.speed || 1) : 1; // speed slider: half / double, always on the grid
+        move = motion || freeMotion(mbRaw, getBeatPhase(), { isPeakDrop, energy: _aimAudio.energy, buildUp });
+        if (rate !== 1) { move.beat *= rate; }
+        choreoCtx(_patCtx, move, {
+            mb: plan ? warpBeat(move.mb * rate, laserDyn.accent * move.push) : mb,
+            spread: CFG.spread, bass: _aimAudio.bass, mid: _aimAudio.mid, high: _aimAudio.high, kick: _aimAudio.kick, energy: _aimAudio.energy,
+        });
+        _patCtx.laserCount = count;
+        ranks = rigRanks();
+        heightTrim = ((CFG.tilt ?? 30) - 30) * 0.5 * Math.PI / 180; // tilt slider: 30° = as choreographed
+        songT = plan ? getSyncTime() : appState.t / 0.6;
+        const beatSec = appState.songMap && appState.songMap.bpm ? 60 / appState.songMap.bpm : 0.5;
+        glideSec = globalStrobe ? 0.03 : move.glideBeats * beatSec;
+        if (_look.seg !== move.seg || _look.pat !== pat) _look = { id: _look.id + 1, seg: move.seg, pat };
+        _glide.frame(count, songT);
+    }
 
     for (let i = 0; i < count; i++) {
         const l    = laserObjects[i];
@@ -337,7 +365,8 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         // ── LOCAL pan / tilt in the laser's own reference frame ────────
         // localTilt > 0 = beam aims downward (into floor/crowd)
         // localPan  > 0 = beam swings left when viewed from behind the laser
-        let localTilt = 0, localPan = 0;
+        let localTilt = 0, localPan = 0, mirrored = false;
+        if (choreo) mirrored = placeLaser(_patCtx, pat, ranks[i], count, Number.isFinite(wn) ? wn : 0.5, zone);
 
         const lay = layers ? layers.layer[i] : null;
         const layPose = !!lay && !globalStrobe && layerMoves(lay);
@@ -349,11 +378,12 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
             } else if (customDef) {
                 const pose = patternPose(customDef, i, count, tAnim, { bass, mid, beatPos: customBeatPos });
                 localPan = pose.pan;
-                localTilt = tiltRad + pose.tilt;
+                localTilt = choreo ? pose.tilt : tiltRad + pose.tilt;
+                mirrored = false; // drawn by hand: played as it is
                 appState.customPoseBuf[i * 3] = pose.gate;
             } else {
                 laserPatternPose(pat, _patCtx, _patOut);
-                localPan = _patOut.pan;
+                localPan = mirrored ? -_patOut.pan : _patOut.pan;
                 localTilt = _patOut.tilt;
             }
 
@@ -367,13 +397,20 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
             //    hi-hats add a tiny shimmer ─────────────────────────────
             if (CFG.laserDrumMoves !== false) {
                 if (kickEnv > 0.01)  localTilt += kickEnv * 0.04 * sp;
-                if (snareEnv > 0.01) localPan  += iPhase * snareEnv * 0.06 * sp;
-                if (hatEnv > 0.02)   localPan  += Math.sin(i * 12.9898) * hatEnv * 0.012;
+                if (snareEnv > 0.01) localPan  += (choreo ? _patCtx.iPhase * (ranks[i] * 2 < count ? 1 : -1) : iPhase) * snareEnv * 0.06 * sp;
+                if (hatEnv > 0.02 && !choreo) localPan  += Math.sin(i * 12.9898) * hatEnv * 0.012;
             }
 
             // Real shows keep the beams above the audience's heads (no
             // audience scanning): bend the aim before it comes down into the crowd.
-            if (realistic) localTilt = clampTiltAboveCrowd(localTilt, maxDownTilt(l.pos ? l.pos.y : 15));
+            if (choreo) {
+                const y = l.pos ? l.pos.y : 15;
+                _pose.pan = localPan;
+                _pose.tilt = fitTiltAt(move.height + heightTrim, localTilt - move.split * _patCtx.iPhase, y);
+                _glide.apply(i, _look.id, lay, _pose, songT, glideSec);
+                localPan = _pose.pan;
+                localTilt = Math.min(_pose.tilt, maxDownTilt(y));
+            } else if (realistic) localTilt = clampTiltAboveCrowd(localTilt, maxDownTilt(l.pos ? l.pos.y : 15));
 
             if (poseViaAttr) {
                 appState.customPoseBuf[i * 3 + 1] = localPan;
@@ -400,7 +437,10 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
             if (snappy) ls = Math.max(ls, 0.45); // beat patterns jump on the kick, don't blur them
             ls = Math.min(ls, 0.92);
 
-            if (section && section.type === 'buildup') {
+            if (choreo) {
+                // the beam as drawn: light on the crowd and DMX follow it without lag
+                l.rot.x = pitchX; l.rot.y = yaw; l.rot.z = 0;
+            } else if (section && section.type === 'buildup') {
                 // Focus on DJ booth: (0, 1.2, -20)
                 const targetX = 0;
                 const targetY = 1.2;
