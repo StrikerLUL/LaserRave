@@ -14,7 +14,7 @@
 //    "cues":  [ { "time": 0, "action": "pattern", "value": "aurora-flow" }, … ],
 //    "grid":  { "bpm": 128, "beats": [ {time, frame, beatInBar, …}, … ], "drops": [61.9] },  // optional
 //    "cameraPath": [ … ],                                                                 // optional
-//    "sections": [ { "start": 0, "end": 30, "type": "intro", "label": "Intro" } ],          // optional, notes only
+//    "sections": [ { "start": 0, "end": 30, "type": "intro", "label": "Intro" } ],          // optional, steers the laser motion (LaserChoreo.js)
 //    "generator": { "tool": "…", "createdAt": "…" }                                        // optional
 //  }
 //
@@ -27,6 +27,7 @@
 import { CUE_ACTIONS, CUE_COLORS, sanitizeCues } from './Cues.js';
 import { sanitizeCameraPath } from './CameraPath.js';
 import { normalizeLayer } from './LaserLayers.js';
+import { sanitizeParts } from './ShowStore.js';
 
 export const SHOW_FORMAT = 'laserrave-show';
 export const SHOW_VERSION = 1;
@@ -218,6 +219,8 @@ export function parseShowFile(data, opts = {}) {
             drops: Array.isArray(data.grid.drops) ? data.grid.drops.filter(Number.isFinite) : [],
         };
     }
+    const parts = sanitizeParts(data.sections);
+    if (parts.length) show.parts = parts;
     if (Array.isArray(data.cameraPath)) {
         const cp = sanitizeCameraPath(data.cameraPath);
         if (cp.length) show.cameraPath = cp;

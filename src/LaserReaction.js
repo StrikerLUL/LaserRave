@@ -10,6 +10,7 @@ export const REACTION_DEFAULTS = Object.freeze({
     laserVariety: 0.5,      // how often the look changes (0 = every 16 bars, 1 = every 4)
     laserDrumMoves: true,   // kick / snare move the beams a little
     laserCalmShare: true,   // calm parts use only every 2nd laser
+    laserChoreo: true,      // speed, height and size of the motion follow the song parts (src/LaserChoreo.js)
     laserRealistic: true,   // beams stay above the audience, no audio shake (src/LaserPhysics.js)
 });
 

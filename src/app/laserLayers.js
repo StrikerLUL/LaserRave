@@ -8,7 +8,7 @@ import { appState } from './state.js';
 import { laserObjects } from './lasers.js';
 import { getSyncTime } from './playback.js';
 import { getBeatInfo } from '../BeatSync.js';
-import { laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift, layerAim, poseRank } from '../LaserLayers.js';
+import { parseGroup, resolveGroup, laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift, layerAim, poseRank } from '../LaserLayers.js';
 import { laserPatternPose, laserPatternOpacity } from '../LaserPatterns.js';
 import { patternPose, isCustomPattern, findCustomPattern } from '../PatternEditor.js';
 
@@ -27,6 +27,19 @@ function rigPositions() {
         _rigKey = key;
     }
     return _xs;
+}
+
+let _ranks = new Int32Array(0), _ranksKey = '';
+const ALL = parseGroup('alle');
+/** Left → right rank of every laser in the rig (mirror partners are r and n-1-r). */
+export function rigRanks() {
+    const xs = rigPositions();
+    if (_ranksKey !== _rigKey || _ranks.length !== xs.length) {
+        _ranks = new Int32Array(xs.length);
+        resolveGroup(ALL, xs.length, xs).forEach((i, r) => { _ranks[i] = r; });
+        _ranksKey = _rigKey;
+    }
+    return _ranks;
 }
 
 /**

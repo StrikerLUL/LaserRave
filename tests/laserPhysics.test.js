@@ -78,8 +78,8 @@ test('show check: fast flashes flicker, beat flashes do not; old aim goes into t
     assert.equal(beat.flackern, 0);
     assert.ok(beat.aufMusik > 0.9, String(beat.aufMusik));
     assert.equal(beat.publikum, 0);
-    // sparkle: 2 flashes per beat, at 150 BPM 5 per second
-    const fast = checkShowRealism(gridMap(150), [{ time: 0, action: 'pattern', value: 'sparkle' }], { lasers: 16, fps: 60, sections });
+    // sparkle as it used to run: 2 flashes per beat, at 150 BPM 5 per second
+    const fast = checkShowRealism(gridMap(150), [{ time: 0, action: 'pattern', value: 'sparkle' }], { lasers: 16, fps: 60, sections, legacy: true });
     assert.ok(fast.flackern > 0.5, String(fast.flackern));
     const old = checkShowRealism(map, [{ time: 0, action: 'pattern', value: 'fan' }], { lasers: 16, fps: 60, sections, legacy: true });
     assert.ok(old.publikum > 0.5, String(old.publikum));

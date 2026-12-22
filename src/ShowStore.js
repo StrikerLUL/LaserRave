@@ -17,6 +17,16 @@ export function showKey(cacheKey) {
     return String(cacheKey || '').replace(/^v\d+:/, '');
 }
 
+/** Song parts of a show as { start, end, type, label }; unusable entries are dropped. */
+export function sanitizeParts(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter(p => p && Number.isFinite(p.start) && p.start >= 0 && typeof p.type === 'string')
+        .slice(0, 200)
+        .map(p => ({ start: p.start, ...(Number.isFinite(p.end) ? { end: p.end } : {}), type: p.type, ...(p.label ? { label: String(p.label).slice(0, 80) } : {}) }))
+        .sort((a, b) => a.start - b.start);
+}
+
 /** What gets stored for a song map; null when there is nothing user-made. */
 export function extractShow(map, name = '') {
     if (!map) return null;
@@ -26,8 +36,10 @@ export function extractShow(map, name = '') {
         : null;
     const cameraPath = Array.isArray(map.cameraPath) && map.cameraPath.length ? map.cameraPath.map(k => ({ ...k })) : null;
     if (!cues.length && !grid && !cameraPath) return null;
+    const parts = sanitizeParts(map.showParts);
     const show = { name: name || map.fileName || '', cues, grid, savedAt: Date.now() };
     if (cameraPath) show.cameraPath = cameraPath;
+    if (parts.length) show.parts = parts;
     return show;
 }
 
@@ -36,6 +48,9 @@ export function applyShow(map, show) {
     if (!map || !show) return map;
     if (Array.isArray(show.cues)) map.cues = sanitizeCues(show.cues);
     if (Array.isArray(show.cameraPath)) map.cameraPath = sanitizeCameraPath(show.cameraPath);
+    // the show's own song parts steer the laser motion (src/LaserChoreo.js)
+    const parts = sanitizeParts(show.parts);
+    if (parts.length) map.showParts = parts; else delete map.showParts;
     if (show.grid && Array.isArray(show.grid.beats) && show.grid.beats.length > 1) {
         map.beats = show.grid.beats.map(b => ({ ...b }));
         if (show.grid.bpm) map.bpm = show.grid.bpm;

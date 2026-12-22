@@ -6,6 +6,11 @@
 /** Drop / climax looks. The first two stay scatter/strobe (old behaviour for drop 1 and 2). */
 export const DROP_POOL = ['scatter', 'strobe', 'random-hits', 'kick-snap', 'shutter', 'cascade', 'crown'];
 
+/** Drop looks without random jumps, for "Wie echte Laser" (same idea as ShowGenerator.POOLS). */
+export const REAL_DROP_POOL = ['kick-snap', 'xcross', 'crown', 'supernova', 'scissors', 'mirror-sweep', 'quasar-spin'];
+/** Looks a real rig cannot play: random jumps per beam, flicker, double bounce. */
+export const UNREAL = new Set(['scatter', 'random-hits', 'starburst', 'sparkle', 'rain', 'heartbeat']);
+
 /** Looks that are reserved for drops. */
 const DROP_ONLY = new Set(['strobe', 'scatter', 'random-hits']);
 
@@ -100,7 +105,13 @@ export function decidePattern(st, inp) {
       if (st.varTime >= sec) { st.variant++; st.varTime = 0; }
     }
   }
-  const pick = (pool, salt = 0) => pool[(st.variant + salt) % pool.length];
+  const realistic = !!inp.realistic; // "Wie echte Laser": only looks a real rig can play
+  const pick = (pool, salt = 0) => {
+    const real = realistic ? pool.filter(p => !UNREAL.has(p)) : pool;
+    const list = real.length ? real : ['wave-gate', 'helix', 'wave'];
+    return list[(st.variant + salt) % list.length];
+  };
+  const dropPool = realistic ? REAL_DROP_POOL : DROP_POOL;
 
   // Themes with two signature patterns alternate them per song section.
   const secAlt = section && section.id !== undefined ? section.id % 2 : 0;
@@ -158,7 +169,7 @@ export function decidePattern(st, inp) {
     // Alternate between scatter and strobe so every peak feels different
     // Use the section seed to pick one deterministically per drop section.
     const dropChoice = section ? section.id : 0;
-    wanted = pick(DROP_POOL, dropChoice);
+    wanted = pick(dropPool, dropChoice);
 
   } else if (buildUp > 0.60) {
     // ── INTENSE BUILD-UP  ───────────────────────────────────────────────
@@ -219,7 +230,7 @@ export function decidePattern(st, inp) {
       // Mixed / ambiguous → fall back to section baseline (offline analysis)
       // (strobe / scatter only belong to drops: in a normal part they looked wild)
       const base = section && section.pattern;
-      wanted = base && !DROP_ONLY.has(base) ? base : pick(['fan', 'wave', 'kick-snap', 'crown', 'helix']);
+      wanted = base && !DROP_ONLY.has(base) && !(realistic && UNREAL.has(base)) ? base : pick(['fan', 'wave', 'kick-snap', 'crown', 'helix']);
     }
   }
 
@@ -233,7 +244,7 @@ export function decidePattern(st, inp) {
     st.holdTimer        = st.MIN_HOLD_SEC;
     st.unwantedTime     = 0;
   };
-  if (isPeakDrop && wanted !== st.currentPattern && DROP_POOL.includes(wanted)) {
+  if (isPeakDrop && wanted !== st.currentPattern && dropPool.includes(wanted)) {
     st.candidatePattern = wanted;
     commit();
     return st.currentPattern;
