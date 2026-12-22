@@ -4,7 +4,10 @@
 
 import { CFG } from '../config.js';
 import * as THREE from 'three';
-import { computeFormationPositions } from '../utils/formations.js';
+import { getStagePlan } from '../stages/index.js';
+import { mountHeads, mountLasers } from '../stages/StageRig.js';
+import { STAGE_PRESETS } from '../StagePresets.js';
+import { customPlan } from '../StageLayouts.js';
 import { loadPatterns } from '../PatternEditor.js';
 import { SHADER_PATTERN_IDS } from '../LaserPatterns.js';
 import { laserVertexShader, laserFragmentShader } from '../shaders/laserShaders.js';
@@ -14,7 +17,7 @@ import {
     _col1, _white, dummy, globalGoboTexture, sectionLaserHues
 } from '../main.js';
 import { scene } from './scene.js';
-import { BEAM_HDR_SCALE, stageGroup } from './stageEnvironment.js';
+import { BEAM_HDR_SCALE, mhCoreOpacity, mhWashOpacity, setFormationTrusses, stageGroup } from './stageEnvironment.js';
 import { initLaserSpots } from './atmosphere.js';
 
 // ─────────────────────────────────────────────
@@ -126,7 +129,7 @@ function setupMovingHeadIM(count) {
     });
     appState.mhCoreIM = new THREE.InstancedMesh(coneGeo, getSharedMat('mhCore', () => new THREE.MeshBasicMaterial({
         color: 0xffffff,
-        transparent: true, opacity: (0.02 + CFG.hazeDensity * 0.06) * BEAM_HDR_SCALE,
+        transparent: true, opacity: mhCoreOpacity(CFG.hazeDensity),
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
         alphaMap: globalGoboTexture
     })), count);
@@ -139,7 +142,7 @@ function setupMovingHeadIM(count) {
     });
     appState.mhWashIM = new THREE.InstancedMesh(washGeo, getSharedMat('mhWash', () => new THREE.MeshBasicMaterial({
         color: 0xffffff,
-        transparent: true, opacity: (CFG.hazeDensity * 0.02) * BEAM_HDR_SCALE,
+        transparent: true, opacity: mhWashOpacity(CFG.hazeDensity),
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     })), count);
 
@@ -158,12 +161,27 @@ function setupMovingHeadIM(count) {
     appState.mhWashIM.instanceColor.needsUpdate = true;
 }
 
-// Moving-head truss layout: 3 rows of trusses at different depths/heights, filling full stage width.
-const MH_TRUSS_ROWS = [
-    { y: 19, z: -28, cols: 0.40 }, // top rear truss  – 40% of count
-    { y: 15, z: -22, cols: 0.35 }, // mid truss      – 35% of count
-    { y: 11, z: -16, cols: 0.25 }, // front truss    – 25% of count
-];
+/** Building plan of the current stage; own stages from the editor get a plan of their own parts. */
+function currentPlan() {
+    const key = CFG.stagePreset || 'openair';
+    if (key === 'custom') return customPlan(appState.compiledCustomLayout);
+    return getStagePlan(STAGE_PRESETS[key] ? key : 'openair');
+}
+
+/**
+ * Small rooms have a set number of lights. The number from the slider comes
+ * back on the next big stage (before, a visit to the basement left 2 lasers).
+ */
+const sliderCounts = { lasers: null, heads: null };
+function resolveCount(kind, asked, current, fixed) {
+    if (fixed) {
+        if (sliderCounts[kind] === null || asked !== current) sliderCounts[kind] = asked;
+        return fixed;
+    }
+    const n = asked === current && sliderCounts[kind] !== null ? sliderCounts[kind] : asked;
+    sliderCounts[kind] = null;
+    return n;
+}
 
 export function initMovingHeads(count = CFG.movingHeadCount) {
     // Dispose old proxies from scene
@@ -172,60 +190,17 @@ export function initMovingHeads(count = CFG.movingHeadCount) {
     if (!appState.movingHeadsEnabled) return;
 
     let mhSlots = [];
-    const presetKey = CFG.stagePreset || 'openair';
-
-    if (presetKey === 'custom' && appState.compiledCustomLayout && appState.compiledCustomLayout.movingHeads.length > 0) {
-        count = appState.compiledCustomLayout.movingHeads.length;
-        mhSlots = appState.compiledCustomLayout.movingHeads.map(mh => ({
-            x: mh.position.x,
-            y: mh.position.y,
-            z: mh.position.z
-        }));
-    } else if (presetKey === 'berghain') {
-        count = 6;
-        mhSlots = [
-            { x: -1.5, y: 4.8, z: -16 },
-            { x: 1.5, y: 4.8, z: -12 },
-            { x: -1.5, y: 4.8, z: -8 },
-            { x: 1.5, y: 4.8, z: -4 },
-            { x: -1.5, y: 4.8, z: 0 },
-            { x: 1.5, y: 4.8, z: 4 }
-        ];
-    } else if (presetKey === 'basement') {
-        count = 4;
-        mhSlots = [
-            { x: -3.0, y: 2.8, z: -2.0 },
-            { x: -1.0, y: 2.8, z: -2.0 },
-            { x: 1.0, y: 2.8, z: -2.0 },
-            { x: 3.0, y: 2.8, z: -2.0 }
-        ];
-    } else if (presetKey === 'arena') {
-        count = 16;
-        mhSlots = [];
-        for (let i = 0; i < 16; i++) {
-            const angle = ((i + 0.5) / 16) * Math.PI * 2;
-            mhSlots.push({
-                x: Math.cos(angle) * 18.0,
-                y: 20.0,
-                z: Math.sin(angle) * 18.0
-            });
-        }
+    const custom = CFG.stagePreset === 'custom' ? appState.compiledCustomLayout : null;
+    if (custom && custom.movingHeads.length > 0) {
+        count = resolveCount('heads', count, CFG.movingHeadCount, custom.movingHeads.length);
+        appState.mhScale = 1;
+        mhSlots = custom.movingHeads.map(mh => ({ x: mh.position.x, y: mh.position.y, z: mh.position.z }));
     } else {
-        let idx = 0;
-        MH_TRUSS_ROWS.forEach((row, ri) => {
-            const rowCount = ri < MH_TRUSS_ROWS.length - 1
-                ? Math.round(count * row.cols)
-                : count - idx;
-            const spacing = rowCount > 1 ? 120 / (rowCount - 1) : 0;
-
-            for (let c = 0; c < rowCount && idx < count; c++, idx++) {
-                mhSlots.push({
-                    x: -60 + c * (rowCount > 1 ? spacing : 0),
-                    y: row.y,
-                    z: row.z
-                });
-            }
-        });
+        const plan = currentPlan();
+        count = resolveCount('heads', count, CFG.movingHeadCount, plan.fixed && plan.fixed.heads.length);
+        const rig = mountHeads(plan, count);
+        appState.mhScale = rig.scale;
+        mhSlots = rig.slots;
     }
 
     CFG.movingHeadCount = count;
@@ -238,8 +213,8 @@ export function initMovingHeads(count = CFG.movingHeadCount) {
         scene.add(proxy);
 
         const hitbox = new THREE.Mesh(
-            new THREE.BoxGeometry(1.2, 1.5, 1.2),
-            new THREE.MeshBasicMaterial({ visible: false })
+            getSharedGeo('mhHitbox', () => new THREE.BoxGeometry(1.2, 1.5, 1.2)),
+            getSharedMat('hitbox', () => new THREE.MeshBasicMaterial({ visible: false }))
         );
         hitbox.userData.isProjectorHitbox = true;
         hitbox.userData.isMovingHead = true;
@@ -277,11 +252,10 @@ export function setupShaderAttributes(im, count) {
     const aStaticColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
     const aInstanceID = new THREE.InstancedBufferAttribute(new Float32Array(count), 1);
     
-    const slots = computeFormationPositions(count, CFG.formation);
     const cols  = CFG.themes[CFG.theme] || [0x00ffff, 0xff00ff, 0x00ff88];
     
     for (let i = 0; i < count; i++) {
-        const s = (laserObjects && laserObjects[i]) ? laserObjects[i] : (slots[i] || { baseYaw: 0 });
+        const s = (laserObjects && laserObjects[i]) ? laserObjects[i] : { baseYaw: 0 };
         aBaseYaw.setX(i, s.baseYaw || 0);
         aSectionLaserHue.setX(i, (i * 360 / Math.max(count, 1)) % 360);
         if (s.color) {
@@ -539,12 +513,12 @@ export function initLasers(count = CFG.laserCount) {
     laserObjects.forEach(l => scene.remove(l.proxy));
     laserObjects.length = 0;
 
-    let slots = [];
-    const presetKey = CFG.stagePreset || 'openair';
-
-    if (presetKey === 'custom' && appState.compiledCustomLayout && appState.compiledCustomLayout.lasers.length > 0) {
-        count = appState.compiledCustomLayout.lasers.length;
-        slots = appState.compiledCustomLayout.lasers.map(l => ({
+    let slots = [], trusses = [];
+    const custom = CFG.stagePreset === 'custom' ? appState.compiledCustomLayout : null;
+    let bodyScale = 1;
+    if (custom && custom.lasers.length > 0) {
+        count = resolveCount('lasers', count, CFG.laserCount, custom.lasers.length);
+        slots = custom.lasers.map(l => ({
             x: l.position.x,
             y: l.position.y,
             z: l.position.z,
@@ -553,37 +527,13 @@ export function initLasers(count = CFG.laserCount) {
             wallNorm: { x: 0, y: 0, z: 1 },
             color: l.properties?.color
         }));
-    } else if (presetKey === 'berghain') {
-        count = 4;
-        slots = [
-            { x: -6, y: 4.8, z: -12, baseYaw: 0, zone: 'center', wallNorm: { x: 0, y: 0, z: 1 } },
-            { x: 6, y: 4.8, z: -12, baseYaw: 0, zone: 'center', wallNorm: { x: 0, y: 0, z: 1 } },
-            { x: -6, y: 4.8, z: -2, baseYaw: 0, zone: 'center', wallNorm: { x: 0, y: 0, z: 1 } },
-            { x: 6, y: 4.8, z: -2, baseYaw: 0, zone: 'center', wallNorm: { x: 0, y: 0, z: 1 } }
-        ];
-    } else if (presetKey === 'basement') {
-        count = 2;
-        slots = [
-            { x: -2.5, y: 2.8, z: -3.0, baseYaw: 0, zone: 'center', wallNorm: { x: 0, y: 0, z: 1 } },
-            { x: 2.5, y: 2.8, z: -3.0, baseYaw: 0, zone: 'center', wallNorm: { x: 0, y: 0, z: 1 } }
-        ];
-    } else if (presetKey === 'arena') {
-        count = 16;
-        slots = [];
-        for (let i = 0; i < 16; i++) {
-            const angle = (i / 16) * Math.PI * 2;
-            slots.push({
-                x: Math.cos(angle) * 18.0,
-                y: 20.0,
-                z: Math.sin(angle) * 18.0,
-                baseYaw: angle + Math.PI,
-                zone: 'center',
-                wallNorm: { x: -Math.cos(angle), y: 0, z: -Math.sin(angle) }
-            });
-        }
     } else {
-        slots = computeFormationPositions(count, CFG.formation);
+        const plan = currentPlan();
+        count = resolveCount('lasers', count, CFG.laserCount, plan.fixed && plan.fixed.lasers.length);
+        ({ slots, scale: bodyScale, trusses } = mountLasers(plan, count, CFG.formation));
     }
+    appState.laserBodyScale = bodyScale;
+    setFormationTrusses(trusses);
 
     CFG.laserCount = count;
     setupLaserIM(count);
@@ -597,8 +547,8 @@ export function initLasers(count = CFG.laserCount) {
         scene.add(proxy);
 
         const hitbox = new THREE.Mesh(
-            new THREE.BoxGeometry(0.8, 0.8, 0.8),
-            new THREE.MeshBasicMaterial({ visible: false })
+            getSharedGeo('laserHitbox', () => new THREE.BoxGeometry(0.8, 0.8, 0.8)),
+            getSharedMat('hitbox', () => new THREE.MeshBasicMaterial({ visible: false }))
         );
         hitbox.userData.isProjectorHitbox = true;
         hitbox.userData.isMovingHead = false;
@@ -633,9 +583,11 @@ export function initLasers(count = CFG.laserCount) {
 
         dummy.position.copy(proxy.position);
         dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.setScalar(bodyScale);
         dummy.updateMatrix();
         appState.laserBodyIM.setMatrixAt(i, dummy.matrix);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
         appState.laserCoreIM.setMatrixAt(i, dummy.matrix);
         appState.laserTubeIM.setMatrixAt(i, dummy.matrix);
     }

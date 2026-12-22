@@ -13,6 +13,7 @@ export const EXTRAS_DEFAULTS = {
     lasersOn: true,
     hazeOn: true,
     screensOn: true,
+    stageWash: true,     // Scheinwerfer auf Mauern, Türme, Palmen … in der Show-Farbe
     discoBall: false,
     discoLevel: 1,
     phoneLights: true,
@@ -297,14 +298,19 @@ export function discoLevel(part) {
     }
 }
 
-/** Disco ball position for a stage (above the front of the crowd, under the ceiling). */
+/**
+ * Disco ball for a stage: [x, y, z, size, cable length]. Above the front of the
+ * crowd; indoors the cable ends at the ceiling (or at a roof beam).
+ */
 export function discoBallPosition(presetKey) {
     switch (presetKey) {
-        case 'berghain': return [0, 4.1, 2];
-        case 'basement': return [0, 2.55, 0];
-        case 'arena': return [0, 17, 0];
-        case 'ledtunnel': return [0, 9, 8];
-        default: return [0, 13, 12];
+        case 'berghain': return [0, 3.75, 2, 0.75, 0.45];
+        case 'basement': return [0, 2.62, 0.75, 0.4, 0.16];
+        case 'arena': return [0, 18, 0, 1.4, 6.2];
+        case 'ledtunnel': return [0, 12, 8, 1, 14];
+        case 'warehouse': return [0, 8.8, 2, 1.2, 2.8];
+        case 'cathedral': return [0, 14, 7.6, 1.5, 9.8];
+        default: return [0, 14, 12, 1, 14];
     }
 }
 
@@ -324,4 +330,11 @@ export function snapToBeat(t, beats) {
     }
     const a = beats[Math.max(0, lo - 1)].time, b = beats[lo].time;
     return Math.abs(a - t) <= Math.abs(b - t) ? a : b;
+}
+
+// ── Scenery light (features/stageWash.js) ───────────────────────────────────
+/** Brightness of the floodlights on the scenery for one light cue (see FloorLightShow.js). */
+export function stageWashLevel(cue) {
+    const base = { idle: 0.6, silent: 0.12, calm: 0.45, groove: 0.7, build: 0.6, drop: 1 }[cue.part] ?? 0.6;
+    return base * (0.8 + 0.2 * cue.energy) * cue.master;
 }

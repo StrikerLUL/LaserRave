@@ -10,7 +10,7 @@ import { appState } from './state.js';
 import { dummy, globalFlareTexture, sectionLaserHues } from '../main.js';
 import { scene, syncScreenFxStyles } from './scene.js';
 import {
-    BEAM_HDR_SCALE, ledCanvas, ledCtx, ledParticles, ledPattern, ledTexture
+    BEAM_HDR_SCALE, ledCanvas, ledCtx, ledParticles, ledPattern, ledTexture, mhCoreOpacity, mhWashOpacity
 } from './stageEnvironment.js';
 import {
     confettiParticles, fogParticles, laserObjects, laserUniforms, setupShaderAttributes
@@ -144,10 +144,10 @@ export function createHaze() {
         appState.laserTubeIM.material.opacity = (CFG.hazeDensity * 0.15) * BEAM_HDR_SCALE;
     }
     if (typeof appState.mhCoreIM !== 'undefined' && appState.mhCoreIM) {
-        appState.mhCoreIM.material.opacity = (0.02 + CFG.hazeDensity * 0.06) * BEAM_HDR_SCALE;
+        appState.mhCoreIM.material.opacity = mhCoreOpacity(CFG.hazeDensity);
     }
     if (typeof appState.mhWashIM !== 'undefined' && appState.mhWashIM) {
-        appState.mhWashIM.material.opacity = (CFG.hazeDensity * 0.02) * BEAM_HDR_SCALE;
+        appState.mhWashIM.material.opacity = mhWashOpacity(CFG.hazeDensity);
     }
 }
 

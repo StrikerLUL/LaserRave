@@ -33,7 +33,7 @@ import { setupUiBindings } from './app/uiBindings.js';
 import { fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
 import { setupBeamControls } from './app/beamControls.js';
 import {
-    beatCrossing, getDropTimes, liveTempo, showOverride, setupTimeline
+    beatCrossing, floorLightColor, getDropTimes, liveTempo, showOverride, setupTimeline
 } from './app/timeline.js';
 import { setupLaserAnimation } from './app/laserAnimation.js';
 import { setupFrameUpdates } from './app/frameUpdates.js';
@@ -283,6 +283,8 @@ function localBpm() {
 }
 
 const appHost = {
+  /** colour of the non-laser lights (cue, laser or theme colour), written to `target` */
+  lightColor: (target, i = 0) => floorLightColor(i, 1, 0, target),
   CFG, midiManager, scene, renderer,
   pyro: {
     /** auto = by a cue: does nothing when the user switched the pyro off */

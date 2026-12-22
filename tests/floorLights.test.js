@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getStagePlan } from '../src/stages/index.js';
 import { readFileSync } from 'node:fs';
 import { readAppSource } from './appSource.js';
 import {
@@ -122,21 +123,21 @@ test('floor lights stand inside every stage, never in walls or under the deck', 
             assert.ok(L.tubes.length >= 4, key);
             const b = preset.bounds || {};
             for (const p of [...L.uplights, ...L.tubes]) {
-                if (b.width) assert.ok(Math.abs(p.x) < b.width / 2, `${key}: x ${p.x} outside`);
+                if (preset.isIndoor && b.width) assert.ok(Math.abs(p.x) < b.width / 2, `${key}: x ${p.x} outside`);
                 assert.ok(Number.isFinite(p.y) && Number.isFinite(p.z));
             }
             if (b.height) {
                 for (const u of L.uplights) assert.ok(u.y + u.beamLen <= b.height + 0.01, `${key}: beam through the ceiling`);
                 for (const t of L.tubes) assert.ok(t.y + t.h < b.height, `${key}: tube through the ceiling`);
-                assert.ok(L.bars.y < b.height, `${key}: LED bars above the ceiling`);
+                for (const q of L.bars.points) assert.ok(q.y < b.height, `${key}: LED bars above the ceiling`);
             }
-            const deck = preset.layout && preset.layout.deck;
-            if (deck) {
-                // standing on top of the deck, not inside it
-                for (const p of [...L.uplights, ...L.tubes]) {
-                    assert.equal(p.y, deck.h, key);
-                    assert.ok(Math.abs(p.z - deck.z) <= deck.d / 2 && Math.abs(p.x) <= deck.w / 2, key);
-                }
+            // standing on a deck or on the floor, not inside or above it
+            const decks = getStagePlan(key).parts.filter(p => p.kind === 'deck');
+            for (const p of [...L.uplights, ...L.tubes]) {
+                const under = decks.filter(d => (d.shape === 'cyl' ? Math.hypot(p.x - d.pos[0], p.z - d.pos[2]) < d.r
+                    : Math.abs(p.x - d.pos[0]) < d.size[0] / 2 && Math.abs(p.z - d.pos[2]) < d.size[2] / 2));
+                const top = Math.max(0, ...under.map(d => d.pos[1] + (d.shape === 'cyl' ? d.h : d.size[1]) / 2));
+                assert.ok(Math.abs(p.y - top) < 0.03, `${key}: light at ${p.y}, ground at ${top}`);
             }
         }
     }

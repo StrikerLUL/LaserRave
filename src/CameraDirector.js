@@ -34,9 +34,9 @@ export const CAMERA_RULES = {
  */
 const BOUNDS = {
     openair:  { minX: -45, maxX: 45, minY: 1.2, maxY: 22, minZ: -4,  maxZ: 60, focus: { x: 0, y: 5, z: -15 }, scale: 1 },
-    berghain: { minX: -13, maxX: 13, minY: 1.2, maxY: 4.3, minZ: -8, maxZ: 9,  focus: { x: 0, y: 2.5, z: -15 }, scale: 0.3 },
-    basement: { minX: -3.3, maxX: 3.3, minY: 1.2, maxY: 2.6, minZ: -1.8, maxZ: 3.5, focus: { x: 0, y: 1.6, z: -3.8 }, scale: 0.08 },
-    arena:    { minX: -50, maxX: 50, minY: 1.2, maxY: 17, minZ: -50, maxZ: 50, ring: { x: 0, z: 0, minR: 14 }, focus: { x: 0, y: 4, z: 0 }, scale: 0.9 },
+    berghain: { minX: -10.5, maxX: 10.5, minY: 1.2, maxY: 3, minZ: -6, maxZ: 9,  focus: { x: 0, y: 2.5, z: -15 }, scale: 0.3 },
+    basement: { minX: -3.1, maxX: 3.1, minY: 1.2, maxY: 2, minZ: -1, maxZ: 3.5, focus: { x: 0, y: 1.6, z: -3.8 }, scale: 0.08 },
+    arena:    { minX: -50, maxX: 50, minY: 1.2, maxY: 17, minZ: -50, maxZ: 50, ring: { x: 0, z: 0, minR: 21 }, focus: { x: 0, y: 4, z: 0 }, scale: 0.9 },
     small:    { minX: -30, maxX: 30, minY: 1.2, maxY: 16, minZ: -2,  maxZ: 40, focus: { x: 0, y: 3, z: -11 }, scale: 0.6 },
 };
 

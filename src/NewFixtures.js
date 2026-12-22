@@ -60,7 +60,11 @@ export class FixtureManager {
     /** Re-places everything for a stage (getFloorRigLayout from src/StageLayouts.js). */
     applyLayout(layout) {
         if (!layout) return;
-        this.layout = { bars: layout.bars || this.layout.bars, ceiling: layout.ceiling ?? null };
+        // bars / blinders / kinetic balls bring exact positions: each one hangs below a truss
+        this.layout = {
+            bars: layout.bars || this.layout.bars, blinders: layout.blinders || null,
+            kinetic: layout.kinetic || null, ceiling: layout.ceiling ?? null,
+        };
         this.initAll();
     }
 
@@ -68,17 +72,18 @@ export class FixtureManager {
         this.ledBarObjects.forEach(lb => { this.scene.remove(lb.group); lb.beamMat.dispose(); lb.mat.dispose(); });
         this.ledBarObjects.length = 0;
 
-        const { y, z, halfW, count } = this.layout.bars;
-        const barW = Math.min(4, (halfW * 2) / Math.max(1, count) * 0.6);
+        const { y: rowY, z: rowZ, halfW, count: n, points, width } = this.layout.bars;
+        const barW = width || Math.min(4, (halfW * 2) / Math.max(1, n) * 0.6);
+        const spots = points || Array.from({ length: n }, (_, i) => ({ x: n > 1 ? -halfW + (i / (n - 1)) * halfW * 2 : 0, y: rowY, z: rowZ, ry: 0 }));
         const geo = new THREE.BoxGeometry(barW, 0.3, 0.3);
         // the light sheet ends at the floor instead of 20 m below it
-        const len = y * 1.05;
+        const len = Math.max(1.2, rowY * 1.05);
         const beamGeo = new THREE.PlaneGeometry(barW * 1.2, len);
         beamGeo.translate(0, -len / 2, 0);
-        for (let i = 0; i < count; i++) {
-            const x = count > 1 ? -halfW + (i / (count - 1)) * halfW * 2 : 0;
+        for (const { x, y, z, ry = 0 } of spots) {
             const group = new THREE.Group();
             group.position.set(x, y, z);
+            group.rotation.set(0, ry, 0, 'YXZ');
 
             const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x000000, roughness: 0.2 });
             group.add(new THREE.Mesh(geo, mat));
@@ -88,7 +93,7 @@ export class FixtureManager {
             group.add(beam);
 
             this.scene.add(group);
-            this.ledBarObjects.push({ group, mat, beamMat, startX: x, level: 0 });
+            this.ledBarObjects.push({ group, beam, mat, beamMat, startX: x, level: 0 });
         }
     }
 
@@ -98,15 +103,13 @@ export class FixtureManager {
 
         const ceil = this.layout.ceiling;
         const low = ceil !== null && ceil < 8;
-        const count = 4;
-        const geo = new THREE.BoxGeometry(low ? 2.0 : 4.0, low ? 1.0 : 2.0, 0.5);
-        const y = low ? ceil - 0.8 : 7;
-        const half = Math.min(18, this.layout.bars.halfW * 0.7);
-        for (let i = 0; i < count; i++) {
-            const x = -half + (i / (count - 1)) * half * 2;
+        const set = this.layout.blinders || { w: 2.4, h: 1.2, points: [-12, -4, 4, 12].map(x => ({ x, y: 7, z: -6, ry: 0 })) };
+        const geo = new THREE.BoxGeometry(set.w, set.h, 0.5);
+        for (const { x, y, z, ry = 0 } of set.points) {
             const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.1 });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x, y, low ? this.layout.bars.z - 2 : -6);
+            mesh.position.set(x, y, z);
+            mesh.rotation.y = ry;
 
             // Real light source to illuminate stage
             const light = new THREE.PointLight(0xffffff, 0, 150, 1.5);
@@ -128,27 +131,27 @@ export class FixtureManager {
     }
 
     initKineticLights() {
-        this.kineticLightObjects.forEach(kl => this.scene.remove(kl.mesh));
+        this.kineticLightObjects.forEach(kl => { this.scene.remove(kl.mesh); this.scene.remove(kl.cable); });
         this.kineticLightObjects.length = 0;
 
-        const ceil = this.layout.ceiling;
-        // kinetic balls hang 12 m high; in low rooms right under the ceiling, with less travel
-        const baseY = ceil !== null ? Math.min(12, ceil - 1.0) : 12;
-        const travel = ceil !== null ? Math.min(4, Math.max(0.3, (ceil - 1.5) / 3)) : 4;
-        const half = Math.min(25, this.layout.bars.halfW);
-        const count = ceil !== null && ceil < 4 ? 8 : 20;
-        const r = ceil !== null && ceil < 4 ? 0.25 : 0.8;
-        const geo = new THREE.SphereGeometry(r, 16, 16);
-        for (let i = 0; i < count; i++) {
-            const x = -half + (i / (count - 1)) * half * 2;
-            // deterministic spread in z (was random: every reload looked different)
-            const z = this.layout.bars.z - 5 + ((i * 7) % 11) / 10 * 10 * Math.min(1, half / 20);
+        const k = this.layout.kinetic || {
+            points: Array.from({ length: 16 }, (_, i) => ({ x: -22.5 + i * 3, z: -9 })), topY: 16, baseY: 12.6, travel: 2.5, r: 0.6,
+        };
+        const geo = new THREE.SphereGeometry(k.r, 16, 16);
+        // unit cable hanging down from its top end, stretched to the ball every frame
+        const cableGeo = new THREE.CylinderGeometry(0.02, 0.02, 1, 4).translate(0, -0.5, 0);
+        const cableMat = this._cableMat || (this._cableMat = new THREE.MeshBasicMaterial({ color: 0x1c1c22 }));
+        k.points.forEach(({ x, z }, i) => {
             const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x000000 });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x, baseY, z);
+            mesh.position.set(x, k.baseY, z);
             this.scene.add(mesh);
-            this.kineticLightObjects.push({ mesh, mat, baseX: x, baseZ: z, baseY, travel, startOffset: i * 0.4 });
-        }
+            const cable = new THREE.Mesh(cableGeo, cableMat);
+            cable.position.set(x, k.topY, z);
+            cable.scale.y = k.topY - k.baseY;
+            this.scene.add(cable);
+            this.kineticLightObjects.push({ mesh, cable, mat, baseX: x, baseZ: z, baseY: k.baseY, topY: k.topY, travel: k.travel, startOffset: i * 0.4 });
+        });
     }
 
     update(state) {
@@ -176,7 +179,8 @@ export class FixtureManager {
                 const swing = cue.part === 'drop' ? Math.sin(TAU * cue.bar * 0.5 + i * 0.6) * 0.35
                     : cue.part === 'idle' ? 0.15 : Math.sin(TAU * cue.bar * 0.25 + i * 0.4) * 0.2;
                 lb.group.rotation.x += (swing - lb.group.rotation.x) * kMove;
-                lb.group.rotation.z += (f.pan * 0.8 - lb.group.rotation.z) * kMove;
+                // only the light fans out sideways: the bar itself is clamped to its truss
+                lb.beam.rotation.z += (f.pan * 0.8 - lb.beam.rotation.z) * kMove;
 
                 colorAt(i + 1, n, f.hueShift, col);
                 lb.mat.color.copy(col);
@@ -230,12 +234,13 @@ export class FixtureManager {
             const n = this.kineticLightObjects.length;
 
             this.kineticLightObjects.forEach((kl, i) => {
-                kl.mesh.visible = isEnabled;
+                kl.mesh.visible = kl.cable.visible = isEnabled;
                 if (!isEnabled) return;
 
                 // a wave that runs through the row once every two bars, dips on the kick
                 const wave = Math.sin(TAU * cue.bar * 0.5 + kl.startOffset);
                 kl.mesh.position.y = kl.baseY + wave * kl.travel - cue.kick * kl.travel * 0.4;
+                kl.cable.scale.y = Math.max(0.05, kl.topY - kl.mesh.position.y);
 
                 let intensity = cue.part === 'idle' ? 0.5
                     : cue.part === 'silent' ? 0
