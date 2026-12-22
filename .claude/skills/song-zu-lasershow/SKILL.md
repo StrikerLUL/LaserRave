@@ -12,7 +12,7 @@ Mit dem Nutzer Deutsch sprechen.
 ## 0. Vorbereitung
 
 1. LaserRave-Repo finden (Ordner mit `scripts/song-to-show.mjs`). Fehlt es: `git clone https://github.com/StrikerLUL/LaserRave` (nur Lesen nötig, kein `npm install` – die Skripte brauchen nur Node ≥ 18).
-2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js` `src/LaserLayers.js` (Einzel-Laser-Cues) oder `scripts/camera-for-show.mjs` (Kamerafahrt), ist das Repo zu alt: `git pull` auf `main`.
+2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js`, `src/LaserLayers.js` (Einzel-Laser-Cues) oder `scripts/camera-for-show.mjs` (Kamerafahrt), ist das Repo zu alt: `git pull` auf `main`.
 3. `ffmpeg -version` prüfen. Ohne ffmpeg gehen nur WAV-Dateien (16-bit PCM / 32-bit float); dann den Nutzer um eine WAV bitten oder ffmpeg installieren.
 4. Die Song-Datei hat bei Uploads oft keinen sinnvollen Namen: den echten Dateinamen mit `--name "Titel.mp3"` mitgeben (nur Anzeige, die Zuordnung in der App läuft über die Länge).
 
