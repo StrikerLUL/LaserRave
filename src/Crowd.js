@@ -83,38 +83,66 @@ export function makeCrowdMember(spot, baseColor, rand = Math.random) {
     };
 }
 
+/** One person from behind: head, neck, shoulders, body; arms down or up. */
 function drawSilhouette(up) {
     const c = document.createElement('canvas');
-    c.width = 128; c.height = 128;
+    c.width = 256; c.height = 256;
     const g = c.getContext('2d');
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(64, up ? 52 : 45, 18, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.moveTo(20, 128); g.quadraticCurveTo(64, up ? 75 : 68, 108, 128); g.fill();
+    g.scale(2, 2); // drawn on a 128 × 128 grid (1.9 m)
+    g.fillStyle = g.strokeStyle = '#ffffff';
+    g.lineCap = g.lineJoin = 'round';
+    const top = up ? 40 : 32; // people with their arms up are drawn a little lower
+    g.beginPath(); g.ellipse(64, top, 11, 13.5, 0, 0, Math.PI * 2); g.fill();
+    g.fillRect(58, top + 8, 12, 14);
+    g.beginPath();
+    g.moveTo(56, top + 17); g.quadraticCurveTo(38, top + 20, 35, top + 32);
+    g.lineTo(43, 128); g.lineTo(85, 128); g.lineTo(93, top + 32);
+    g.quadraticCurveTo(90, top + 20, 72, top + 17);
+    g.fill();
+    g.lineWidth = 10;
+    g.beginPath();
     if (up) {
-        g.beginPath(); g.lineWidth = 12; g.strokeStyle = '#ffffff'; g.lineCap = 'round';
-        g.moveTo(32, 98); g.lineTo(12, 22); g.moveTo(96, 98); g.lineTo(116, 22); g.stroke();
+        g.moveTo(41, top + 27); g.lineTo(29, top + 6); g.lineTo(33, 14);
+        g.moveTo(87, top + 27); g.lineTo(100, top + 8); g.lineTo(94, 12);
     } else {
-        g.beginPath(); g.arc(28, 92, 8, 0, Math.PI * 2); g.arc(100, 92, 8, 0, Math.PI * 2); g.fill();
+        g.moveTo(39, top + 30); g.lineTo(33, top + 56); g.lineTo(38, top + 78);
+        g.moveTo(89, top + 30); g.lineTo(95, top + 56); g.lineTo(90, top + 78);
     }
+    g.stroke();
     return new THREE.CanvasTexture(c);
 }
 
 /**
  * Lambert material whose instance colour is added as glow (emissive) instead
  * of tinting the diffuse colour. Real lights still light the dark base colour
- * and shadows fall on it.
+ * and shadows fall on it. The light of the show comes from behind, so it draws
+ * a bright edge on heads, shoulders and arms (uStageLight, see setStageLight).
  */
-function makeCrowdMaterial(tex) {
+function makeCrowdMaterial(tex, uniforms) {
     const m = new THREE.MeshLambertMaterial({
         map: tex, color: 0x3a3848, alphaTest: 0.5, side: THREE.DoubleSide,
     });
     m.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms);
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uStageZ;\nvarying float vNearStage;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+                vNearStage = 1.0;
+                #ifdef USE_INSTANCING
+                    vNearStage = clamp(1.25 - length(instanceMatrix[3].xz - vec2(0.0, uStageZ)) / 70.0, 0.35, 1.0);
+                #endif`);
         shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform vec3 uStageLight;\nvarying float vNearStage;')
             .replace('#include <color_fragment>', '')
-            .replace('#include <emissivemap_fragment>',
-                '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance += vColor * diffuseColor.a;\n#endif');
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+                #ifdef USE_INSTANCING_COLOR
+                    totalEmissiveRadiance += vColor * diffuseColor.a;
+                #endif
+                // blurred look at what is above this point: free air = lit edge, fades softly down the body
+                float above = 0.5 * (texture2D(map, vMapUv + vec2(0.0, 0.05), 3.0).a + texture2D(map, vMapUv + vec2(0.0, 0.12), 4.0).a);
+                totalEmissiveRadiance += uStageLight * vNearStage * (0.035 + 0.8 * (1.0 - above) * (1.0 - above)) * diffuseColor.a;`);
     };
-    m.customProgramCacheKey = () => 'laserrave-crowd';
+    m.customProgramCacheKey = () => 'laserrave-crowd-2';
     return m;
 }
 
@@ -126,6 +154,7 @@ export class CrowdInstances {
     constructor(scene, capacity = 256) {
         this.scene = scene;
         this.geo = new THREE.PlaneGeometry(1.9, 1.9);
+        this.stageLight = { uStageLight: { value: new THREE.Color(0, 0, 0) }, uStageZ: { value: -20 } };
         this.capacity = 0;
         this.down = null;
         this.up = null;
@@ -133,7 +162,7 @@ export class CrowdInstances {
     }
 
     _make(tex) {
-        const im = new THREE.InstancedMesh(this.geo, makeCrowdMaterial(tex), this.capacity);
+        const im = new THREE.InstancedMesh(this.geo, makeCrowdMaterial(tex, this.stageLight), this.capacity);
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3);
         im.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -179,6 +208,12 @@ export class CrowdInstances {
         this.down.instanceMatrix.needsUpdate = true; this.up.instanceMatrix.needsUpdate = true;
         this.down.instanceColor.needsUpdate = true; this.up.instanceColor.needsUpdate = true;
         return { down: nd, up: nu };
+    }
+
+    /** Light from the stage (or from the middle of the arena): colour and where it comes from. */
+    setStageLight(color, stageZ = -20) {
+        this.stageLight.uStageLight.value.copy(color);
+        this.stageLight.uStageZ.value = stageZ;
     }
 
     setVisible(v) { this.down.visible = v; this.up.visible = v; }

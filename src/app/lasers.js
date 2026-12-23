@@ -26,10 +26,6 @@ import { initLaserSpots } from './atmosphere.js';
 export const laserObjects = [];
 export const movingHeadObjects = [];
 export const crowdObjects = [];
-export const confettiParticles = [];
-let lastConfettiTime = 0;
-export const fogParticles = [];
-let lastFogDropTime = 0;
 
 export let activeBeams = [];
 // activeBeams is rebuilt from scratch every frame and read by the rain-reflection

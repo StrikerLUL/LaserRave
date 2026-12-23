@@ -22,7 +22,8 @@ export const GENRE_LABELS = {
  * cool / warm: colour names (src/Cues.js CUE_COLORS) for calm / loud parts.
  * strobeBeats: strobe length before a drop for [normal, wild] (ruhig: none).
  * led: LED-wall picture per part type (src/LedVisuals.js).
- * pyroSec: flame length; co2Every / pyroEvery: bars between extra hits in a drop (0 = only at its start).
+ * pyro: how often flames shoot inside a drop, 0 (every 4 bars) … 2 (every 2 bars and more), see PYRO_BARS in
+ * src/AutoShow.js; co2Every: bars between extra CO₂ hits in a drop (0 = only at its start).
  */
 export const GENRES = {
     techno: {
@@ -34,7 +35,7 @@ export const GENRES = {
         cool: ['blau', 'cyan', 'lila'], warm: ['rot', 'lila', 'blau', 'cyan'],
         strobeBeats: [3, 7],
         led: { intro: 'wellen', strophe: 'kacheln', break: 'plasma', buildup: 'tunnel', drop: 'kacheln', outro: 'wellen' },
-        pyroSec: 1, pyroEvery: 0, co2Every: 16,
+        pyro: 1, co2Every: 16,
     },
     house: {
         pools: {
@@ -44,7 +45,7 @@ export const GENRES = {
         cool: ['lila', 'blau', 'pink'], warm: ['pink', 'orange', 'gelb', 'lila'],
         strobeBeats: [3, 3],
         led: { intro: 'plasma', strophe: 'wellen', break: 'plasma', buildup: 'tunnel', drop: 'strahlen', outro: 'plasma' },
-        pyroSec: 2, pyroEvery: 0, co2Every: 0,
+        pyro: 0, co2Every: 0,
     },
     hardstyle: {
         pools: {
@@ -55,7 +56,7 @@ export const GENRES = {
         cool: ['cyan', 'blau', 'lila'], warm: ['rot', 'orange', 'gelb'],
         strobeBeats: [7, 15],
         led: { intro: 'plasma', strophe: 'wellen', break: 'wellen', buildup: 'tunnel', drop: 'strahlen', outro: 'plasma' },
-        pyroSec: 2, pyroEvery: 4, co2Every: 8,
+        pyro: 2, co2Every: 8,
     },
     dnb: {
         pools: {
@@ -66,7 +67,7 @@ export const GENRES = {
         cool: ['grün', 'cyan', 'blau'], warm: ['grün', 'gelb', 'rot', 'cyan'],
         strobeBeats: [3, 7],
         led: { intro: 'wellen', strophe: 'kacheln', break: 'wellen', buildup: 'tunnel', drop: 'kacheln', outro: 'wellen' },
-        pyroSec: 1, pyroEvery: 8, co2Every: 8,
+        pyro: 1, co2Every: 8,
     },
     pop: {
         pools: {
@@ -78,7 +79,7 @@ export const GENRES = {
         cool: ['blau', 'lila', 'cyan', 'pink'], warm: ['pink', 'gelb', 'orange', 'lila', 'cyan'],
         strobeBeats: [0, 3],
         led: { intro: 'plasma', strophe: 'wellen', break: 'plasma', buildup: 'tunnel', drop: 'strahlen', outro: 'plasma' },
-        pyroSec: 2, pyroEvery: 0, co2Every: 0,
+        pyro: 0, co2Every: 0,
     },
 };
 

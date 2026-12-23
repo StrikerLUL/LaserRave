@@ -30,7 +30,10 @@ export const HOOKS = {
     ledOverlay: 'call: (ctx2d, w, h, dt) to draw on top of the LED-wall picture, before the LED-grid mask',
     ledPicture: 'first: (ctx2d, w, h, {dt, energy, bass, mid, high, isPeakDrop, hues}) → true when the feature drew the LED-wall picture (instead of the built-in bars and ring)',
     ledOwnColors: 'first: () → true while the LED-wall picture brings its own colours (no theme tint on the screen material)',
-    cueFired: 'call: (cue) when the playhead passes a cue (not drop cues): effect cues pyro / co2 / fireworks',
+    cueFired: 'call: (cue) when the playhead passes a cue (not drop cues)',
+    effectsStop: 'call: NOT-AUS was pressed: everything that burns, flies or makes a noise stops at once',
+    exportSound: 'call: (offlineCtx, {start, end}) before a video export: schedule the sound of the effects between start and end (song time) in the context',
+    crowdGlow: 'call: (rgb) add the light of flames / fireworks to the light on the crowd',
     ledHold: 'first: () → true while the LED walls show text that must stay readable (no dimming, no tint)',
     flashGuard: 'first: () → {filter(on, tSec), allow(tSec)} to limit strobe/blinder flashes, or null',
 };

@@ -11,9 +11,9 @@ import {
     camera, glBloomPass, glComposer, rebuildPostChain, renderer, syncScreenFxStyles
 } from './scene.js';
 import { buildStageEnvironment } from './stageEnvironment.js';
-import { firePyro, initPyroSystems, setPyroByUser } from './pyro.js';
+import { initPyroSystems } from './pyro.js';
 import { initLasers, initMovingHeads } from './lasers.js';
-import { triggerFogJet } from './atmosphere.js';
+import { fireCo2 } from './stageEffects.js';
 import { features, getPlaybackTime, initAudioContext } from './playback.js';
 import { loadAudio } from './songAnalysis.js';
 import { togglePlay } from './transport.js';
@@ -93,18 +93,14 @@ export function handleRemoteCommand(action, value) {
         case 'drop':
             appState.manualDropUntil = performance.now() + (appState.songMap && appState.songMap.bpm ? 60000 / appState.songMap.bpm * 8 : 3500);
             beatState.flashDecay = 1.0;
-            triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
-            triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
             break;
         case 'blackout': showOverride.blackout = !!value; break;
         case 'panic': { const p = features.get('panic'); if (p && p.toggle) p.toggle(); break; }
         case 'strobe': showOverride.strobe = !!value; break;
         case 'color': showOverride.hue = (value === null || value === 'auto') ? null : (((+value % 360) + 360) % 360); break;
         case 'pyro': {
-            setPyroByUser(true); // fired by hand
-            triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4);
-            triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4);
-            firePyro(1.5); // the remote button only switched pyro on before, nothing fired
+            fireCo2(true);
+            features.get('cue-effects')?.fire({ pyro: 1.2 }); // with sound; the remote button only switched pyro on before
             break;
         }
         case 'playpause': togglePlay(); break;

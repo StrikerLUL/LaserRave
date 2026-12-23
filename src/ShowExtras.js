@@ -28,6 +28,13 @@ export const EXTRAS_DEFAULTS = {
     fwVolume: 0.8,       // Lautstärke (0 = stumm)
     fwStyle: 'mix',      // src/Fireworks.js SHELL_TYPES or 'mix'
     fwColors: 'bunt',    // src/Fireworks.js PALETTES
+    pyroIntensity: 1,    // Stärke der Flammen (0 = aus)
+    pyroFlames: true,
+    pyroSparks: true,
+    pyroVolume: 0.6,     // Lautstärke der Flammen (0 = stumm)
+    confettiDrop: true,  // Konfetti beim Drop
+    windX: 0,
+    windY: 0,
     sky: true,
     skyMode: 'set',
     ledTitle: true,
@@ -337,4 +344,11 @@ export function snapToBeat(t, beats) {
 export function stageWashLevel(cue) {
     const base = { idle: 0.6, silent: 0.12, calm: 0.45, groove: 0.7, build: 0.6, drop: 1 }[cue.part] ?? 0.6;
     return base * (0.8 + 0.2 * cue.energy) * cue.master;
+}
+
+/** Light from the stage on the crowd for one light cue (features/crowdLight.js). */
+export function crowdLightLevel(cue) {
+    if (cue.strobe) return (cue.strobeOn ? 1.2 : 0.1) * cue.master;
+    const base = { idle: 0.22, silent: 0.06, calm: 0.22, groove: 0.42, build: 0.5, drop: 0.85 }[cue.part] ?? 0.3;
+    return base * (0.55 + 0.45 * cue.kick) * cue.master;
 }

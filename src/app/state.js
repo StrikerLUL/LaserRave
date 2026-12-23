@@ -32,8 +32,6 @@ export const appState = {
     // ── Pyrotechnik State ──
     pyroEnabled: false,
     pyroUserOff: false, // switched off by hand: drops and cues must not switch it on again
-    pyroFlameEnabled: true,
-    pyroSparkEnabled: true,
     pyroSystems: [], // array of PyroSystem instances
     lastSectionId: -1, // detect section changes
     phraseHueShift: 0, // extra palette rotation, +45° per loud 8-bar phrase
@@ -116,12 +114,6 @@ export const appState = {
     shadowFlagsDirty: true, // re-apply cast/receive flags after a stage or crowd rebuild
     compiledCustomLayout: null,
 
-    // ── from app/pyro.js ──
-    // Manual / test ignition: while > 0 (seconds) every pyro system fires at full
-    // power, independent of the music. Set by the "Zünden" button, the remote and
-    // when pyro gets switched on.
-    pyroFireTimer: 0,
-
     // ── from app/lasers.js ──
     movingHeadsEnabled: true,
     peakModeEnabled: true,
@@ -132,7 +124,6 @@ export const appState = {
     hazeMaterial: null,
     // New visually premium systems variables
     confettiIM: null,
-    autoConfettiEnabled: true, // "Auto Confetti (Drop)" checkbox
     fogIM: null,
     fogTexture: null,
     laserSpotsIM: null,

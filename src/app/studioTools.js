@@ -10,8 +10,8 @@ import { timelineData } from '../main.js';
 import {
     camera, photoModeManager, renderer, scene
 } from './scene.js';
-import { firePyro, setPyroByUser } from './pyro.js';
-import { getPlaybackTime } from './playback.js';
+import { setPyroByUser } from './pyro.js';
+import { features, getPlaybackTime } from './playback.js';
 import { togglePlay } from './transport.js';
 import { getInterpolatedValue, updateTimeline } from './timeline.js';
 import { animate } from './renderLoop.js';
@@ -124,26 +124,10 @@ export function setupStudioTools() {
     // ─────────────────────────────────────────────
     //  PYRO UI LISTENERS
     // ─────────────────────────────────────────────
-    CFG.pyroIntensity = 1.0;
-    CFG.windX = 0;
-    CFG.windY = 0;
+    // (strength, wind and the flames / sparks / confetti switches: src/features/pyroControls.js)
     document.getElementById('param-pyro').addEventListener('change', e => {
         setPyroByUser(e.target.checked);
-        if (e.target.checked) firePyro(1.0); // short test shot, so you see right away that it works
-    });
-    document.getElementById('param-pyro-flame').addEventListener('change', e => { appState.pyroFlameEnabled = e.target.checked; });
-    document.getElementById('param-pyro-spark').addEventListener('change', e => { appState.pyroSparkEnabled = e.target.checked; });
-    document.getElementById('param-pyro-intensity').addEventListener('input', e => {
-        CFG.pyroIntensity = +e.target.value / 100;
-        document.getElementById('val-pyro-intensity').textContent = e.target.value + '%';
-    });
-    document.getElementById('param-wind-x').addEventListener('input', e => {
-        CFG.windX = +e.target.value;
-        document.getElementById('val-wind-x').textContent = e.target.value;
-    });
-    document.getElementById('param-wind-y').addEventListener('input', e => {
-        CFG.windY = +e.target.value;
-        document.getElementById('val-wind-y').textContent = e.target.value;
+        if (e.target.checked) features.get('cue-effects')?.fire({ pyro: 0.8 }); // short test shot, so you see right away that it works
     });
     // ─────────────────────────────────────────────
     //  TIMELINE INTERACTION LOGIC

@@ -35,6 +35,7 @@
         <button class="palette-btn" data-type="laser">⚡ Laser</button>
         <button class="palette-btn" data-type="movinghead">💡 Moving Head</button>
         <button class="palette-btn" data-type="co2">💨 CO2 Jet</button>
+        <button class="palette-btn" data-type="flame">🔥 Flamme</button>
         <button class="palette-btn" data-type="uplight">🎇 Uplight</button>
       </div>
       <!-- Selected Fixture Inspector -->
@@ -545,6 +546,9 @@
             <select id="param-export-size" aria-label="Bildformat"></select>
             <select id="param-export-range" aria-label="Welcher Teil"></select>
             <select id="param-export-file" aria-label="Dateityp"></select>
+            <label class="toggle" title="Der Ton der Flammen und des Feuerwerks kommt mit ins Video, so laut wie bei „Lautstärke“ eingestellt">
+              <input type="checkbox" id="param-export-fx" checked> Flammen und Feuerwerk hören
+            </label>
             <p id="export-note" class="hint" role="status" hidden></p>
           </div>
           <div class="toggle-list">

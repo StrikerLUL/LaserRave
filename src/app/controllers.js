@@ -17,7 +17,7 @@ import { buildStageEnvironment } from './stageEnvironment.js';
 import { initPyroSystems } from './pyro.js';
 import { initLasers, initMovingHeads } from './lasers.js';
 import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
-import { triggerFogJet } from './atmosphere.js';
+import { fireCo2 } from './stageEffects.js';
 import { refreshLaserColors } from './playback.js';
 import { updateUndoButtons } from './editors.js';
 
@@ -158,8 +158,7 @@ const midiCallbacks = {
         appState.manualDropUntil = performance.now() + 3000;
     },
     co2Fire: () => {
-        triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
-        triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
+        fireCo2(true);
     },
     autoCamToggle: (state) => {
         appState.autoCamEnabled = (typeof state === 'boolean') ? state : !appState.autoCamEnabled;

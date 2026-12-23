@@ -2,7 +2,8 @@
 // Rocket whoosh / whistle at launch, a deep boom with a long open-air echo at
 // the burst, and crackling for glitter shells. Everything is synthesised from
 // noise and oscillators, so nothing has to be downloaded.
-// Goes straight to the speakers (not into the music analysis).
+// Goes straight to the speakers (not into the music analysis), or into the offline
+// context of the video export.
 
 export function createFireworksSound(getCtx) {
     let ctx = null, master = null, verb = null, noise = null, volume = 0.8;
@@ -72,6 +73,14 @@ export function createFireworksSound(getCtx) {
         setVolume(v) {
             volume = Math.max(0, v);
             if (master) master.gain.value = volume * 1.4;
+        },
+        /** Everything quiet at once (NOT-AUS, pause); later rockets sound again. */
+        silence() {
+            if (!master) return;
+            const old = master;
+            old.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
+            setTimeout(() => { try { old.disconnect(); } catch (_) { /* gone already */ } }, 500);
+            ctx = null; master = null; // built again with the next rocket
         },
         /** Launch at `delay` s: rising whoosh (and sometimes a whistle) lasting `rise` s. */
         launch(pan, rise, delay = 0, whistle = false) {

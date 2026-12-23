@@ -19,13 +19,14 @@ import {
     camera, controls, midiManager, refreshCameraZone, renderer, scene, setupScene
 } from './app/scene.js';
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
-import { allowAutoPyro, firePyro, setPyroByUser, setupPyro } from './app/pyro.js';
+import { allowAutoPyro, cancelPyro, firePyro, pyroSoundOf, setPyroByUser, setupPyro, stopPyro } from './app/pyro.js';
 import { crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
-import { setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
-import { setupAtmosphere, triggerFogJet } from './app/atmosphere.js';
+import { crowdInstances, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
+import { setupAtmosphere } from './app/atmosphere.js';
+import { fireCo2, fireConfetti, stopStageEffects } from './app/stageEffects.js';
 import {
     clearPlaylist, features, getBeatPhase, getPlaybackTime, getSyncTime, playNextSong,
-    playPlaylistItem, preparePlaylistItem, trimPlaylistMemory, updatePlaylistUI, setupPlayback
+    playPlaylistItem, preparePlaylistItem, trimPlaylistMemory, updatePlaylistUI, setupPlayback, showNow
 } from './app/playback.js';
 import { setupSongAnalysis } from './app/songAnalysis.js';
 import { liveInputActive, togglePlay } from './app/transport.js';
@@ -282,17 +283,24 @@ function localBpm() {
   return span > 0 ? 60 / span : (appState.songMap.bpm || 0);
 }
 
+let effectCtx = null;
 const appHost = {
   /** colour of the non-laser lights (cue, laser or theme colour), written to `target` */
   lightColor: (target, i = 0) => floorLightColor(i, 1, 0, target),
   CFG, midiManager, scene, renderer,
   pyro: {
-    /** auto = by a cue: does nothing when the user switched the pyro off */
-    fire: (seconds, { auto = false } = {}) => {
+    /** shot: seconds or { pattern, dur, span }. auto = by the song: returns false when the user switched the pyro off */
+    fire: (shot, { auto = false } = {}) => {
       if (!auto) setPyroByUser(true);
-      else if (!allowAutoPyro()) return;
-      firePyro(seconds);
+      else if (!allowAutoPyro()) return false;
+      firePyro(shot);
+      return true;
     },
+    cancel: cancelPyro,
+    userOff: () => appState.pyroUserOff,
+    soundOf: pyroSoundOf,
+    /** how strongly all flames burn right now, 0..1 */
+    glow: () => { const f = appState.pyroSystems.filter(p => p.type === 'flame'); return f.length ? f.reduce((a, p) => a + p.level, 0) / f.length : 0; },
     enabled: () => appState.pyroEnabled,
     count: () => appState.pyroSystems.length,
   },
@@ -302,18 +310,39 @@ const appHost = {
     output: dmxOut,
   },
   effects: {
-    co2: (big = false) => {
-      triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
-      triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
-      if (big) { triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4); triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4); }
-    },
+    co2: (big = false) => fireCo2(big),
+    confetti: amount => fireConfetti(amount),
+    clearJets: () => stopStageEffects({ jetsOnly: true }),
+    /** by hand, with sound: { pyro: seconds, co2, confetti } */
+    fire: opts => features.get('cue-effects')?.fire(opts),
+    /** true while NOT-AUS is on: nothing may fire */
+    blocked: () => !!features.first('forceBlackout'),
   },
+  /** light from the stage on the crowd (rgb, may be > 1); flames and fireworks add their glow */
+  crowdLight: color => {
+    if (!crowdInstances) return;
+    features.call('crowdGlow', color);
+    crowdInstances.setStageLight(color, CFG.stagePreset === 'arena' ? 0 : -20);
+  },
+  /** NOT-AUS: everything that burns, flies or sparkles goes out at once */
   stopEffects: () => {
+    stopPyro();
+    stopStageEffects();
+    features.call('effectsStop');
     showOverride.strobe = false;
     appState.cueState.strobe = false;
   },
   outputLatency: () => (appState.audioCtx ? getOutputLatency(appState.audioCtx) : 0),
-  audio: { ctx: () => appState.audioCtx },
+  audio: {
+    ctx: () => appState.audioCtx,
+    /** for flames and fireworks: also there before a song is loaded; null without Web Audio */
+    effectCtx: () => {
+      if (appState.audioCtx) return appState.audioCtx;
+      if (!effectCtx && typeof AudioContext !== 'undefined') effectCtx = new AudioContext();
+      if (effectCtx && effectCtx.state === 'suspended') effectCtx.resume().catch(() => {});
+      return effectCtx;
+    },
+  },
   canvas: () => renderer.domElement,
   offline: () => appState.isOfflineRendering, // a video is being exported
   lights: { ambient: ambientLight, sun: sunLight },
@@ -350,12 +379,16 @@ const appHost = {
     buffer: () => appState.audioBuffer,
     name: () => (appState.playlist[appState.playlistIndex] && appState.playlist[appState.playlistIndex].name) || (appState.songMap && appState.songMap.fileName) || '',
     playing: () => appState.playing,
+    /** the sound comes from the live input (microphone, tab), not from the loaded song */
+    live: () => liveInputActive,
     time: () => getPlaybackTime(),
     syncTime: () => getSyncTime(),
     position: () => (appState.playing ? getSyncTime() : appState.playbackStartOffset),
     beatPhase: () => getBeatPhase(),
     bpm: localBpm,
     dropTimes: () => getDropTimes(),
+    /** a drop fired by hand (MIDI, remote), found in the live input or set as a cue is running */
+    manualDrop: () => appState.playing && showNow() < appState.manualDropUntil,
     seek: t => seekTo(t),
     playAt: async t => { if (!appState.audioBuffer) return; appState.playbackStartOffset = Math.max(0, Math.min(t, appState.audioBuffer.duration - 0.1)); if (!appState.playing) await togglePlay(); },
     pause: async () => { if (appState.playing) await togglePlay(); },

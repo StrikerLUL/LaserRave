@@ -5,14 +5,14 @@ description: Programmiert aus einem Song (MP3/WAV/…) eine passende LaserRave-L
 
 # Song → LaserRave-Lasershow
 
-Ziel: Zu einem Song eine Show-Datei `<Song>.laserrave-show.json` schreiben. Der Nutzer lädt sie zusammen mit **genau derselben Audiodatei** in LaserRave (Studio → Cues → **„Song + Show laden“**, beide Dateien zusammen auswählen). Alle Cue-Zeiten sind Sekunden ab Dateianfang, das Beat-Raster reist mit – darum passt alles synchron. In derselben Datei steckt auch die **Kamerafahrt** zur Show.
+Ziel: Zu einem Song eine Show-Datei `<Song>.laserrave-show.json` schreiben. Der Nutzer lädt sie zusammen mit **genau derselben Audiodatei** in LaserRave (Studio → Cues → **„Song + Show laden“**, beide Dateien zusammen auswählen). Alle Cue-Zeiten sind Sekunden ab Dateianfang, das Beat-Raster reist mit – darum passt alles synchron. In derselben Datei stecken auch **Flammen, CO₂ und Feuerwerk** und die **Kamerafahrt** zur Show.
 
 Mit dem Nutzer Deutsch sprechen.
 
 ## 0. Vorbereitung
 
 1. LaserRave-Repo finden (Ordner mit `scripts/song-to-show.mjs`). Fehlt es: `git clone https://github.com/StrikerLUL/LaserRave` (nur Lesen nötig, kein `npm install` – die Skripte brauchen nur Node ≥ 18).
-2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js`, `src/LaserLayers.js` (Einzel-Laser-Cues) oder `scripts/camera-for-show.mjs` (Kamerafahrt), ist das Repo zu alt: `git pull` auf `main`.
+2. Fehlen `scripts/song-to-show.mjs`, `src/ShowFile.js`, `src/LaserLayers.js` (Einzel-Laser-Cues) `scripts/camera-for-show.mjs` (Kamerafahrt) oder `scripts/effects-for-show.mjs` (Flammen, CO₂, Feuerwerk), ist das Repo zu alt: `git pull` auf `main`.
 3. `ffmpeg -version` prüfen. Ohne ffmpeg gehen nur WAV-Dateien (16-bit PCM / 32-bit float); dann den Nutzer um eine WAV bitten oder ffmpeg installieren.
 4. Die Song-Datei hat bei Uploads oft keinen sinnvollen Namen: den echten Dateinamen mit `--name "Titel.mp3"` mitgeben (nur Anzeige, die Zuordnung in der App läuft über die Länge).
 
@@ -25,7 +25,7 @@ node scripts/song-to-show.mjs SONG --name "Titel.mp3" --bars --out OUT.laserrave
 Das macht dieselbe Analyse wie die App (Tempo, Beat-Raster, Takte, Intro/Strophe/Build-up/Drop/Break/Outro), schreibt einen ersten Entwurf und gibt aus:
 - **Takte**-Tabelle (eine Zeile pro Takt: Lautheit, Bass, Kick, Build-up, Teil laut Analyse),
 - **Teile** mit Taktnummer, Zeit und Länge, plus dieselben Teile als `--parts`-Text,
-- die **Cues** mit Zeit, Aktion, Wert und Notiz,
+- die **Cues** mit Zeit, Aktion, Wert und Notiz (auch Flammen, CO₂ und Feuerwerk, `--ohne-effekte` lässt sie weg),
 - die **Kamerafahrt**: jede Einstellung mit Zeit, Länge und Name.
 
 Stil: `ruhig` (keine Strobos, seltener Wechsel), `normal`, `wild` (längere Strobos vor Drops, Extra-Drop-Hits). Wünscht der Nutzer nichts, `normal` nehmen. `--seed n` gibt einen anderen Entwurf (andere Muster/Farben) bei gleicher Struktur.
@@ -67,7 +67,9 @@ Die Show-Datei ist normales JSON und darf direkt bearbeitet werden. Format:
 Cue-Aktionen:
 - `pattern` – Muster bis zum nächsten Muster-Cue. `value`: ein Mustername (unten) oder `"auto"` (Automatik übernimmt).
 - `color` – Farbe bis zum nächsten Farb-Cue. `value`: Farbton 0–360 oder `"auto"`. Menü-Farben: rot 0, orange 30, gelb 55, grün 120, cyan 180, blau 225, lila 275, pink 315.
-- `strobe` – Strobo für `beats` Beats (1–64). `blackout` – dunkel für `beats` Beats. `drop` – einmaliger Drop-Hit (Blitz, Effekte, Pyro wenn an).
+- `strobe` – Strobo für `beats` Beats (1–64). `blackout` – dunkel für `beats` Beats. `drop` – einmaliger Drop-Hit (Blitz, Konfetti; Flammen und CO₂, wenn die Show keine eigenen Cues dafür hat).
+- `pyro` – Flammen. `value`: `"stoss"` (kurzer Stoß), `"welle"` (links → rechts, 1 Takt), `"zurueck"` (rechts → links), `"innen"` (von außen nach innen), `"wechsel"` (links/rechts im Takt) oder Sekunden als Text (`"1"`, `"2"`; ab `"1"` sprühen auch die Funken am Pult). `co2` – weiße CO₂-Säulen, `"value": "gross"` = alle Düsen. `fireworks` – Feuerwerk, `"gross"` oder `"klein"`, nur auf Bühnen unter freiem Himmel; die ersten Raketen platzen genau auf der Cue-Zeit (sie starten von selbst früher).
+  - Sobald eine Show Cues einer Art hat, gelten nur diese. Ohne sie zündet die App bei jedem Drop von selbst.
 - `laser` – **einzelne Laser oder Gruppen eigens steuern**, über den `pattern`/`color`-Cues. `value` ist ein Objekt:
   ```json
   { "time": 61.9, "action": "laser", "value": { "lasers": "teil1/3", "hit": "kick", "color": "rot" } }
@@ -104,7 +106,14 @@ Regeln für eine gute Show:
 - **Einzel-Laser zur Musik:** jedem hörbaren Instrument eine eigene Gruppe geben (Regeln oben). Build-up: `chase` mit `mirror` immer schneller (`takt` → `beat` → `offbeat`). Ruhige Teile: wenige Laser (`aussen` mit `dim: 0`), Drops: alle Gruppen aktiv.
 - Gruppen-Looks pro 8-Takt-Phrase wechseln wie die Muster; vor jedem neuen Look `{ "lasers": "alle", "reset": true }` setzen.
 - `hit: kick` nur, wo die Takte-Tabelle wirklich Kick zeigt; sonst `beat` nehmen (sonst bleibt die Gruppe dunkel).
+- **Flammen und Feuerwerk:** 1 s Flammen genau auf jeden Drop, danach nur kurze Stöße auf der Takt-Eins (alle 2–4 Takte), dazwischen Pause: Feuer, das dauernd brennt, wirkt nicht. Nur in Drops, nicht in ruhigen Teilen. Feuerwerk nur beim stärksten Drop (höchstens noch `klein` bei einem zweiten). Zum Genre passend: harte Songs (Rock, Hardstyle) mehr Feuer (`--genre hardstyle`), Pop und House wenig.
 - Wünsche des Nutzers (Lieblingsfarben, „mehr Action im zweiten Drop“, Stelle X dunkel) gehen vor diesen Regeln.
+
+Alte Show-Datei ohne Flammen und Feuerwerk, oder Teile/Raster von Hand geändert: Effekte (neu) erzeugen. Das ersetzt nur die Cues `pyro`, `co2` und `fireworks` und macht die Kamerafahrt passend dazu neu (beim Feuerwerk ist der Himmel im Bild):
+
+```bash
+node scripts/effects-for-show.mjs OUT.laserrave-show.json SONG [--style ruhig|normal|wild] [--genre techno|house|hardstyle|dnb|pop]
+```
 
 ## 4. Kamerafahrt
 
@@ -156,6 +165,6 @@ Zeigt pro 4 Takte, wie viele Instrumente gleichzeitig auf den Lasern liegen und 
 ## 6. Abgeben
 
 - Datei als `<Songname>.laserrave-show.json` an den Nutzer geben (anhängen bzw. in den Projektordner legen).
-- Kurz auf Deutsch: Tempo, die Teile (Takt/Zeit → Teil → Look), Stil, die Kamerafahrt in einem Satz, und die Anleitung: **LaserRave → Studio → Cues → „Song + Show laden“ → Song-Datei und Show-Datei zusammen auswählen**. Die Show ist danach pro Song gespeichert; „Show-Datei speichern“ exportiert Änderungen aus der App wieder.
+- Kurz auf Deutsch: Tempo, die Teile (Takt/Zeit → Teil → Look), Stil, wo Flammen und Feuerwerk kommen, die Kamerafahrt in einem Satz, und die Anleitung: **LaserRave → Studio → Cues → „Song + Show laden“ → Song-Datei und Show-Datei zusammen auswählen**. Die Show ist danach pro Song gespeichert; „Show-Datei speichern“ exportiert Änderungen aus der App wieder.
 - Zur Kamera dazusagen: Die Kamerafahrt läuft nach dem Laden von selbst mit, auch im Video-Export und auf jeder Bühne. Wer die Kamera selbst bewegen will, schaltet unter dem Lade-Knopf **„Kamerafahrt der Show abspielen“** aus.
 - Wichtig dazusagen: Es muss **dieselbe Audiodatei** sein (gleicher Schnitt, gleiche Länge, ±1,5 s). Eine andere Version (Radio Edit, Extended Mix) braucht eine eigene Show.

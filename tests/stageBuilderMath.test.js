@@ -43,7 +43,7 @@ describe('Challenger 1 Re-verification Suite: 6 Targeted Adversarial Challenges'
             });
             assert.ok(result, 'Expected valid fallback layout');
             assert.strictEqual(result.name, 'Large Festival Template');
-            assert.strictEqual(result.fixtures.length, 8);
+            assert.strictEqual(result.fixtures.length, 10); // incl. 2 flame units
         });
 
         test('saveLayoutToStorage handles throwing storage.setItem (SecurityError / QuotaExceededError)', () => {

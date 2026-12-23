@@ -88,9 +88,15 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
             const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.8, 16), mat);
             group.add(mesh);
         } else if (type === 'co2') {
-            const mat = new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0x882200, emissiveIntensity: isGhost ? 0.2 : 0.5, opacity, transparent });
+            const mat = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, emissive: 0x446688, emissiveIntensity: isGhost ? 0.2 : 0.5, opacity, transparent });
             const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 0.6, 12), mat);
             group.add(mesh);
+        } else if (type === 'flame') {
+            const mat = new THREE.MeshStandardMaterial({ color: 0x33333a, metalness: 0.4, roughness: 0.6, opacity, transparent });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.7), mat);
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 10), new THREE.MeshBasicMaterial({ color: 0xff7a1a, opacity, transparent }));
+            tip.position.y = 0.6;
+            group.add(mesh, tip);
         } else if (type === 'uplight') {
             const mat = new THREE.MeshStandardMaterial({ color: 0xff00ff, emissive: 0x880088, emissiveIntensity: isGhost ? 0.2 : 0.5, opacity, transparent });
             const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 0.3, 12), mat);

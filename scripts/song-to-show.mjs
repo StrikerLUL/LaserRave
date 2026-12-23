@@ -3,7 +3,7 @@
 //   node scripts/song-to-show.mjs song.mp3 [--out show.laserrave-show.json]
 //        [--style ruhig|normal|wild] [--seed 7] [--no-grid] [--json]
 //        [--name "Song.mp3"] [--bars] [--parts "1:intro,17:strophe,33:buildup,41:drop,…"]
-//        [--ohne-einzeln] [--ohne-kamera]
+//        [--ohne-einzeln] [--ohne-effekte] [--ohne-kamera]
 //
 // --bars prints one line per bar (loudness, bass, kick, build-up) to check
 // where the drops really are. --parts replaces the automatic song parts
@@ -11,6 +11,10 @@
 // in --bars). --ohne-einzeln leaves out the "laser" cues (groups of lasers on
 // kick / snare / hi-hat, chases, waves; src/ShowLaserLayers.js) – then all
 // lasers only follow the shared pattern cues, like shows before Dec 2026.
+//
+// The show also gets flames, CO₂ and fireworks (cues "pyro", "co2",
+// "fireworks", src/AutoShow.js); --ohne-effekte leaves them out. After changing
+// the parts or the grid by hand, scripts/effects-for-show.mjs makes them again.
 //
 // The file also gets a camera flight that belongs to the show ("cameraPath",
 // src/AutoCamera.js); --ohne-kamera leaves it out. After editing the cues by
@@ -26,6 +30,7 @@ import { basename, dirname, join } from 'node:path';
 import { readAudio } from './lib/audio.mjs';
 import { analyzeAudioData, applyAutoDoubleTempo } from '../src/MusicAnalysis.js';
 import { generateShow, barTable, parsePartsSpec, STYLES } from '../src/ShowGenerator.js';
+import { effectCues } from '../src/AutoShow.js';
 import { cameraForShowFile } from '../src/AutoCamera.js';
 import { describeShots } from './lib/camera.mjs';
 import { buildShowFile, gridFromSongMap, validateShowFile, fmtTime, SHOW_FILE_SUFFIX } from '../src/ShowFile.js';
@@ -37,10 +42,10 @@ const flag = n => { const i = args.indexOf(n); if (i < 0) return null; const v =
 const bool = n => { const i = args.indexOf(n); if (i < 0) return false; args.splice(i, 1); return true; };
 const out0 = flag('--out'), style = flag('--style') || 'normal', seedArg = flag('--seed');
 const partsArg = flag('--parts'), nameArg = flag('--name');
-const noLayers = bool('--ohne-einzeln'), noCamera = bool('--ohne-kamera');
+const noLayers = bool('--ohne-einzeln'), noCamera = bool('--ohne-kamera'), noEffects = bool('--ohne-effekte');
 const noGrid = bool('--no-grid'), asJson = bool('--json'), showBars = bool('--bars');
 const song = args[0];
-if (!song) { console.log('node scripts/song-to-show.mjs song.mp3 [--out datei] [--style ruhig|normal|wild] [--seed n] [--name Song.mp3] [--parts "1:intro,41:drop"] [--bars] [--no-grid] [--json] [--ohne-einzeln] [--ohne-kamera]'); process.exit(1); }
+if (!song) { console.log('node scripts/song-to-show.mjs song.mp3 [--out datei] [--style ruhig|normal|wild] [--seed n] [--name Song.mp3] [--parts "1:intro,41:drop"] [--bars] [--no-grid] [--json] [--ohne-einzeln] [--ohne-effekte] [--ohne-kamera]'); process.exit(1); }
 let partsSpec = null;
 try { partsSpec = partsArg ? parsePartsSpec(partsArg) : null; } catch (e) { console.error(e.message); process.exit(1); }
 if (!STYLES.includes(style)) { console.error(`--style muss ${STYLES.join(' | ')} sein`); process.exit(1); }
@@ -50,7 +55,8 @@ const duration = mono.length / sr;
 const map = analyzeAudioData(mono, sr, {});
 map.duration = duration;
 const dbl = applyAutoDoubleTempo(map);
-const { cues, parts } = generateShow(map, { style, seed: seedArg !== null ? +seedArg : null, parts: partsSpec, lasers: !noLayers });
+const { cues: looks, parts } = generateShow(map, { style, seed: seedArg !== null ? +seedArg : null, parts: partsSpec, lasers: !noLayers });
+const cues = noEffects ? looks : looks.concat(effectCues(map, parts, { style, led: false })).sort((a, b) => a.time - b.time);
 const bars = barTable(map);
 const grid = gridFromSongMap(map);
 const file = buildShowFile({
@@ -61,7 +67,7 @@ const file = buildShowFile({
     grid: noGrid ? null : { ...grid, drops: parts.filter((p, i) => p.type === 'drop' && i > 0 && parts[i - 1].type !== 'drop').map(p => p.start) },
     sections: parts,
     cameraPath: noCamera ? null : cameraForShowFile({ sections: parts, grid, cues }, { style }),
-    generator: { tool: 'scripts/song-to-show.mjs', style, lasers: !noLayers, parts: partsArg || 'auto', seed: seedArg !== null ? +seedArg : null, createdAt: new Date().toISOString() },
+    generator: { tool: 'scripts/song-to-show.mjs', style, lasers: !noLayers, effects: !noEffects, parts: partsArg || 'auto', seed: seedArg !== null ? +seedArg : null, createdAt: new Date().toISOString() },
 });
 const out = out0 || join(dirname(song), (nameArg || basename(song)).replace(/\.[^.]+$/, '') + SHOW_FILE_SUFFIX);
 writeFileSync(out, JSON.stringify(file, null, 2));
