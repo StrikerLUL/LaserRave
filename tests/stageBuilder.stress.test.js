@@ -239,7 +239,7 @@ describe('Adversarial Stress Test: Milestone 1 (R1 Stage Builder & R2 Presets)',
             const res = loadLayoutFromStorage(throwingMockStorage, 'Large Festival');
             assert.ok(res);
             assert.strictEqual(res.name, 'Large Festival Template');
-            assert.strictEqual(res.fixtures.length, 8);
+            assert.strictEqual(res.fixtures.length, 10); // incl. 2 flame units
         });
 
         test('saveLayoutToStorage handles throwing storage (QuotaExceededError / SecurityError)', () => {

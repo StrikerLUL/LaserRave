@@ -67,6 +67,30 @@ export function sliceAudio(buffer, start, end, makeBuffer) {
     return out;
 }
 
+/**
+ * Turns loud peaks down (in place) so that song + effects never clip. Works in
+ * short blocks: the volume glides down before a peak and back up after it.
+ * @param {Float32Array[]} channels
+ */
+export function limitPeaks(channels, { ceiling = 0.98, block = 256, attackBlocks = 2, releaseBlocks = 60 } = {}) {
+    const len = channels[0].length, n = Math.ceil(len / block);
+    const gain = new Float32Array(n + 1).fill(1); // at the block borders
+    for (let i = 0; i < n; i++) {
+        let peak = 0;
+        for (const ch of channels) for (let k = i * block, e = Math.min(len, k + block); k < e; k++) peak = Math.max(peak, Math.abs(ch[k]));
+        const need = peak > ceiling ? ceiling / peak : 1;
+        gain[i] = Math.min(gain[i], need); gain[i + 1] = Math.min(gain[i + 1], need);
+    }
+    for (let i = 1; i <= n; i++) gain[i] = Math.min(gain[i], gain[i - 1] + 1 / releaseBlocks);
+    for (let i = n - 1; i >= 0; i--) gain[i] = Math.min(gain[i], gain[i + 1] + 1 / attackBlocks);
+    for (let i = 0; i < n; i++) {
+        const a = gain[i], b = gain[i + 1];
+        if (a === 1 && b === 1) continue;
+        for (const ch of channels) for (let k = i * block, e = Math.min(len, k + block); k < e; k++) ch[k] *= a + (b - a) * (k - i * block) / block;
+    }
+    return channels;
+}
+
 /** First codec the browser can encode at this size, or null. */
 export async function pickVideoCodec(canEncode, { width, height, fps, bitrate = 40e6 }, codecs = VIDEO_CODECS) {
     for (const c of codecs) {
@@ -119,6 +143,7 @@ async function pickAudioCodec(codecs, buffer) {
  *   audioBuffer, canvas, fps, silent, songName,
  *   size: key of EXPORT_SIZES, file: 'mp4' | 'webm', range: 'song' | 'drop', dropTime,
  *   makeBuffer(channels, length, sampleRate) → AudioBuffer,
+ *   mixAudio({start, end}) → AudioBuffer: sound track with the effects (optional, may return null),
  *   ui: { overlay, progress, status, eta, title },
  *   begin({width, height}), renderFrame(songTime) (may return a promise), end(),
  *   cancelled() → true to stop
@@ -172,10 +197,18 @@ export async function runVideoExport(o) {
     const canvasSource = new CanvasSource(canvas, { codec: picked.codec, bitrate });
     output.addVideoTrack(canvasSource, { frameRate: fps });
 
-    let audioSource = null;
+    let audioSource = null, track = null;
     if (!o.silent && typeof AudioBuffer !== 'undefined' && audioBuffer instanceof AudioBuffer) {
+        if (o.mixAudio) {
+            say('Ton wird gemischt …');
+            try { track = await o.mixAudio(clip); } catch (e) {
+                console.error('[Video-Export] effect sound failed', e);
+                notes.push('Der Ton von Flammen und Feuerwerk hat nicht geklappt, im Video ist nur der Song.');
+            }
+        }
+        if (!track) track = isClip ? sliceAudio(audioBuffer, clip.start, clip.end, o.makeBuffer) : audioBuffer;
         try {
-            const codec = await pickAudioCodec(box.audio, audioBuffer);
+            const codec = await pickAudioCodec(box.audio, track);
             if (codec) {
                 audioSource = new AudioBufferSource({ codec, bitrate: 192e3 });
                 output.addAudioTrack(audioSource);
@@ -194,7 +227,7 @@ export async function runVideoExport(o) {
 
         await output.start();
         if (audioSource) {
-            await audioSource.add(isClip ? sliceAudio(audioBuffer, clip.start, clip.end, o.makeBuffer) : audioBuffer);
+            await audioSource.add(track);
             audioSource.close();
         }
         const startRealTime = performance.now();

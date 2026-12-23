@@ -19,7 +19,7 @@ import { ledScreenMat } from './stageEnvironment.js';
 import { crowdObjects, initMovingHeads, movingHeadObjects } from './lasers.js';
 import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
 import { compileScannerPoints, initLaserWriter, parseSVGToPaths } from './laserWriter.js';
-import { triggerConfettiBurst, triggerFogJet } from './atmosphere.js';
+import { fireConfetti, fireFogBurst } from './stageEffects.js';
 import {
     clearPlaylist, handleBpmTap, playNextSong, playPlaylistItem, playPrevSong,
     updatePlaylistUI
@@ -86,7 +86,6 @@ function restoreUserLaserText() {
     compileScannerPoints();
 }
 let elGoboTheme; // set in setupUiBindings()
-let elAutoConfetti; // set in setupUiBindings()
 let elFireConfetti; // set in setupUiBindings()
 let elFireFog; // set in setupUiBindings()
 let elUlIntensity; // set in setupUiBindings()
@@ -406,21 +405,13 @@ export function setupUiBindings() {
         updateGoboCanvas(e.target.value);
       });
     }
-    elAutoConfetti = document.getElementById('param-confetti');
-    if (elAutoConfetti) {
-      appState.autoConfettiEnabled = elAutoConfetti.checked;
-      elAutoConfetti.addEventListener('change', e => { appState.autoConfettiEnabled = e.target.checked; });
-    }
     elFireConfetti = document.getElementById('btn-fire-confetti');
     if (elFireConfetti) {
-      elFireConfetti.addEventListener('click', () => triggerConfettiBurst());
+      elFireConfetti.addEventListener('click', () => fireConfetti());
     }
     elFireFog = document.getElementById('btn-fire-fog');
     if (elFireFog) {
-      elFireFog.addEventListener('click', () => {
-        triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
-        triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
-      });
+      elFireFog.addEventListener('click', () => fireFogBurst());
     }
     document.getElementById('param-uplights').addEventListener('change', e => {
       appState.upLightsEnabled = e.target.checked;

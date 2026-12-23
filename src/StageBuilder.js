@@ -4,7 +4,7 @@ export const STAGE_BUILDER_CONFIG = {
     gridSize: 0.5, // 0.5m snap floor grid
     maxFixtures: 500,
     storageKey: 'laserrave_custom_layout',
-    allowedTypes: ['truss', 'screen', 'laser', 'movinghead', 'co2', 'uplight'],
+    allowedTypes: ['truss', 'screen', 'laser', 'movinghead', 'co2', 'flame', 'uplight'],
     bounds: {
         minX: -50, maxX: 50,
         minY: 0, maxY: 30,
@@ -205,7 +205,7 @@ export function loadLayoutFromStorage(storage = globalThis.localStorage, fallbac
 /**
  * Compiles custom stage layout into simulation subsystems.
  * @param {object} layoutData
- * @returns {{lasers: Array, movingHeads: Array, screens: Array, co2Jets: Array, uplights: Array, trusses: Array, totalCount: number}}
+ * @returns {{lasers: Array, movingHeads: Array, screens: Array, co2Jets: Array, flames: Array, uplights: Array, trusses: Array, totalCount: number}}
  */
 export function compileCustomStageLayout(layoutData) {
     if (!layoutData || !Array.isArray(layoutData.fixtures)) {
@@ -214,6 +214,7 @@ export function compileCustomStageLayout(layoutData) {
             movingHeads: [],
             screens: [],
             co2Jets: [],
+            flames: [],
             uplights: [],
             trusses: [],
             totalCount: 0
@@ -225,6 +226,7 @@ export function compileCustomStageLayout(layoutData) {
         movingHeads: [],
         screens: [],
         co2Jets: [],
+        flames: [],
         uplights: [],
         trusses: [],
         totalCount: 0
@@ -243,6 +245,9 @@ export function compileCustomStageLayout(layoutData) {
                 break;
             case 'co2':
                 result.co2Jets.push(fix);
+                break;
+            case 'flame':
+                result.flames.push(fix);
                 break;
             case 'uplight':
                 result.uplights.push(fix);
@@ -290,6 +295,8 @@ export function getTemplateLayout(templateName) {
             { id: 'lf-laser-r1', type: 'laser', position: { x: 15, y: 12, z: -8 }, rotation: { x: 0, y: -0.2, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} },
             { id: 'lf-co2-1', type: 'co2', position: { x: -6, y: 0.5, z: 2 }, rotation: { x: -0.2, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} },
             { id: 'lf-co2-2', type: 'co2', position: { x: 6, y: 0.5, z: 2 }, rotation: { x: -0.2, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} },
+            { id: 'lf-flame-1', type: 'flame', position: { x: -12, y: 0, z: -4 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} },
+            { id: 'lf-flame-2', type: 'flame', position: { x: 12, y: 0, z: -4 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} },
             { id: 'lf-mh-1', type: 'movinghead', position: { x: -10, y: 13, z: -9 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} },
             { id: 'lf-mh-2', type: 'movinghead', position: { x: 10, y: 13, z: -9 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, properties: {} }
         ]

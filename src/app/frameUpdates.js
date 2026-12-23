@@ -21,13 +21,14 @@ import {
 } from './scene.js';
 import { BEAM_HDR_SCALE, getShadowStats, setShadowQuality, updateShadowCasters } from './stageEnvironment.js';
 import { fireMaterial, sparkMaterial } from './pyro.js';
+import { updateStageEffects } from './stageEffects.js';
 import {
     MAPPING_SCREEN, crowdObjects, laserObjects, setKeyframeAngleUniforms, syncMappedPoints
 } from './lasers.js';
 import { crowdInstances, floorRig, updateCrowdLighting } from './crowdAndLaserWriter.js';
 import { updateLaserWriter } from './laserWriter.js';
 import {
-    triggerConfettiBurst, triggerFogJet, updateConfetti, updateFogParticles, updateLEDCanvas
+    updateLEDCanvas
 } from './atmosphere.js';
 import { features, getPlaybackTime, getSyncTime, hueToHex, showNow } from './playback.js';
 import { getCurrentSection } from './songAnalysis.js';
@@ -544,18 +545,7 @@ export function updateStudioMappingAndHaze({ section, isSilent, bass, melody, ki
 export function updateParticlesAndScene({ bass, kick, energy, mid, high, isPeakDrop }) {
     const dt = appState.frameDelta; // real elapsed time (clamped in animate())
     
-    if (appState.playing) {
-        if (isPeakDrop && beatState.isBeat) {
-            if (appState.autoConfettiEnabled) triggerConfettiBurst();
-            if (Math.random() > 0.5) {
-                triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
-                triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
-            }
-        }
-    }
-    
-    updateConfetti(dt);
-    updateFogParticles(dt);
+    updateStageEffects(dt); // confetti, CO₂
     updateRainVisuals(dt);
     updateLEDCanvas(dt, energy, bass, mid, high, isPeakDrop);
     updateLaserWriter(dt);

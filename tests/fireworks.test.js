@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
     SHELL_TYPES, PALETTES, pickColors, pickType, burstStars, planShow, rocketCount, starCount, soundDelay, hslToRgb,
 } from '../src/Fireworks.js';
+import { fireworksTimeline, ROCKET_RISE } from '../src/EffectTimeline.js';
 import { EXTRAS_DEFAULTS, loadExtras } from '../src/ShowExtras.js';
 
 const seeded = (s = 1) => () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -73,6 +74,48 @@ test('fireworks settings have defaults and survive a reload', () => {
     assert.equal(cfg.fwSize, 1.5);
     assert.equal(cfg.fwStyle, 'weide');
     assert.equal(cfg.fwVolume, EXTRAS_DEFAULTS.fwVolume);
+});
+
+// ── Fireworks in the song: planned ahead, bursts on the drop ─────────────────
+const song = (cues = []) => {
+    const beats = Array.from({ length: 256 }, (_, i) => ({ time: 0.5 + i * 0.5, isDownbeat: i % 4 === 0 }));
+    return { bpm: 120, beats, cues, sections: [
+        { type: 'buildup', startTime: 24.5, endTime: 32.5 },
+        { type: 'drop', startTime: 32.5, endTime: 48.5, isDropStart: true, avgEnergy: 0.7 },
+        { type: 'break', startTime: 48.5, endTime: 80.5 },
+        { type: 'drop', startTime: 80.5, endTime: 96.5, isDropStart: true, avgEnergy: 0.9 },
+    ] };
+};
+
+test('the first rockets burst exactly on the strongest drop, the others on the beats after it', () => {
+    const plan = fireworksTimeline(song());
+    assert.equal(plan.length, rocketCount(1));
+    const bursts = plan.map(r => r.burst).sort((a, b) => a - b);
+    assert.deepEqual(bursts.slice(0, 3), [80.5, 80.5, 80.5]);
+    for (const r of plan) {
+        assert.ok(Math.abs(r.burst - r.launch - ROCKET_RISE) < 1e-9);
+        assert.ok(Math.abs(r.burst * 4 - Math.round(r.burst * 4)) < 1e-6, 'on a beat or half beat');
+        assert.ok(SHELL_TYPES[r.type] && r.top > 20);
+    }
+    assert.deepEqual(fireworksTimeline(song()), plan, 'the same song gives the same fireworks');
+});
+
+test('fireworks cues decide when there are any; every drop on request', () => {
+    const cued = fireworksTimeline(song([{ time: 32.5, action: 'fireworks', value: 'klein' }]));
+    assert.ok(cued.length >= 2 && cued.length < rocketCount(1));
+    assert.equal(Math.min(...cued.map(r => r.burst)), 32.5);
+    const all = fireworksTimeline(song(), { allDrops: true });
+    assert.ok(all.some(r => r.burst === 32.5) && all.some(r => r.burst === 80.5));
+});
+
+test('the finale is over before the song ends, at every tempo', () => {
+    for (const bpm of [80, 90, 128, 175]) {
+        const beatSec = 60 / bpm, beats = Array.from({ length: Math.floor(120 / beatSec) }, (_, i) => ({ time: i * beatSec, isDownbeat: i % 4 === 0 }));
+        const plan = fireworksTimeline({ bpm, beats, sections: [], cues: [] }, { finale: true, duration: 120 });
+        assert.equal(plan.length, rocketCount(1, true));
+        const last = Math.max(...plan.map(r => r.burst));
+        assert.ok(last <= 118.01 && last > 116, `${bpm} BPM: ${last}`);
+    }
 });
 
 test('sound arrives later the further away the burst is', () => {

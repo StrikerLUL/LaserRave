@@ -24,8 +24,7 @@ import {
     _stageWorldPos, crowdObjects, laserObjects, resetBeamPool, updateShaderSectionHues
 } from './lasers.js';
 import { compileScannerPoints } from './laserWriter.js';
-import { triggerFogJet } from './atmosphere.js';
-import { allowAutoPyro } from './pyro.js';
+import { updatePyro } from './pyro.js';
 import {
     crossfadeToNext, currentTransitionPlan, features, getBeatPhase, getPlaybackTime,
     getSyncTime, hueToHex, preparePlaylistItem, showNow
@@ -160,7 +159,7 @@ function animateFrame() {
     appState.cueState = cueStateAt(appState.songMap.cues, syncT, beatSec);
     for (const c of cuesCrossed(appState.songMap.cues, appState.lastCueT, syncT)) {
       if (c.action === 'drop') { appState.manualDropUntil = showNow() + beatSec * 8000; beatState.flashDecay = 1.0; }
-      else features.call('cueFired', c); // effect cues (src/features/cueEffects.js, fireworks.js)
+      else features.call('cueFired', c); // (pyro, CO₂ and fireworks cues: src/EffectTimeline.js)
     }
     appState.lastCueT = syncT;
   } else {
@@ -200,14 +199,8 @@ function animateFrame() {
           const dropStart = section.isDropStart !== undefined ? section.isDropStart : section.type === 'drop';
           if (dropStart) {
               const secName = (section.id !== undefined) ? `section ${section.id}` : 'fallback section';
-              console.log(`🔥 [Deep-AI Show Generator] DROP DETECTED at ${secName} — firing pyro, sparks and CO2 jets`);
-              triggerFogJet(-28, 0.2, -22, 1.5, 0.4, 0.4);
-              triggerFogJet(28, 0.2, -22, -1.5, 0.4, 0.4);
-              triggerFogJet(-12, 0.2, -25, 0.5, 0.6, 0.4);
-              triggerFogJet(12, 0.2, -25, -0.5, 0.6, 0.4);
-              
-              allowAutoPyro(); // stays off when the user switched it off
-
+              // flames, CO₂, confetti and fireworks: src/features/cueEffects.js, fireworks.js
+              console.log(`🔥 [Show] Drop at ${secName}`);
               beatState.flashDecay = 1.0;
               beatState.strobeOn = true;
           }
@@ -230,8 +223,7 @@ function animateFrame() {
   const mid = vocals;
   const high = drums;
   
-  // Shared audio values for the pyro update
-  updatePyroFromMusic({ frame, section, bass, kick, energy, subBass, sigEnergy, mid, high });
+  updatePyro(appState.frameDelta); // flames and sparks: one step per frame, also in the video export
 
   // ── Build-up strength ─────────────────────────────────────────
   const buildUp = (frame && appState.songMap && appState.songMap.buildUpMap)
@@ -454,48 +446,6 @@ function runStageBuildQueueAndLod() {
               child.visible = dist <= 110;
           });
       }
-  }
-}
-
-// Pyro triggers from the music (part of animateFrame).
-function updatePyroFromMusic({ frame, section, bass, kick, energy, subBass, sigEnergy, mid, high }) {
-  let _pyroBass = bass, _pyroMid = mid, _pyroHigh = high, _pyroKick = kick, _pyroEnergy = energy;
-  let _pyroIsPeak = (appState.playing && appState.peakModeEnabled && (energy > 0.82 || subBass > 0.75) && ((frame && frame.energy > 0.75) || sigEnergy > 0.75 || subBass > 0.75))
-             || (appState.playing && section && section.type === 'drop' && energy > 0.5);
-
-  // ── Pyrotechnik update ──
-  // Runs AFTER the audio values for this frame are known. It used to sit at the
-  // top of the frame, before _pyroKick/_pyroIsPeak were filled in, so the worker
-  // always got kick = 0 and isPeak = false and the flames never fired.
-  if (appState.pyroFireTimer > 0) {
-      appState.pyroFireTimer = Math.max(0, appState.pyroFireTimer - appState.frameDelta);
-      _pyroIsPeak = true;
-      _pyroKick = 1;
-      _pyroBass = Math.max(_pyroBass, 0.9);
-      _pyroEnergy = Math.max(_pyroEnergy, 0.9);
-  }
-  if (appState.pyroEnabled) {
-      const dt = appState.frameDelta; // real elapsed time, one fixed step in the video export
-      appState.pyroSystems.forEach(ps => {
-          const isFlame = ps.type === 'flame';
-          const isSpark = ps.type === 'spark';
-          if ((isFlame && !appState.pyroFlameEnabled) || (isSpark && !appState.pyroSparkEnabled)) {
-              ps.points.visible = false;
-              return;
-          }
-          // Stay visible while the worker computes the next step (the buffers
-          // still hold the last frame). Hiding here made the flames flicker.
-          ps.points.visible = true;
-          if (ps.isUpdating) return;
-          ps.update(
-              dt, appState.t,
-              _pyroEnergy, _pyroBass, _pyroMid, _pyroHigh, _pyroKick,
-              CFG.windX || 0, CFG.windY || 0, CFG.pyroIntensity || 1.0,
-              _pyroIsPeak
-          );
-      });
-  } else {
-      appState.pyroSystems.forEach(ps => { ps.points.visible = false; });
   }
 }
 

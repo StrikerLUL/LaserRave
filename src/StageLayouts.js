@@ -98,25 +98,73 @@ export const CLASSIC_LOOKS = {
     basement: look(0.35, 1.2, 0.5, 0.1, 'dark', { starfield: false }),
 };
 
+/** Flames and effects of a stage from the editor: the units that were placed there. */
+const customUnits = (custom, key) => ((custom && custom[key]) || []).map(f => ({ x: f.position.x, y: (f.position.y || 0) + 0.3, z: f.position.z, rotation: f.rotation }));
+
 /**
  * Pyro positions of a stage: flame units on the floor or the deck, sparks at
  * both ends of the DJ table. Nothing solid stands above a flame.
- * @returns {{ flames: Array<{x,y,z,emitDir,spread,maxParticles}>, sparks: Array<{x,y,z,emitDir,spread,maxParticles}> }}
+ * height = flame height at 100 % strength, maxHeight = room above the unit (m).
+ * @returns {{ flames: Array<{x,y,z,emitDir,spread,maxParticles,height,maxHeight}>, sparks: Array<{x,y,z,emitDir,spread,maxParticles,height,maxHeight}> }}
  */
-export function getPyroLayout(presetKey, stageSize = 'large') {
+export function getPyroLayout(presetKey, stageSize = 'large', custom = null) {
+    if (presetKey === 'custom') {
+        return {
+            flames: customUnits(custom, 'flames').map(f => ({ x: f.x, y: f.y, z: f.z, emitDir: { x: 0, y: 1, z: 0 }, spread: 0.25, maxParticles: 300, height: 5, maxHeight: 6.5 })),
+            sparks: [],
+        };
+    }
     const big = stageSize !== 'small';
     const plan = getStagePlan(presetKey) || getStagePlan('openair');
     const flames = big ? plan.flames : thin(plan.flames);
     const low = plan.shell && plan.shell.h < 8;
+    // Under a ceiling the flame must stay below it (puffs are drawn a bit wider than they fly)
+    const height = low ? plan.flameHeight * 0.85 : plan.flameHeight, maxHeight = low ? plan.flameHeight * 0.95 : plan.flameHeight * 1.3;
+    const sparkHeight = low ? Math.min(3, plan.shell.h - (plan.sparks[0] ? plan.sparks[0].y : 0) - 0.3) : 3.4;
     return {
         flames: flames.map(f => ({
             x: f.x, y: f.y, z: f.z, emitDir: f.dir || { x: Math.sign(f.x) * 0.05, y: 1, z: 0 }, spread: 0.25,
-            maxParticles: low ? 180 : big ? 500 : 300,
+            maxParticles: low ? 200 : 300, height, maxHeight,
         })),
         sparks: plan.sparks.map(s => ({
             x: s.x, y: s.y, z: s.z, emitDir: { x: Math.sign(s.x) * 0.3, y: 1, z: 0.1 }, spread: 0.6,
-            maxParticles: low ? 150 : big ? 400 : 200,
+            maxParticles: low ? 160 : 300, height: sparkHeight, maxHeight: low ? sparkHeight : sparkHeight * 1.3,
         })),
+    };
+}
+
+/**
+ * CO₂ jets and confetti cannons, next to the flame units (left → right), so
+ * they stand on the stage and inside the room on every stage.
+ * @returns {{ co2: Array<{x,y,z,dir}>, co2Height: number, cannons: Array<{x,y,z,dir:[number,number]}>, ceiling: number|null }}
+ */
+export function getEffectLayout(presetKey, custom = null) {
+    const own = presetKey === 'custom';
+    const plan = own ? null : getStagePlan(presetKey) || getStagePlan('openair');
+    const ceiling = plan && plan.shell ? plan.shell.h : null;
+    let co2, spots;
+    if (own) {
+        co2 = customUnits(custom, 'co2Jets').map(j => {
+            const rx = j.rotation?.x || 0, rz = j.rotation?.z || 0; // tilted unit: the jet leans the same way
+            return { x: j.x, y: j.y, z: j.z, dir: [-Math.sin(rz) * Math.cos(rx), Math.cos(rx) * Math.cos(rz), Math.sin(rx)] };
+        });
+        spots = [{ x: -12, y: 0.5, z: -8 }, { x: 12, y: 0.5, z: -8 }];
+    } else {
+        // the arena stage is round: its units stand in a ring and point outwards
+        const ring = plan.flames.some(f => f.dir);
+        const front = f => (ring ? [f.x / Math.hypot(f.x, f.z), f.z / Math.hypot(f.x, f.z)] : [0, 1]);
+        spots = plan.flames.map(f => { const d = front(f); return { x: f.x + d[0] * 0.6, y: f.y - 0.2, z: f.z + d[1] * 0.6, d }; });
+        co2 = spots.map(s => ({ x: s.x, y: s.y, z: s.z, dir: [0, 1, 0] }));
+        if (!ring) { const far = Math.max(...spots.map(s => Math.abs(s.x))); spots = spots.filter(s => Math.abs(s.x) > far - 0.1); }
+    }
+    co2.sort((a, b) => a.x - b.x);
+    return {
+        co2, ceiling, co2Height: ceiling && ceiling < 9 ? plan.flameHeight : 7,
+        // into the audience, the side cannons a little towards the middle
+        cannons: spots.map(s => {
+            const d = s.d || [0, 1], v = [d[0] - (d[0] ? 0 : Math.sign(s.x) * 0.45), d[1]], l = Math.hypot(...v);
+            return { x: s.x, y: s.y, z: s.z, dir: v.map(n => n / l) };
+        }),
     };
 }
 

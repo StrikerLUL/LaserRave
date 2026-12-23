@@ -1,99 +1,79 @@
-// Pyrotechnik system (simulation runs in pyro-worker.js).
-// Split out of main.js (same code). main.js calls the setup function at the end of this
-// file at the spot where this code used to run. Values that several modules change live in ./state.js.
+// Pyrotechnik: flames and spark fountains (particles run in pyro-worker.js).
+// When they fire comes from the song (src/features/cueEffects.js, timing in
+// src/EffectTimeline.js), from the "Zünden" button or from the remote.
+// main.js calls setupPyro() at start-up. Values that several modules change live in ./state.js.
 
 import { CFG } from '../config.js';
 import * as THREE from 'three';
 import { getPyroLayout } from '../StageLayouts.js';
+import { unitPulses } from '../EffectTimeline.js';
 import { appState } from './state.js';
-import { camera, scene } from './scene.js';
-
-// ─────────────────────────────────────────────
-//  PYROTECHNIK SYSTEM (Offloaded to Worker)
-// ─────────────────────────────────────────────
+import { camera, renderer, scene } from './scene.js';
+import { stopStageEffects } from './stageEffects.js';
 
 let pyroWorker; // set in setupPyro()
 let pyroSystemIdCounter = 0;
 
-let pyroAudioListener = null;
-function getPyroAudioListener(camera) {
-    if (!pyroAudioListener) {
-        pyroAudioListener = new THREE.AudioListener();
-        camera.add(pyroAudioListener);
-    }
-    return pyroAudioListener;
-}
-
-// Every PyroSystem used to build its Web Audio graph in its constructor, which
-// runs at page load. That constructed an AudioContext before any user gesture
-// (Chrome then logs "The AudioContext was not allowed to start" and leaves it
-// suspended) and generated one 2-second white-noise buffer per system. The graph
-// is now built on the first user interaction, and the noise buffer is shared.
-let pyroAudioUnlocked = false;
-let sharedPyroNoiseBuffer = null;
-
-function getSharedPyroNoiseBuffer(ctx) {
-    if (!sharedPyroNoiseBuffer || sharedPyroNoiseBuffer.sampleRate !== ctx.sampleRate) {
-        const bufferSize = Math.floor(ctx.sampleRate * 2); // 2 seconds
-        sharedPyroNoiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const output = sharedPyroNoiseBuffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
-    }
-    return sharedPyroNoiseBuffer;
-}
-
-/** Builds the deferred pyro audio graphs. Safe to call more than once. */
-function unlockPyroAudio() {
-    if (pyroAudioUnlocked) return;
-    pyroAudioUnlocked = true;
-    appState.pyroSystems.forEach(ps => { try { ps.initAudio(); } catch (e) { console.warn('[Pyro] audio init failed', e); } });
-    if (pyroAudioListener && pyroAudioListener.context && pyroAudioListener.context.state === 'suspended') {
-        pyroAudioListener.context.resume().catch(() => {});
-    }
-}
-
-// WebGPU-native particle materials using PointsNodeMaterial + TSL
-// A soft radial gradient disc — stays fully compatible with the WebGPU RenderPipeline.
-function makeParticleMaterial(baseSize, baseOpacity) {
+// One soft puff. Additive, so flames glow by themselves; the noise eats into
+// the edge as the puff gets older, which makes tongues instead of round balls.
+function makeParticleMaterial(ragged) {
     return new THREE.ShaderMaterial({
         uniforms: {
-            uOpacity: { value: baseOpacity },
-            uPointScale: { value: 350 }, // picture height, see PyroSystem.update
-            uBokehStretch: { value: 1.0 }
+            uPxPerMeter: { value: 500 }, // pixels of a 1 m thing in 1 m distance, see PyroSystem.update
+            uBokehStretch: { value: 1.0 },
+            uRagged: { value: ragged },
         },
         vertexShader: `
             attribute float aSize;
+            attribute float aAge;
+            attribute float aSeed;
             attribute vec3 aColor;
-            uniform float uPointScale;
+            uniform float uPxPerMeter;
             varying vec3 vCol;
+            varying vec2 vLife;
             void main() {
                 vCol = aColor;
-                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                gl_PointSize = aSize * (uPointScale / -mvPosition.z);
-                gl_Position = projectionMatrix * mvPosition;
+                vLife = vec2(aAge, aSeed);
+                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                gl_PointSize = aSize * uPxPerMeter / max(0.5, -mv.z);
+                gl_Position = projectionMatrix * mv;
             }
         `,
         fragmentShader: `
             varying vec3 vCol;
-            uniform float uOpacity;
+            varying vec2 vLife;
             uniform float uBokehStretch;
+            uniform float uRagged;
+            float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float noise(vec2 p) {
+                vec2 i = floor(p), f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+            }
             void main() {
-                vec2 coord = gl_PointCoord - vec2(0.5);
-                coord.x *= uBokehStretch;
-                float dist = length(coord) * 2.0;
-                if (dist > 1.0) discard;
-                float alpha = smoothstep(1.0, 0.0, dist);
-                gl_FragColor = vec4(vCol, alpha * uOpacity);
+                vec2 p = gl_PointCoord - vec2(0.5);
+                p.x *= uBokehStretch;
+                float d = length(p) * 2.0;
+                if (d > 1.0) discard;
+                float a = 1.0 - d;
+                a *= a;
+                if (uRagged > 0.0) {
+                    vec2 q = p * 5.0 + vLife.y * 60.0 + vec2(0.0, vLife.x * 3.0);
+                    float n = noise(q) * 0.65 + noise(q * 2.3) * 0.35;
+                    a *= smoothstep(uRagged * (0.12 + vLife.x * 0.5), uRagged * (0.12 + vLife.x * 0.5) + 0.3, n);
+                }
+                gl_FragColor = vec4(vCol * a, 1.0);
             }
         `,
         transparent: true,
         depthWrite: false,
-        blending: THREE.NormalBlending
+        blending: THREE.AdditiveBlending,
     });
 }
 export let fireMaterial; // set in setupPyro()
 export let sparkMaterial; // set in setupPyro()
 let PYRO_SHARED_MEMORY; // set in setupPyro()
+
 // ── On / off ──
 // Drops and pyro cues switch the pyro on by themselves. Once the user has
 // switched it off it stays off (also after a reload) until the user switches
@@ -105,7 +85,7 @@ export function setPyroByUser(on) {
     try { if (on) localStorage.removeItem(PYRO_OFF_KEY); else localStorage.setItem(PYRO_OFF_KEY, '1'); } catch (_) { /* private mode */ }
     const el = document.getElementById('param-pyro');
     if (el) el.checked = !!on;
-    if (!on) { appState.pyroFireTimer = 0; appState.pyroSystems.forEach(ps => { ps.points.visible = false; }); }
+    if (!on) stopPyro();
 }
 /** Automatic switch-on (drop, cue). Returns false when the user wants no pyro. */
 export function allowAutoPyro() {
@@ -118,8 +98,50 @@ export function allowAutoPyro() {
     return true;
 }
 
-export function firePyro(seconds = 1.2) {
-    appState.pyroFireTimer = Math.max(appState.pyroFireTimer, seconds);
+// ── Firing ──
+let clock = 0; // seconds of show time, moves on with every drawn frame
+const wantedHeight = (ps, strength) => Math.min(ps.maxHeight, ps.height * strength);
+const strengthNow = () => (Number.isFinite(CFG.pyroIntensity) ? Math.max(0, CFG.pyroIntensity) : 1);
+const typeOn = type => (type === 'flame' ? CFG.pyroFlames !== false : CFG.pyroSparks !== false);
+
+/**
+ * Fires a shot: { pattern, dur, span } (see EffectTimeline.js), or seconds.
+ * The spark fountains join the long shots of all flames.
+ */
+export function firePyro(shot = 1.2) {
+    const s = typeof shot === 'number' ? { pattern: 'alle', dur: shot, span: 0 } : shot;
+    const flames = appState.pyroSystems.filter(p => p.type === 'flame');
+    if (flames.length) {
+        unitPulses(s, flames.map(p => p.x)).forEach((list, i) => {
+            for (const p of list) flames[i].pulses.push({ from: clock + p.at, to: clock + p.at + p.dur });
+        });
+    }
+    if (s.pattern === 'alle' && s.dur >= 0.5) {
+        for (const p of appState.pyroSystems) if (p.type === 'spark') p.pulses.push({ from: clock, to: clock + s.dur + 0.8 });
+    }
+}
+
+/** What a shot sounds like: one entry per flame that will burn. */
+export function pyroSoundOf(shot) {
+    const flames = typeOn('flame') && strengthNow() > 0 ? appState.pyroSystems.filter(p => p.type === 'flame') : [];
+    if (!flames.length) return [];
+    const max = Math.max(1, ...flames.map(p => Math.abs(p.x)));
+    const loud = 1 / Math.sqrt(shot.pattern === 'alle' ? flames.length : 2);
+    return unitPulses(shot, flames.map(p => p.x)).flatMap((list, i) => list.map(p => ({ delay: p.at, dur: p.dur, pan: flames[i].x / max * 0.7, loud })));
+}
+
+/** Everything out at once: flames, sparks, their light (NOT-AUS, pyro switched off). */
+export function stopPyro() { appState.pyroSystems.forEach(ps => ps.stop()); }
+/** No new flames, the burning ones go out by themselves (pause, jump in the song). */
+export function cancelPyro() { appState.pyroSystems.forEach(ps => { ps.pulses = []; }); }
+
+/** One step for all systems, called once per frame from the render loop. */
+export function updatePyro(dt) {
+    clock += dt;
+    const strength = strengthNow();
+    const fov = camera.fov, h = renderer.domElement.height || 800;
+    const pxPerMeter = h / (2 * Math.tan(fov * Math.PI / 360));
+    for (const ps of appState.pyroSystems) ps.update(dt, appState.pyroEnabled && typeOn(ps.type) ? strength : 0, pxPerMeter);
 }
 
 // The worker answers later. The video export waits for it after every frame,
@@ -135,199 +157,88 @@ export function pyroSettled() {
 }
 
 class PyroSystem {
-    constructor({ x, y, z, type = 'flame', maxParticles = 15000, emitDir = {x:0,y:1,z:0}, spread = 0.4 }) {
+    constructor({ x, y, z, type = 'flame', maxParticles = 300, emitDir = { x: 0, y: 1, z: 0 }, spread = 0.25, height = 5, maxHeight = 6.5 }) {
         this.id = pyroSystemIdCounter++;
-        this.type = type; // expose so animate loop can check isFlame / isSpark
+        this.type = type;
+        this.x = x;
+        this.height = height;       // flame height at 100 % strength (m)
+        this.maxHeight = maxHeight; // room above the unit
         this.maxParticles = maxParticles;
+        this.pulses = [];
+        this.level = 0;
+        this.owed = 0;              // time the busy worker has not seen yet
+        this.alive = 0;
         this.isUpdating = false;
 
-        this.geo = new THREE.BufferGeometry();
-        const n = maxParticles;
-        
         // SharedArrayBuffer for zero-copy worker communication. It only exists
         // when the page is cross-origin isolated (COOP/COEP headers, see
-        // vite.config.js). Served any other way, `new SharedArrayBuffer` threw
-        // here and took the whole pyro system (and the page start) down; now
-        // the worker sends copies instead.
+        // vite.config.js); otherwise the worker sends copies.
         this.shared = PYRO_SHARED_MEMORY;
         const Buf = this.shared ? SharedArrayBuffer : ArrayBuffer;
-        const posBuffer = new Buf(n * 3 * 4);
-        const ageBuffer = new Buf(n * 4);
-        const ltBuffer = new Buf(n * 4);
-        const sizeBuffer = new Buf(n * 4);
-        const colorBuffer = new Buf(n * 3 * 4);
-        
-        this.posAttr   = new THREE.BufferAttribute(new Float32Array(posBuffer), 3).setUsage(THREE.DynamicDrawUsage);
-        this.ageAttr   = new THREE.BufferAttribute(new Float32Array(ageBuffer), 1).setUsage(THREE.DynamicDrawUsage);
-        this.ltAttr    = new THREE.BufferAttribute(new Float32Array(ltBuffer), 1).setUsage(THREE.DynamicDrawUsage);
-        this.sizeAttr  = new THREE.BufferAttribute(new Float32Array(sizeBuffer), 1).setUsage(THREE.DynamicDrawUsage);
-        this.colorAttr = new THREE.BufferAttribute(new Float32Array(colorBuffer), 3).setUsage(THREE.DynamicDrawUsage);
-        this.geo.setAttribute('position', this.posAttr);
-        this.geo.setAttribute('aAge',     this.ageAttr);
-        this.geo.setAttribute('aLifetime',this.ltAttr);
-        this.geo.setAttribute('aSize',    this.sizeAttr);
-        this.geo.setAttribute('aColor',   this.colorAttr);
-        this.geo.setDrawRange(0, 0);
-
-        const mat = (type === 'flame') ? fireMaterial.clone() : sparkMaterial.clone();
-        this.points = new THREE.Points(this.geo, mat);
+        const buffers = {};
+        this.geo = new THREE.BufferGeometry();
+        this.attr = {};
+        for (const [key, name, k] of [['pos', 'position', 3], ['color', 'aColor', 3], ['size', 'aSize', 1], ['age', 'aAge', 1], ['seed', 'aSeed', 1]]) {
+            buffers[key + 'Buffer'] = new Buf(maxParticles * k * 4);
+            this.attr[key] = new THREE.BufferAttribute(new Float32Array(buffers[key + 'Buffer']), k).setUsage(THREE.DynamicDrawUsage);
+            this.geo.setAttribute(name, this.attr[key]);
+        }
+        this.points = new THREE.Points(this.geo, (type === 'flame' ? fireMaterial : sparkMaterial).clone());
         this.points.frustumCulled = false;
+        this.points.visible = false;
         scene.add(this.points);
 
-        // Add dynamic light
-        this.light = new THREE.PointLight(0xffaa55, 0, 20);
-        this.light.position.set(x, y + 2, z);
+        // the flame lights the stage and the first rows
+        this.light = new THREE.PointLight(type === 'flame' ? 0xff7a2a : 0xffc070, 0, type === 'flame' ? 45 : 14);
+        this.light.position.set(x, y + (type === 'flame' ? height * 0.45 : 1.5), z + 0.3);
         scene.add(this.light);
 
-        // Procedural audio is built lazily — see unlockPyroAudio().
-        this.sound = null;
-        this.noiseSource = null;
-        this.filter = null;
-        this.gainNode = null;
-        if (pyroAudioUnlocked) this.initAudio();
-
         pyroWorker.postMessage({
-            type: 'init',
-            id: this.id,
-            config: this.shared
-                ? { x, y, z, type, maxParticles, emitDir, spread, shared: true, posBuffer, ageBuffer, ltBuffer, sizeBuffer, colorBuffer }
-                : { x, y, z, type, maxParticles, emitDir, spread, shared: false }
+            type: 'init', id: this.id,
+            config: { x, y, z, type, maxParticles, emitDir, spread, shared: this.shared, ...(this.shared ? buffers : {}) },
         });
-
-        this.onWorkerMessage = (e) => {
-            const { type, id, burstIntensity, arrays } = e.data;
-            if (type === 'updated' && id === this.id) {
-                if (arrays) {
-                    this.posAttr.array.set(arrays.pos);
-                    this.ageAttr.array.set(arrays.age);
-                    this.ltAttr.array.set(arrays.lt);
-                    this.sizeAttr.array.set(arrays.size);
-                    this.colorAttr.array.set(arrays.color);
-                }
-                this.posAttr.needsUpdate = true;
-                this.ageAttr.needsUpdate = true;
-                this.ltAttr.needsUpdate = true;
-                this.sizeAttr.needsUpdate = true;
-                this.colorAttr.needsUpdate = true;
-                this.geo.setDrawRange(0, this.maxParticles);
-                this.isUpdating = false;
-                if (settled && !pyroBusy()) { const done = settled; settled = null; done(); }
-
-                // Sync light and sound
-                if (this.type === 'flame' && burstIntensity !== undefined) {
-                    this.light.intensity = burstIntensity * 10;
-
-                    if (!this.sound || !this.gainNode) return; // audio not unlocked yet
-                    const now = this.sound.context.currentTime;
-                    // Hiss/roar
-                    // no roar from the speakers while a video is exported
-                    this.gainNode.gain.setTargetAtTime(appState.isOfflineRendering ? 0 : burstIntensity * 1.5, now, 0.05);
-                    this.filter.frequency.setTargetAtTime(500 + burstIntensity * 3000, now, 0.05);
-                }
-            }
+        this.onWorkerMessage = e => {
+            const m = e.data;
+            if (m.type !== 'updated' || m.id !== this.id) return;
+            if (m.arrays) for (const key in this.attr) this.attr[key].array.set(m.arrays[key]);
+            for (const key in this.attr) this.attr[key].needsUpdate = true;
+            this.alive = m.alive;
+            this.isUpdating = false;
+            if (settled && !pyroBusy()) { const done = settled; settled = null; done(); }
         };
-
         pyroWorker.addEventListener('message', this.onWorkerMessage);
     }
 
-    /** Creates this system's Web Audio graph. Called after the first user gesture. */
-    initAudio() {
-        if (this.sound) return;
+    /** strength 0 = not allowed to burn (switched off, slider at 0). */
+    update(dt, strength, pxPerMeter) {
+        const height = wantedHeight(this, strength);
+        this.pulses = this.pulses.filter(p => p.to > clock);
+        const want = height > 0.05 && this.pulses.some(p => p.from <= clock) ? 1 : 0;
+        const rate = want > this.level ? dt / 0.04 : dt / 0.1; // lights fast, goes out a little slower
+        this.level += Math.max(-rate, Math.min(rate, want - this.level));
+        if (!want && !(height > 0.05)) this.level = 0;
+        const flicker = 0.85 + 0.15 * Math.sin(clock * 31 + this.x * 5) * Math.sin(clock * 19 + this.x);
+        this.light.intensity = this.level * flicker * (this.type === 'flame' ? 2.2 * height * height : 4);
 
-        this.sound = new THREE.PositionalAudio(getPyroAudioListener(camera));
-        this.sound.setRefDistance(5);
-        this.sound.setVolume(0);
-
-        const ctx = this.sound.context;
-        this.noiseSource = ctx.createBufferSource();
-        this.noiseSource.buffer = getSharedPyroNoiseBuffer(ctx);
-        this.noiseSource.loop = true;
-
-        this.filter = ctx.createBiquadFilter();
-        this.filter.type = 'lowpass';
-        this.filter.frequency.value = 500;
-
-        this.gainNode = ctx.createGain();
-        this.gainNode.gain.value = 0;
-
-        this.noiseSource.connect(this.filter);
-        this.filter.connect(this.gainNode);
-
-        this.sound.setNodeSource(this.gainNode);
-        this.points.add(this.sound);
-
-        // Runs continuously but silent (gain = 0) until a burst raises it.
-        this.noiseSource.start(0);
-    }
-
-    triggerBang() {
-        if (!this.sound || !this.sound.context) return;
-        const ctx = this.sound.context;
-        const now = ctx.currentTime;
-        
-        // Short, explosive low-end punch
-        const osc = ctx.createOscillator();
-        osc.type = 'triangle';
-        const oscGain = ctx.createGain();
-        osc.connect(oscGain);
-        if (this.sound.getInput) oscGain.connect(this.sound.getInput());
-        
-        osc.frequency.setValueAtTime(150, now);
-        osc.frequency.exponentialRampToValueAtTime(40, now + 0.1);
-        
-        oscGain.gain.setValueAtTime(2.0, now);
-        oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
-        
-        osc.start(now);
-        osc.stop(now + 0.2);
-        
-        // Noise burst for the pop
-        if (this.noiseSource && this.noiseSource.buffer) {
-            const noise = ctx.createBufferSource();
-            noise.buffer = this.noiseSource.buffer;
-            const noiseFilter = ctx.createBiquadFilter();
-            noiseFilter.type = 'lowpass';
-            noiseFilter.frequency.setValueAtTime(3000, now);
-            noiseFilter.frequency.exponentialRampToValueAtTime(200, now + 0.2);
-            
-            const noiseGain = ctx.createGain();
-            noiseGain.gain.setValueAtTime(3.0, now);
-            noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
-            
-            noise.connect(noiseFilter);
-            noiseFilter.connect(noiseGain);
-            if (this.sound.getInput) noiseGain.connect(this.sound.getInput());
-            
-            noise.start(now);
-            noise.stop(now + 0.3);
-        }
-    }
-
-    update(dt, globalT, energy, bass, mid, high, kick, windX, windY, pyroIntensity, isPeak) {
-        if (this.isUpdating) return;
+        const active = this.level > 0 || this.alive > 0;
+        this.points.visible = active;
+        this.points.material.uniforms.uPxPerMeter.value = pxPerMeter;
+        this.owed = active ? Math.min(0.1, this.owed + dt) : 0;
+        if (!active || this.isUpdating) return;
         this.isUpdating = true;
-        // Particle size follows the picture height, else a 4K video had tiny flames.
-        // The preview stays as it was (350 per 950 px).
-        this.points.material.uniforms.uPointScale.value = appState.exportView ? 350 * appState.exportView.height / 950 : 350;
-
-        // The sound only exists after the first click/keypress (browser audio
-        // policy). Without this check the first peak threw here, left
-        // isUpdating stuck on true and froze that flame for good.
-        if (!appState.isOfflineRendering && this.type === 'flame' && isPeak && kick > 0.8 && this.sound && this.sound.context) {
-            const ctx = this.sound.context;
-            if (!this.lastBangTime || ctx.currentTime - this.lastBangTime > 0.25) {
-                this.lastBangTime = ctx.currentTime;
-                this.triggerBang();
-            }
-        }
-
         pyroWorker.postMessage({
-            type: 'update',
-            id: this.id,
-            data: {
-                dt, globalT, energy, bass, mid, high, kick, windX, windY, pyroIntensity, isPeak
-            }
+            type: 'update', id: this.id,
+            data: { dt: this.owed, globalT: clock, level: this.level, height: Math.max(0.3, height), windX: CFG.windX || 0, windY: CFG.windY || 0 },
         });
+        this.owed = 0;
+    }
+
+    stop() {
+        this.pulses = [];
+        this.level = 0; this.alive = 0; this.owed = 0;
+        this.light.intensity = 0;
+        this.points.visible = false;
+        pyroWorker.postMessage({ type: 'reset', id: this.id });
     }
 
     dispose() {
@@ -335,57 +246,31 @@ class PyroSystem {
         pyroWorker.postMessage({ type: 'dispose', id: this.id });
         scene.remove(this.points);
         scene.remove(this.light);
-        if (this.sound && this.sound.parent) this.sound.parent.remove(this.sound);
-        if (this.noiseSource) this.noiseSource.stop();
         this.geo.dispose();
-        if (this.points.material) this.points.material.dispose();
+        this.points.material.dispose();
     }
 }
 
 export function initPyroSystems() {
-    // Clear old
     appState.pyroSystems.forEach(p => p.dispose());
-    appState.pyroSystems = [];
-
-    const presetKey = CFG.stagePreset || 'openair';
-
-    if (presetKey === 'custom' && appState.compiledCustomLayout && appState.compiledCustomLayout.co2Jets && appState.compiledCustomLayout.co2Jets.length > 0) {
-        appState.compiledCustomLayout.co2Jets.forEach(jet => {
-            appState.pyroSystems.push(new PyroSystem({
-                x: jet.position.x,
-                y: jet.position.y || 0.1,
-                z: jet.position.z,
-                type: 'flame',
-                maxParticles: 400,
-                emitDir: { x: 0, y: 1.0, z: 0 },
-                spread: 0.2
-            }));
-        });
-        return;
-    }
-
+    stopStageEffects(); // confetti and CO₂ of the stage before
+    const custom = CFG.stagePreset === 'custom' ? appState.compiledCustomLayout : null;
     // Positions per stage (src/StageLayouts.js): flames at the stage edge,
-    // spark fountains on the DJ table, nothing inside walls.
-    const pyro = getPyroLayout(presetKey, CFG.stageSize);
-    pyro.flames.forEach(f => appState.pyroSystems.push(new PyroSystem({ ...f, type: 'flame' })));
-    pyro.sparks.forEach(sp => appState.pyroSystems.push(new PyroSystem({ ...sp, type: 'spark' })));
+    // spark fountains on the DJ table; own stages: the flame units placed there.
+    const pyro = getPyroLayout(CFG.stagePreset || 'openair', CFG.stageSize, custom);
+    appState.pyroSystems = [
+        ...pyro.flames.map(f => new PyroSystem({ ...f, type: 'flame' })),
+        ...pyro.sparks.map(s => new PyroSystem({ ...s, type: 'spark' })),
+    ];
 }
 
 export function setupPyro() {
     pyroWorker = new Worker(new URL('../pyro-worker.js', import.meta.url), { type: 'module' });
-    // Browsers only allow an AudioContext to start inside a user gesture, so arm the
-    // pyro audio on the first interaction of any kind and then stop listening.
-    if (typeof window !== 'undefined') {
-        const armPyroAudio = () => unlockPyroAudio();
-        ['pointerdown', 'keydown', 'touchstart'].forEach(evt =>
-            window.addEventListener(evt, armPyroAudio, { once: true, passive: true })
-        );
-    }
     try { appState.pyroUserOff = localStorage.getItem(PYRO_OFF_KEY) === '1'; } catch (_) { /* private mode */ }
-    fireMaterial = makeParticleMaterial(0.8,  0.95);
-    sparkMaterial = makeParticleMaterial(0.25, 0.95);
+    fireMaterial = makeParticleMaterial(1);
+    sparkMaterial = makeParticleMaterial(0);
     PYRO_SHARED_MEMORY = typeof SharedArrayBuffer !== 'undefined'
         && (typeof crossOriginIsolated === 'undefined' || crossOriginIsolated === true);
-    // Initialize on page load (hidden until enabled)
+    // Initialize on page load (hidden until something fires)
     initPyroSystems();
 }

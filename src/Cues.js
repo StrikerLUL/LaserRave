@@ -6,7 +6,7 @@
 //  beats ("blackout", "strobe") or once ("drop"). "auto" hands the kind
 //  back to the automatic show.
 //  Effect cues fire once when the playhead passes them: "pyro" (flames,
-//  value = seconds), "co2" (CO₂ jets), "fireworks" (value "gross"/"klein",
+//  value = seconds or a pattern like "welle"), "co2" (CO₂ jets), "fireworks" (value "gross"/"klein",
 //  open-air stages only). "led" sets the LED-wall picture until the next
 //  "led" cue (value = a name from src/LedVisuals.js, "auto" = automatic).
 //  "laser" steers single lasers or groups (value = object, see
@@ -14,6 +14,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { VISUALS } from './LedVisuals.js';
+import { PYRO_PATTERNS } from './EffectTimeline.js';
 
 export const CUE_ACTIONS = ['pattern', 'color', 'blackout', 'strobe', 'drop', 'pyro', 'co2', 'fireworks', 'led', 'laser'];
 
@@ -25,7 +26,7 @@ export const CUE_LABELS = {
 
 /** Value choices of the effect cues: [value, label]. pattern/color are built in the editor. */
 export const EFFECT_CUE_VALUES = {
-    pyro: [['1', '1 s'], ['2', '2 s'], ['4', '4 s']],
+    pyro: [...Object.entries(PYRO_PATTERNS), ['1', '1 s'], ['2', '2 s'], ['4', '4 s']],
     fireworks: [['gross', 'Groß'], ['klein', 'Klein']],
     led: Object.entries(VISUALS),
 };

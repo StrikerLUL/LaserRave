@@ -1,4 +1,4 @@
-// Haze, confetti, fog, laser spots and the LED wall canvas.
+// Haze, laser spots and the LED wall canvas. (Confetti and CO₂: ./stageEffects.js.)
 // Split out of main.js (same code). main.js calls the setup function at the end of this
 // file at the spot where this code used to run. Values that several modules change live in ./state.js.
 
@@ -13,10 +13,11 @@ import {
     BEAM_HDR_SCALE, ledCanvas, ledCtx, ledParticles, ledPattern, ledTexture, mhCoreOpacity, mhWashOpacity
 } from './stageEnvironment.js';
 import {
-    confettiParticles, fogParticles, laserObjects, laserUniforms, setupShaderAttributes
+    laserObjects, laserUniforms, setupShaderAttributes
 } from './lasers.js';
 import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
 import { initLaserWriter } from './laserWriter.js';
+import { setupStageEffects } from './stageEffects.js';
 import { features } from './playback.js';
 
 function initVolumetricHaze() {
@@ -149,257 +150,6 @@ export function createHaze() {
     if (typeof appState.mhWashIM !== 'undefined' && appState.mhWashIM) {
         appState.mhWashIM.material.opacity = mhWashOpacity(CFG.hazeDensity);
     }
-}
-
-function initConfetti() {
-    if (appState.confettiIM) {
-        scene.remove(appState.confettiIM);
-        if (appState.confettiIM.instanceMatrix && typeof appState.confettiIM.instanceMatrix.dispose === 'function') appState.confettiIM.instanceMatrix.dispose();
-        if (appState.confettiIM.instanceColor && typeof appState.confettiIM.instanceColor.dispose === 'function') appState.confettiIM.instanceColor.dispose();
-    }
-    
-    const count = 600;
-    const geo = new THREE.PlaneGeometry(1.5, 0.75); // Made much larger so it's visible at distance
-    const mat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        side: THREE.DoubleSide,
-        transparent: true,
-        depthWrite: false
-    });
-    
-    appState.confettiIM = new THREE.InstancedMesh(geo, mat, count);
-    appState.confettiIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(appState.confettiIM);
-    
-    confettiParticles.length = 0;
-    const colors = [
-        new THREE.Color(0xff0055), // pink
-        new THREE.Color(0x00ffcc), // cyan/teal
-        new THREE.Color(0x0088ff), // blue
-        new THREE.Color(0xffff00), // yellow
-        new THREE.Color(0xff7700), // orange
-        new THREE.Color(0xff00ff)  // magenta
-    ];
-    
-    for (let i = 0; i < count; i++) {
-        confettiParticles.push({
-            pos: new THREE.Vector3(0, -999, 0),
-            vel: new THREE.Vector3(0, 0, 0),
-            rot: new THREE.Vector3(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI),
-            rotVel: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8),
-            scale: new THREE.Vector3(1, 1, 1),
-            color: colors[i % colors.length].clone(),
-            life: 0,
-            maxLife: 0,
-            active: false
-        });
-        appState.confettiIM.setColorAt(i, confettiParticles[i].color);
-    }
-    if (appState.confettiIM.instanceColor) appState.confettiIM.instanceColor.needsUpdate = true;
-}
-
-export function triggerConfettiBurst() {
-    let countToSpawn = 120;
-    let spawned = 0;
-    for (let i = 0; i < confettiParticles.length; i++) {
-        const p = confettiParticles[i];
-        if (!p.active) {
-            p.pos.set(
-                (Math.random() - 0.5) * 65,
-                15 + Math.random() * 5, // Lower spawn height so it's not above the ceiling
-                -12 + (Math.random() - 0.5) * 32
-            );
-            
-            p.vel.set(
-                (Math.random() - 0.5) * 7,
-                -5 - Math.random() * 5,
-                (Math.random() - 0.5) * 7
-            );
-            
-            p.rot.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
-            p.rotVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
-            p.life = 1.0;
-            p.maxLife = 4.5 + Math.random() * 3.5;
-            p.active = true;
-            
-            spawned++;
-            if (spawned >= countToSpawn) break;
-        }
-    }
-}
-
-export function updateConfetti(dt) {
-    if (!appState.confettiIM) return;
-    
-    let matrixNeedsUpdate = false;
-    for (let i = 0; i < confettiParticles.length; i++) {
-        const p = confettiParticles[i];
-        if (p.active) {
-            p.vel.y += -9.81 * dt;
-            p.vel.x += (CFG.windX || 0.0) * dt * 2.2 + Math.sin(appState.t * 4.5 + i) * dt * 1.6;
-            p.vel.z += (CFG.windY || 0.0) * dt * 2.2 + Math.cos(appState.t * 3.8 + i) * dt * 1.6;
-            
-            p.vel.x *= Math.exp(-0.45 * dt);
-            p.vel.y *= Math.exp(-0.35 * dt);
-            p.vel.z *= Math.exp(-0.45 * dt);
-            
-            p.pos.addScaledVector(p.vel, dt);
-            p.rot.addScaledVector(p.rotVel, dt);
-            p.life -= dt / p.maxLife;
-            
-            if (p.pos.y < 0.05) {
-                p.pos.y = 0.05;
-                p.vel.set(0, 0, 0);
-                p.rotVel.set(0, 0, 0);
-                p.rot.x = Math.PI / 2;
-                p.rot.z = 0;
-            }
-            
-            if (p.life <= 0) {
-                p.active = false;
-                p.pos.set(0, -999, 0);
-            }
-            
-            dummy.position.copy(p.pos);
-            dummy.rotation.setFromVector3(p.rot);
-            const s = Math.min(1.0, p.life * 4.0);
-            dummy.scale.set(s, s, s);
-            dummy.updateMatrix();
-            appState.confettiIM.setMatrixAt(i, dummy.matrix);
-            matrixNeedsUpdate = true;
-        } else {
-            dummy.position.set(0, -999, 0);
-            dummy.updateMatrix();
-            appState.confettiIM.setMatrixAt(i, dummy.matrix);
-        }
-    }
-    
-    appState.confettiIM.instanceMatrix.needsUpdate = true;
-}
-
-function createFogTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128; canvas.height = 128;
-    const ctx = canvas.getContext('2d');
-    const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(240, 240, 250, 0.45)');
-    grad.addColorStop(0.3, 'rgba(220, 220, 235, 0.18)');
-    grad.addColorStop(0.7, 'rgba(190, 190, 205, 0.05)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
-    return new THREE.CanvasTexture(canvas);
-}
-
-function initFogSimulation() {
-    if (appState.fogIM) {
-        scene.remove(appState.fogIM);
-        if (appState.fogIM.instanceMatrix && typeof appState.fogIM.instanceMatrix.dispose === 'function') appState.fogIM.instanceMatrix.dispose();
-    }
-    
-    if (!appState.fogTexture) {
-        appState.fogTexture = createFogTexture();
-    }
-    
-    const count = 400;
-    const geo = new THREE.PlaneGeometry(6.5, 6.5);
-    const mat = new THREE.MeshBasicMaterial({
-        map: appState.fogTexture,
-        transparent: true,
-        opacity: 0.18,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide
-    });
-    
-    appState.fogIM = new THREE.InstancedMesh(geo, mat, count);
-    appState.fogIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(appState.fogIM);
-    
-    fogParticles.length = 0;
-    for (let i = 0; i < count; i++) {
-        fogParticles.push({
-            pos: new THREE.Vector3(0, -999, 0),
-            vel: new THREE.Vector3(0, 0, 0),
-            life: 0,
-            maxLife: 1.0,
-            scale: 1.0,
-            rot: Math.random() * Math.PI * 2,
-            rotVel: (Math.random() - 0.5) * 0.4,
-            active: false
-        });
-        
-        dummy.position.set(0, -999, 0);
-        dummy.updateMatrix();
-        appState.fogIM.setMatrixAt(i, dummy.matrix);
-    }
-    appState.fogIM.instanceMatrix.needsUpdate = true;
-}
-
-export function triggerFogJet(x, y, z, vx, vy, vz) {
-    let spawned = 0;
-    for (let i = 0; i < fogParticles.length; i++) {
-        const p = fogParticles[i];
-        if (!p.active) {
-            p.pos.set(x + (Math.random() - 0.5) * 2.5, y, z + (Math.random() - 0.5) * 2.5);
-            p.vel.set(
-                vx + (Math.random() - 0.5) * 2.8,
-                vy + Math.random() * 2.2,
-                vz + (Math.random() - 0.5) * 2.8
-            );
-            p.life = 1.0;
-            p.maxLife = 5.5 + Math.random() * 4.0;
-            p.scale = 1.0 + Math.random() * 1.6;
-            p.rot = Math.random() * Math.PI * 2;
-            p.rotVel = (Math.random() - 0.5) * 0.35;
-            p.active = true;
-            
-            spawned++;
-            if (spawned >= 20) break;
-        }
-    }
-}
-
-export function updateFogParticles(dt) {
-    if (!appState.fogIM) return;
-    
-    let matrixNeedsUpdate = false;
-    const windX = CFG.windX || 0.0;
-    const windZ = CFG.windY || 0.0;
-    
-    for (let i = 0; i < fogParticles.length; i++) {
-        const p = fogParticles[i];
-        if (p.active) {
-            p.vel.y += 0.22 * dt; // organic thermal lift
-            p.vel.x += windX * dt * 0.85 + Math.sin(appState.t * 1.6 + i) * dt * 0.35;
-            p.vel.z += windZ * dt * 0.85 + Math.cos(appState.t * 1.3 + i) * dt * 0.35;
-            
-            p.vel.multiplyScalar(Math.exp(-0.45 * dt));
-            p.pos.addScaledVector(p.vel, dt);
-            p.rot += p.rotVel * dt;
-            p.life -= dt / p.maxLife;
-            
-            if (p.life <= 0) {
-                p.active = false;
-                p.pos.set(0, -999, 0);
-            }
-            
-            const currentScale = p.scale * (1.0 + (1.0 - p.life) * 2.8);
-            
-            dummy.position.copy(p.pos);
-            dummy.rotation.z = p.rot;
-            dummy.scale.set(currentScale, currentScale, currentScale);
-            dummy.updateMatrix();
-            appState.fogIM.setMatrixAt(i, dummy.matrix);
-            matrixNeedsUpdate = true;
-        } else {
-            dummy.position.set(0, -999, 0);
-            dummy.updateMatrix();
-            appState.fogIM.setMatrixAt(i, dummy.matrix);
-        }
-    }
-    
-    appState.fogIM.instanceMatrix.needsUpdate = true;
 }
 
 export function initLaserSpots(count = CFG.laserCount) {
@@ -568,8 +318,7 @@ export let beatInd; // set in setupAtmosphere()
 export function setupAtmosphere() {
     initCrowd();
     createHaze();
-    initConfetti();
-    initFogSimulation();
+    setupStageEffects();
     initLaserSpots();
     initLaserWriter();
     appState.newFixtures = new FixtureManager(scene, CFG);

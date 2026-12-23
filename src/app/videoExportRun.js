@@ -3,12 +3,13 @@
 // The file itself (codecs, clip range, audio) is made in src/VideoExport.js.
 
 import * as THREE from 'three';
-import { runVideoExport, exportFov, EXPORT_SIZES, EXPORT_RANGES, EXPORT_FILES } from '../VideoExport.js';
+import { runVideoExport, exportFov, sliceAudio, limitPeaks, EXPORT_SIZES, EXPORT_RANGES, EXPORT_FILES } from '../VideoExport.js';
 import { strongestDropTime } from '../ShowExtras.js';
 import { appState } from './state.js';
 import { camera, glBloomPass, glComposer, renderer } from './scene.js';
 import { exportQuality } from './laserAnimation.js';
 import { pyroSettled } from './pyro.js';
+import { features } from './playback.js';
 import { togglePlay } from './transport.js';
 import { animate } from './renderLoop.js';
 
@@ -68,6 +69,22 @@ export function exportViewFov(fov) {
     return v ? exportFov(fov, v.width / v.height) : null;
 }
 
+const makeBuffer = (channels, length, rate) => new AudioBuffer({ numberOfChannels: channels, length, sampleRate: rate });
+
+/** The song (or the clip) mixed with the sound of flames and fireworks, at the same places as in the picture. */
+export async function mixEffectSound({ start, end }) {
+    const song = sliceAudio(appState.audioBuffer, start, end, makeBuffer);
+    const ctx = new OfflineAudioContext(2, song.length, song.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = song;
+    src.connect(ctx.destination);
+    src.start(0);
+    features.call('exportSound', ctx, { start, end });
+    const out = await ctx.startRendering();
+    limitPeaks([0, 1].map(c => out.getChannelData(c)));
+    return out;
+}
+
 function loadOptions() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (_) { return {}; }
 }
@@ -87,8 +104,10 @@ export function setupVideoExport() {
         range: fillSelect('param-export-range', EXPORT_RANGES, saved.range),
         file: fillSelect('param-export-file', EXPORT_FILES, saved.file),
     };
-    const options = () => ({ size: sel.size?.value || 'uhd', range: sel.range?.value || 'song', file: sel.file?.value || 'mp4' });
-    for (const el of Object.values(sel)) {
+    const fx = document.getElementById('param-export-fx');
+    if (fx) fx.checked = saved.effectSound !== false;
+    const options = () => ({ size: sel.size?.value || 'uhd', range: sel.range?.value || 'song', file: sel.file?.value || 'mp4', effectSound: !fx || fx.checked });
+    for (const el of [...Object.values(sel), fx]) {
         if (el) el.addEventListener('change', () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(options())); } catch (_) {} });
     }
 
@@ -110,7 +129,8 @@ export function setupVideoExport() {
                 fps: 60,
                 songName: (appState.playlist[appState.playlistIndex] && appState.playlist[appState.playlistIndex].name) || (map && map.fileName) || '',
                 dropTime: map ? strongestDropTime(map.sections) : null,
-                makeBuffer: (channels, length, rate) => new AudioBuffer({ numberOfChannels: channels, length, sampleRate: rate }),
+                makeBuffer,
+                mixAudio: options().effectSound ? mixEffectSound : null,
                 silent: !!document.getElementById('param-tiktok-silent')?.checked,
                 ui: {
                     overlay: document.getElementById('render-overlay'),

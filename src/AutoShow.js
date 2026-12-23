@@ -39,10 +39,23 @@ function partEnergy(map, p) {
 }
 
 /**
- * Effect cues for the parts: LED-wall picture per part, pyro + CO₂ on the
- * drops (more often in "wild"), fireworks at the strongest drop.
+ * Flames inside a drop: bar of the 8-bar phrase (0 = its first) → shot
+ * (PYRO_PATTERNS in src/EffectTimeline.js), per level (ShowGenres.js `pyro`,
+ * one more in "wild").
  */
-export function effectCues(map, parts, { style = 'normal', genre = 'auto' } = {}) {
+const PYRO_BARS = [
+    { 0: 'stoss', 7: 'welle' },
+    { 0: 'stoss', 4: 'wechsel', 7: 'welle' },
+    { 0: 'stoss', 2: 'stoss', 4: 'wechsel', 6: 'innen', 7: 'welle' },
+    { 0: '1', 2: 'stoss', 3: 'stoss', 4: 'wechsel', 6: 'innen', 7: 'welle' },
+];
+
+/**
+ * Effect cues for the parts: LED-wall picture per part (led: false = none),
+ * flames as short shots on the bars of the drops, CO₂ (both more often in
+ * "wild"), fireworks at the strongest drop.
+ */
+export function effectCues(map, parts, { style = 'normal', genre = 'auto', led = true } = {}) {
     const g = genreSpec(genre, map.bpm);
     const downbeats = downbeatTimes(map);
     const out = [];
@@ -53,11 +66,10 @@ export function effectCues(map, parts, { style = 'normal', genre = 'auto' } = {}
     const every = n => (n > 0 ? (style === 'wild' ? Math.max(2, n / 2) : n) : 0);
 
     for (const p of parts) {
-        add(p.start, 'led', g.led[p.type] || 'auto', `${p.label}`);
+        if (led) add(p.start, 'led', g.led[p.type] || 'auto', `${p.label}`);
         if (p.type !== 'drop' || !drops.some(d => d.p === p)) continue;
         const isBig = strongest && strongest.p === p;
-        const pyroSec = String(style === 'wild' ? Math.max(2, g.pyroSec) : g.pyroSec);
-        if (style !== 'ruhig' || isBig) add(p.start, 'pyro', pyroSec, `${p.label}`);
+        if (style !== 'ruhig' || isBig) add(p.start, 'pyro', style === 'wild' ? '2' : '1', `${p.label}`);
         if (style !== 'ruhig') add(p.start, 'co2', style === 'wild' || isBig ? 'gross' : null, `${p.label}`);
         if (isBig) add(p.start, 'fireworks', 'gross', `${p.label} (stärkster Drop)`);
         else if (style === 'wild') add(p.start, 'fireworks', 'klein', `${p.label}`);
@@ -66,13 +78,31 @@ export function effectCues(map, parts, { style = 'normal', genre = 'auto' } = {}
         let end = p.end;
         for (let i = parts.indexOf(p) + 1; i < parts.length && parts[i].type === 'drop'; i++) end = parts[i].end;
         const bars = downbeats.filter(t => t > p.start + 1e-3 && t < end - 1e-3);
-        const co2N = every(g.co2Every), pyroN = every(g.pyroEvery);
+        const co2N = every(g.co2Every), flames = PYRO_BARS[g.pyro + (style === 'wild' ? 1 : 0)];
         bars.forEach((t, i) => {
             if (co2N && (i + 1) % co2N === 0) add(t, 'co2', null, `${p.label}`);
-            if (pyroN && (i + 1) % pyroN === 0) add(t, 'pyro', '1', `${p.label}`);
+            const bar = (i + 1) % 8, shot = flames[bar];
+            // every second wave runs back
+            if (shot) add(t, 'pyro', shot === 'welle' && Math.floor((i + 1) / 8) % 2 ? 'zurueck' : shot, `${p.label}`);
         });
     }
     return out;
+}
+
+/**
+ * Effect cues (flames, CO₂, fireworks) for a show file that has none, from its
+ * parts and its beat grid. `map`: analysis of the song, to find the strongest
+ * drop; without it the longest one counts as the strongest.
+ */
+export function effectsForShowFile(file, { style = null, genre = 'auto', map = null } = {}) {
+    if (!file || !Array.isArray(file.sections) || !file.grid || !Array.isArray(file.grid.beats)) throw new Error('Der Show-Datei fehlen Song-Teile oder Beat-Raster.');
+    const parts = file.sections;
+    let sections = map && map.sections;
+    if (!sections) {
+        const longest = Math.max(1, ...parts.map(p => p.end - p.start));
+        sections = parts.filter(p => p.type === 'drop').map(p => ({ startTime: p.start, endTime: p.end, avgEnergy: (p.end - p.start) / longest }));
+    }
+    return effectCues({ beats: file.grid.beats, bpm: file.grid.bpm || file.song?.bpm, sections }, parts, { style: style || file.generator?.style || 'normal', genre, led: false });
 }
 
 /**
