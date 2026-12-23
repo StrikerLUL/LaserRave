@@ -55,7 +55,8 @@ const layout = () => getEffectLayout(CFG.stagePreset || 'openair', CFG.stagePres
 /** Shoots paper out of the cannons at the stage edge into the audience. */
 export function fireConfetti(amount = 1) {
     const { cannons, ceiling } = layout();
-    const each = Math.floor(PAPERS * 0.42 * amount / Math.max(1, cannons.length));
+    const low = ceiling && ceiling < 6; // club cellar: small paper, fewer pieces
+    const each = Math.floor(PAPERS * (low ? 0.28 : 0.42) * amount / Math.max(1, cannons.length));
     const power = ceiling ? Math.min(1, ceiling / 13) : 1;
     for (const c of cannons) {
         for (let k = 0; k < each; k++) {
@@ -65,7 +66,7 @@ export function fireConfetti(amount = 1) {
             papers.push({
                 x: c.x, y: c.y, z: c.z, vx: fx * v * Math.cos(up), vy: v * Math.sin(up), vz: fz * v * Math.cos(up),
                 drag: rand(3.6, 5.2), rx: rand(0, 6), ry: rand(0, 6), rz: rand(0, 6), sx: rand(-9, 9), sy: rand(-7, 7),
-                phase: rand(0, 6), size: rand(0.75, 1.25), rest: rand(4, 9), ceiling: ceiling ? ceiling - 0.1 : 1e3, color: COLORS[k % COLORS.length], y0: 0.03 + Math.random() * 0.03,
+                phase: rand(0, 6), size: rand(0.75, 1.25) * (low ? 0.5 : 1), rest: rand(4, 9), ceiling: ceiling ? ceiling - 0.1 : 1e3, color: COLORS[k % COLORS.length], y0: 0.03 + Math.random() * 0.03,
             });
         }
     }

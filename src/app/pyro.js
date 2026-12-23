@@ -9,6 +9,7 @@ import { getPyroLayout } from '../StageLayouts.js';
 import { unitPulses } from '../EffectTimeline.js';
 import { appState } from './state.js';
 import { camera, renderer, scene } from './scene.js';
+import { stopStageEffects } from './stageEffects.js';
 
 let pyroWorker; // set in setupPyro()
 let pyroSystemIdCounter = 0;
@@ -252,6 +253,7 @@ class PyroSystem {
 
 export function initPyroSystems() {
     appState.pyroSystems.forEach(p => p.dispose());
+    stopStageEffects(); // confetti and CO₂ of the stage before
     const custom = CFG.stagePreset === 'custom' ? appState.compiledCustomLayout : null;
     // Positions per stage (src/StageLayouts.js): flames at the stage edge,
     // spark fountains on the DJ table; own stages: the flame units placed there.
