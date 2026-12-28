@@ -40,7 +40,7 @@ Die automatische Teile-Erkennung kann danebenliegen. In der Takte-Tabelle prüfe
 - **Break** = nach einem Drop leiser, wenig Kick. **Intro/Outro** = Anfang/Ende, leise.
 - Teile beginnen fast immer auf Takt 1, 9, 17, 25, 33 … (8er-Phrasen).
 
-Stimmt etwas nicht, mit eigener Struktur neu erzeugen (Taktnummern wie in der Tabelle, Typen: `intro strophe break buildup drop outro`):
+Stimmt etwas nicht, mit eigener Struktur neu erzeugen (Taktnummern wie in der Tabelle, Typen: `intro strophe refrain bridge break buildup drop outro`):
 
 ```bash
 node scripts/song-to-show.mjs SONG --name "Titel.mp3" --style normal --out OUT.laserrave-show.json \
@@ -86,6 +86,7 @@ Cue-Aktionen:
 
 Muster nach Charakter:
 - ruhig/fließend: `aurora-flow ocean-wave liquid glacier starlight sine wave eclipse`
+- Laserfiguren (stehen ruhig, gut für Break, Refrain und Bridge): `cone tube grid wave-carpet`
 - Strophe/Groove: `fan sidesweep mirror-sweep helix dna chase cascade figure8 pingpong bounce rain wave-gate`
 - Aufbau: `ladder spiral-out tunnel chase-fast vortex shutter`
 - Drop/hart: `kick-snap supernova xcross crown scissors salvo quasar-spin tunnel mirror-sweep bounce`
