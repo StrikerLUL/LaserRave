@@ -18,6 +18,7 @@ import { initPyroSystems } from './pyro.js';
 import { initLasers, initMovingHeads } from './lasers.js';
 import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
 import { fireCo2 } from './stageEffects.js';
+import { createHaze } from './atmosphere.js';
 import { refreshLaserColors } from './playback.js';
 import { updateUndoButtons } from './editors.js';
 
@@ -135,6 +136,7 @@ const midiCallbacks = {
         const valEl = document.getElementById('val-haze');
         if (slider) slider.value = Math.round(val * 100);
         if (valEl) valEl.textContent = `${Math.round(val * 100)}%`;
+        createHaze();
     },
     spread: (val) => {
         CFG.spread = val;

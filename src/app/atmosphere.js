@@ -138,12 +138,6 @@ export function createHaze() {
         }
     }
 
-    if (typeof appState.laserCoreIM !== 'undefined' && appState.laserCoreIM) {
-        appState.laserCoreIM.material.opacity = (0.1 + CFG.hazeDensity * 0.3) * BEAM_HDR_SCALE;
-    }
-    if (typeof appState.laserTubeIM !== 'undefined' && appState.laserTubeIM) {
-        appState.laserTubeIM.material.opacity = (CFG.hazeDensity * 0.15) * BEAM_HDR_SCALE;
-    }
     if (typeof appState.mhCoreIM !== 'undefined' && appState.mhCoreIM) {
         appState.mhCoreIM.material.opacity = mhCoreOpacity(CFG.hazeDensity);
     }

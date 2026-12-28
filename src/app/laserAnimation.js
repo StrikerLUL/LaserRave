@@ -19,7 +19,7 @@ import { _col1, _col2, dummy, sectionLaserHues } from '../main.js';
 import { glBloomPass, glComposer, renderer } from './scene.js';
 import { SHADOW_MAP_SIZES, setShadowQuality } from './stageEnvironment.js';
 import {
-    PATTERN_IDS, _dmxCol, laserCoreMaterial, laserObjects, laserTubeMaterial, laserUniforms,
+    PATTERN_IDS, _dmxCol, applyBeamHaze, laserCoreMaterial, laserObjects, laserTubeMaterial, laserUniforms,
     movingHeadObjects, pushBeam, refreshBeamOccluders, syncCustomPatternAttr
 } from './lasers.js';
 import { getBeatPhase, getSyncTime } from './playback.js';
@@ -297,6 +297,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
         beamCount: count * (CFG.beamsPerLaser || 1),
     }) * laserDyn.gain;
 
+    applyBeamHaze();
     if (appState.occludersDirty || (++appState._occFrame % 180) === 0) refreshBeamOccluders();
     // Sync the cloned uniforms to the actual materials so the shaders get them
     [laserCoreMaterial, laserTubeMaterial, appState.laserSpotsMaterial].forEach(mat => {
@@ -594,6 +595,7 @@ export function applyPerformanceTier(tierChanged) {
         }
     }
     if (glBloomPass) glBloomPass.enabled = st.bloom;
+    laserUniforms.uFogClouds.value = st.fogClouds ? 1 : 0;
     // Only touch the user's flare/crowd switches when they pick a fixed tier.
     if (tierChanged && st.fixed) {
         const setBox = (id, on) => {
@@ -615,6 +617,7 @@ export function exportQuality(on) {
     if (on) {
         setShadowQuality(0);
         if (glBloomPass) glBloomPass.enabled = true;
+        laserUniforms.uFogClouds.value = 1;
         return;
     }
     recentFPS = [];

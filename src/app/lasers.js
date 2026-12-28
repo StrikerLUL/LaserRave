@@ -12,6 +12,7 @@ import { loadPatterns } from '../PatternEditor.js';
 import { SHADER_PATTERN_IDS } from '../LaserPatterns.js';
 import { laserVertexShader, laserFragmentShader } from '../shaders/laserShaders.js';
 import { collectOccluderBoxes, fillOccluderUniforms, makeOccluderUniforms } from '../BeamOcclusion.js';
+import { beamThickness, coreLevel, haloLevel } from '../BeamHaze.js';
 import { appState } from './state.js';
 import {
     _col1, _white, dummy, globalGoboTexture, sectionLaserHues
@@ -458,7 +459,7 @@ function setupLaserIM(count) {
                 THREE.UniformsLib['common'],
                 THREE.UniformsLib['fog'],
                 laserUniforms,
-                { uOpacityMultiplier: { value: (0.6 + CFG.hazeDensity * 0.4) * BEAM_HDR_SCALE } }
+                { uOpacityMultiplier: { value: 1 }, uHalo: { value: 0 } }
             ]),
             vertexShader: laserVertexShader,
             fragmentShader: laserFragmentShader,
@@ -467,8 +468,6 @@ function setupLaserIM(count) {
             depthWrite: false,
             side: THREE.DoubleSide
         });
-    } else {
-        laserCoreMaterial.uniforms.uOpacityMultiplier.value = (0.6 + CFG.hazeDensity * 0.4) * BEAM_HDR_SCALE;
     }
 
     if (!laserTubeMaterial) {
@@ -477,7 +476,7 @@ function setupLaserIM(count) {
                 THREE.UniformsLib['common'],
                 THREE.UniformsLib['fog'],
                 laserUniforms,
-                { uOpacityMultiplier: { value: (0.3 + CFG.hazeDensity * 0.35) * BEAM_HDR_SCALE } }
+                { uOpacityMultiplier: { value: 1 }, uHalo: { value: 1 } }
             ]),
             vertexShader: laserVertexShader,
             fragmentShader: laserFragmentShader,
@@ -486,9 +485,8 @@ function setupLaserIM(count) {
             depthWrite: false,
             side: THREE.DoubleSide
         });
-    } else {
-        laserTubeMaterial.uniforms.uOpacityMultiplier.value = (0.3 + CFG.hazeDensity * 0.35) * BEAM_HDR_SCALE;
     }
+    applyBeamHaze(true);
 
     appState.laserCoreIM = new THREE.InstancedMesh(coreGeo, laserCoreMaterial, count);
     appState.laserTubeIM = new THREE.InstancedMesh(tubeGeo, laserTubeMaterial, count);
@@ -501,6 +499,15 @@ function setupLaserIM(count) {
 
     setupShaderAttributes(appState.laserCoreIM, count);
     setupShaderAttributes(appState.laserTubeIM, count);
+}
+
+/** Brings "Nebel" and "Strahldicke" to the beams. Checked every frame, so every way to change them works. */
+export function applyBeamHaze(force = false) {
+    if (!force && laserUniforms.uHaze.value === CFG.hazeDensity && laserUniforms.uThickness.value === beamThickness(CFG.thickness)) return;
+    laserUniforms.uHaze.value = CFG.hazeDensity;
+    laserUniforms.uThickness.value = beamThickness(CFG.thickness);
+    if (laserCoreMaterial) laserCoreMaterial.uniforms.uOpacityMultiplier.value = coreLevel(CFG.hazeDensity) * BEAM_HDR_SCALE;
+    if (laserTubeMaterial) laserTubeMaterial.uniforms.uOpacityMultiplier.value = haloLevel(CFG.hazeDensity) * BEAM_HDR_SCALE;
 }
 
 // ─── Formation Presets ────────────────────────────────────────────────────────
@@ -640,6 +647,9 @@ export function setupLasers() {
         uLaserCount: { value: 180 },
         uKfPan: { value: 0 },
         uKfTilt: { value: 0 },
+        uThickness: { value: 1 },    // Strahldicke
+        uHaze: { value: 0.5 },       // Nebel, see BeamHaze.js
+        uFogClouds: { value: 1 },
         ...makeOccluderUniforms(),
     };
     // Custom patterns (pattern editor): aim + gate per laser, written into aMapped
