@@ -1,0 +1,73 @@
+/* „Musik finden“ panel (src/features/musicFinder.js, src/MusicFinderView.js) */
+#music-panel {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 1055;
+  width: min(420px, 100vw);
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px;
+  background: var(--ui-bg);
+  border-left: 1px solid #000;
+  box-shadow: -1px 0 0 var(--ui-line), -12px 0 30px rgba(0, 0, 0, 0.45);
+  color: var(--ui-text);
+  font-size: 13px;
+}
+#music-panel[hidden], #music-panel [hidden] { display: none; }
+#music-panel header { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 0; background: none; border: 0; }
+#music-panel h2 { margin: 0; font-size: 1rem; }
+#music-panel h3 { margin: 14px 0 6px; font-size: 0.8rem; font-weight: 600; color: var(--ui-text); }
+#music-panel a { color: var(--amber); }
+#music-panel .btn {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid #000; border-radius: var(--ui-r);
+  background: var(--ui-raised);
+  color: var(--ui-text);
+  font: 500 0.74rem/1.3 inherit; font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+#music-panel .btn:hover:not(:disabled) { background: #2a2b31; color: #fff; }
+#music-panel .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+#music-panel :is(button, a, input, select, summary):focus-visible { outline: 1px solid var(--amber); outline-offset: 1px; }
+#music-panel .mf-play { background: var(--amber); color: #111; min-width: 34px; }
+#music-panel .mf-play:hover:not(:disabled) { background: #ffc061; color: #111; }
+#music-panel .mf-main { box-shadow: inset 0 -2px 0 var(--amber); }
+#music-panel .mf-close { background: none; border-color: transparent; font-size: 0.9rem; }
+#music-panel select,
+#music-panel input[type="text"],
+#music-panel input[type="search"] {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--ui-line-2); border-radius: var(--ui-r);
+  background: var(--ui-input); color: var(--ui-text);
+  font: inherit;
+}
+.mf-own { display: grid; gap: 8px; padding: 10px; background: var(--ui-panel); border: 1px solid var(--ui-line); border-radius: var(--ui-r); }
+.mf-own .toggle { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--ui-muted); cursor: pointer; }
+.mf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mf-line > :first-child:not(button) { flex: 1; min-width: 0; }
+#mf-count { font-weight: 600; }
+.mf-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--ui-line); }
+.mf-tabs button { padding: 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ui-muted); font: 600 0.78rem/1 inherit; font-family: inherit; cursor: pointer; }
+.mf-tabs button.active { color: #fff; border-bottom-color: var(--amber); }
+.mf-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3b42 transparent; padding-right: 4px; }
+.mf-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); gap: 6px; }
+.mf-field { display: grid; gap: 3px; min-width: 0; }
+.mf-field > span { font-size: 0.68rem; color: var(--ui-muted); }
+.mf-list { list-style: none; margin: 6px 0 10px; padding: 0; }
+.mf-song { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--ui-line); }
+.mf-song img { width: 40px; height: 40px; border-radius: 2px; flex: none; object-fit: contain; }
+.mf-text { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.mf-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mf-text b { font-weight: 600; }
+.mf-text span { color: var(--ui-muted); font-size: 0.76rem; }
+.mf-text small { color: var(--ui-muted); font-size: 0.7rem; }
+.mf-tag { flex: none; padding: 1px 5px; border: 1px solid #5dff9b; border-radius: 2px; color: #5dff9b; font-size: 0.65rem; }
+.mf-hint { margin: 8px 0; color: var(--ui-muted); font-size: 0.74rem; line-height: 1.5; }
+.mf-warn { margin: 0 0 8px; color: #ffb224; }
+.mf-setup ol { margin: 8px 0; padding-left: 18px; display: grid; gap: 8px; line-height: 1.5; }
+.mf-setup summary, #mf-suggest summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
+.mf-copy { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+.mf-copy code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 5px 7px; background: #000; border-radius: var(--ui-r); font-family: var(--mono); font-size: 0.7rem; }
+.mf-spotify { display: inline-flex; align-items: center; gap: 7px; font-size: 0.76rem; }
+.mf-spotify svg { width: 21px; height: 21px; fill: #1ed760; flex: none; }
+#mf-status { min-height: 1.4em; margin: 0; padding-top: 8px; border-top: 1px solid var(--ui-line); color: var(--ui-text); font-size: 0.76rem; line-height: 1.4; }

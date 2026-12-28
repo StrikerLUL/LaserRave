@@ -93,6 +93,19 @@ export function evaluateChecks(env = {}) {
         env.remotes > 0 ? `${env.remotes} Handy verbunden.` : 'Kein Handy verbunden.',
         env.remotes > 0 ? '' : 'Live-Tab → „Raum öffnen“, dann den Link „📱 Fernbedienung“ auf dem Handy öffnen (gleiches WLAN nicht nötig).');
 
+    const sp = env.spotify || {};
+    if (sp.connected) {
+        add('spotify', 'Spotify', 'ok', 'Verbunden: Playlists, Lieblingssongs und Suche unter „🎧 Musik finden“.');
+    } else if (sp.clientId) {
+        add('spotify', 'Spotify', sp.expired ? 'todo' : 'optional',
+            sp.expired ? 'Die Anmeldung ist abgelaufen (Spotify beendet sie nach 6 Monaten).' : 'Client-ID eingetragen, aber nicht verbunden.',
+            '„🎧 Musik finden“ → „Spotify“ → „Mit Spotify verbinden“.');
+    } else {
+        add('spotify', 'Spotify', 'optional', 'Nicht eingerichtet. Nur nötig, um Spotify-Playlists und die Suche zu nutzen; Musikvorschläge gehen auch ohne.',
+            'Auf developer.spotify.com/dashboard eine App anlegen („Create app“, Web API ankreuzen; das Konto braucht Premium), diese Adresse als „Redirect URI“ eintragen und die Client-ID unter „🎧 Musik finden“ → „Spotify“ einfügen:',
+            sp.redirectUri || '');
+    }
+
     add('export', '4K-Video-Export', env.webcodecs ? 'ok' : 'unsupported',
         env.webcodecs ? 'Der Browser kann Videos selbst kodieren.' : 'Dieser Browser kann keine Videos kodieren (WebCodecs fehlt).',
         env.webcodecs ? '' : 'Für den Export Chrome oder Edge verwenden.');

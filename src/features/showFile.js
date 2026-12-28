@@ -58,7 +58,7 @@ export function init(host) {
     anchorRow.after(row, camLbl, status);
     const say = t => { status.textContent = t; };
 
-    let pending = null; // { name, file, parsed }
+    const pending = new Map(); // song name → { parsed, keepOwn }: shows waiting for the analysis of their song
 
     function persist(map) {
         if (!map || !map.cacheKey) return;
@@ -103,7 +103,7 @@ export function init(host) {
                 if (!m.ok) { say(m.reason); return; }
                 put(item.songMap, parsed, item.audioBuffer);
             } else {
-                pending = { name: f.name, parsed };
+                pending.set(f.name, { parsed });
                 say(`„${f.name}“ wird analysiert, dann kommt die Show drauf …`);
             }
             await host.playlist.play(idx);
@@ -142,13 +142,24 @@ export function init(host) {
         say(`Gespeichert: ${file.cues.length} Cues.`);
     });
 
+    /**
+     * Puts a show file on a song as soon as that song is analysed (used by
+     * „Musik finden“). A show the user already has on the song stays.
+     */
+    async function queue(songName, file) {
+        pending.set(songName, { parsed: parseShowFile(await file.text(), { patternNames: ALL_PATTERN_NAMES, name: songName }), keepOwn: true });
+    }
+
     return {
+        queue,
         songPrepared(item, map) {
-            if (!pending || !item || !map || map.isPlaceholder || item.name !== pending.name) return;
-            const { parsed } = pending;
+            const wait = item && pending.get(item.name);
+            if (!wait || !map || map.isPlaceholder) return;
+            pending.delete(item.name);
+            const { parsed, keepOwn } = wait;
+            if (keepOwn && map.cues && map.cues.length) return;
             const buffer = item.audioBuffer || (host.song.map() === map ? host.song.buffer() : null);
             const m = songMatches(parsed.song, { name: item.name, duration: mapDuration(map, buffer) });
-            pending = null;
             if (!m.ok) { say(m.reason); return; }
             put(map, parsed, buffer);
         },

@@ -384,6 +384,12 @@ const appHost = {
       if (play && appState.playlist.length) await playPlaylistItem(0);
     },
   },
+  show: {
+    /** puts a show file on a song once it is analysed (src/features/showFile.js) */
+    queueFile: (songName, file) => features.get('show-file')?.queue(songName, file),
+    /** „Show automatisch erstellen“ for the current song (src/features/autoShow.js) */
+    autoCreate: () => features.get('auto-show')?.create(),
+  },
   song: {
     map: () => appState.songMap,
     buffer: () => appState.audioBuffer,

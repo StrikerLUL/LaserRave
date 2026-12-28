@@ -6,6 +6,7 @@
 
 import { evaluateChecks, openCount, STATUS_ICON } from '../SetupChecks.js';
 import { loadSafety } from '../LaserSafety.js';
+import { createSpotifyAuth, redirectUri } from '../SpotifyAuth.js';
 
 export const id = 'setup-checklist';
 
@@ -161,6 +162,7 @@ export function init(host) {
             dmxEnabled: !!dmx.enabled, safetyEnabled: loadSafety(typeof localStorage !== 'undefined' ? localStorage : null).enabled, linkEnabled: !!sync.link, bridgeUrl, needBridge, bridge,
             midi, midiNeeded: !!(sync.mtcIn || sync.clockOut || sync.mtcOut),
             remotes: host.remoteCount ? host.remoteCount() : 0,
+            spotify: { ...createSpotifyAuth({ storage: localStorage }).state(), redirectUri: redirectUri(location, import.meta.env.BASE_URL) },
             webcodecs: typeof VideoEncoder !== 'undefined',
             indexedDB: typeof indexedDB !== 'undefined',
             persisted,

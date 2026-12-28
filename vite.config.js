@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { defineConfig } from 'vite';
 
 /**
@@ -18,8 +19,34 @@ export function dropUnusedOrtWasm() {
   };
 }
 
+/**
+ * Spotify sends its login back to 127.0.0.1 only ("localhost" is refused, see
+ * src/SpotifyAuth.js). On some computers "localhost" means just the IPv6
+ * address ::1, and nothing answers on 127.0.0.1. Then this small extra server
+ * passes the login on to localhost; it serves nothing else.
+ */
+export function spotifyLoopback() {
+  const attach = server => {
+    const main = server.httpServer;
+    if (!main) return;
+    main.once('listening', () => {
+      const { address, port } = main.address() || {};
+      if (address !== '::1') return;
+      const extra = createServer((req, res) => {
+        if (!/^\/(?:[^?]*\/)?spotify-callback\.html(?:\?|$)/.test(req.url || '') || req.url.startsWith('//')) { res.writeHead(404).end(); return; }
+        res.writeHead(302, { Location: `http://localhost:${port}${req.url}`, 'Cache-Control': 'no-store' }).end();
+      });
+      extra.on('error', () => {}); // port taken: only the Spotify login is affected
+      extra.listen(port, '127.0.0.1');
+      extra.unref();
+      main.once('close', () => extra.close());
+    });
+  };
+  return { name: 'laserrave-spotify-loopback', configureServer: attach, configurePreviewServer: attach };
+}
+
 export default defineConfig({
-  plugins: [dropUnusedOrtWasm()],
+  plugins: [dropUnusedOrtWasm(), spotifyLoopback()],
   server: {
     headers: {
       // Required for SharedArrayBuffer, which onnxruntime-web (used by the

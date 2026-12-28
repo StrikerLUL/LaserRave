@@ -40,6 +40,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 🥁 **Drum & Bass Tempo** | DnB found at half tempo (87 instead of 174 BPM) is doubled automatically when the off-beats or the snare give it away; a button next to the BPM takes it back. |
 | 🧲 **Beat-Raster per Klick** | „Raster ✎“ in the timeline: click a beat onto the kick, pin it, and the grid between the pins follows. Songs that change their tempo get their own grid per stretch. |
 | 📝 **Songtext-Effekte** | Words of the lyrics fire effects (flames, fireworks, CO₂ …) at the moment they are sung. |
+| 🎧 **Musik finden** | Suggests songs that fit the genre, tempo and mood of the loaded one, finds them in your own music folder and starts the fitting show file or an auto show. Optional Spotify login for your playlists, liked songs and search. |
 | 🎤 **Live Input** | Microphone / line-in or the sound of another browser tab drive the show live (beat tracking, drops). |
 
 ### Stage & Fixtures
@@ -254,9 +255,27 @@ Shows can steer single lasers or groups with `laser` cues (own pattern, colour, 
 
 The generator lives in `src/ShowGenerator.js`. The Claude skill `.claude/skills/song-zu-lasershow/SKILL.md` walks through the whole flow (analyse → check parts → refine → validate).
 
+## 🎧 Musik finden & Spotify
+
+**Live → „🎧 Musik finden & Spotify“** opens a panel on the right.
+
+- **Vorschläge**: songs from a built-in list (`src/MusicCatalog.js`) by genre, mood and tempo, sorted by how well they fit the loaded song. ↗ opens the song on Spotify, YouTube, Apple Music and others. With a free Last.fm API key it also asks Last.fm for similar songs.
+- **Eigene Musik**: pick your music folder. Songs in the lists that you have as a file get a ▶ button, matched by artist and title in the file name; a `*.laserrave-show.json` for the song is loaded with it. Without one, an auto show is written (can be switched off). The files are not uploaded, and the folder has to be picked again after a reload.
+- **Spotify**: shows your playlists, liked songs, top songs and a search, and saves the suggestions as a private playlist.
+
+Set up Spotify once (the account that creates the app needs Premium):
+
+1. Open <https://developer.spotify.com/dashboard> and click „Create app“.
+2. Enter the redirect URI shown in the panel, e.g. `http://127.0.0.1:5173/spotify-callback.html`. Spotify does not accept `localhost`; the app handles the way back.
+3. Tick „Web API“, save, copy the Client ID into the panel and connect. The client secret is not needed.
+
+Up to five more people can use the same Client ID once they are added under „User Management“ in the dashboard. Spotify ends a login after six months; then connect again.
+
+What Spotify does not allow: apps get neither the audio nor tempo/beat data, and its developer policy forbids light shows synchronised to streamed music. The show therefore always runs on your own audio file. Spotify's own editorial playlists cannot be read either.
+
 ## 🧰 Setup checklist
 
-The **🧰 Checkliste** button in the header shows what still has to be started, installed or allowed, and checks it live: song loaded, the Art-Net bridge running (`npm run bridge`), DMX output, the Ableton Link module (`npm install abletonlink`, then `npm run bridge -- --link`), MIDI permission and devices, phone remote, 4K export support and persistent storage. Items you switched on but that are not ready are marked ⚠️ and counted on the button; commands can be copied with one click.
+The **🧰 Checkliste** button in the header shows what still has to be started, installed or allowed, and checks it live: song loaded, the Art-Net bridge running (`npm run bridge`), DMX output, the Ableton Link module (`npm install abletonlink`, then `npm run bridge -- --link`), MIDI permission and devices, phone remote, Spotify login, 4K export support and persistent storage. Items you switched on but that are not ready are marked ⚠️ and counted on the button; commands can be copied with one click.
 
 | What | Needed for | How |
 |---|---|---|
@@ -264,6 +283,7 @@ The **🧰 Checkliste** button in the header shows what still has to be started,
 | Art-Net bridge | real lasers/lights (DMX), Ableton Link | `npm run bridge` (keep the terminal open) |
 | `abletonlink` module | Ableton Link | `npm install abletonlink` (C++ build tools), then `npm run bridge -- --link` |
 | MIDI permission / virtual port | controllers, MTC, MIDI clock | allow in the 🎹 MIDI panel; IAC driver (macOS) or loopMIDI (Windows) for software |
+| Spotify Client ID | own Spotify playlists and search in „Musik finden“ | see *Musik finden & Spotify* |
 | Chrome or Edge | 4K export (WebCodecs), Web MIDI | — |
 
 ## 🎮 How to Use
@@ -292,11 +312,14 @@ LaserRave/
 │   │   ├── fixtureLibrary.js # 📚 own DMX device profiles
 │   │   ├── ildaExport.js   # 🎞️ record the show as an .ild file
 │   │   ├── laserSafety.js  # 🛡️ audience safety settings for the DMX output
+│   │   ├── musicFinder.js  # 🎧 song suggestions, own music folder, Spotify
 │   │   ├── panic.js        # ⛔ NOT-AUS
 │   │   ├── setupChecklist.js # 🧰 Checkliste: what still needs starting/installing
 │   │   ├── showTools.js    # Setlists, timecode/Link sync, camera path, preset sharing
 │   │   └── vrMode.js       # 🥽 WebXR
 │   ├── SetupChecks.js      # Checklist logic (pure, tested)
+│   ├── MusicCatalog.js · MusicSuggest.js · LocalLibrary.js · SimilarSongs.js  # song suggestions, file matching
+│   ├── SpotifyAuth.js · SpotifyApi.js  # Spotify login (PKCE) and Web API
 │   ├── LaserSafety.js · Ilda.js · Sacn.js · ArtNet.js · DMXOutput.js  # hardware output logic
 │   ├── Autosave.js · UndoStack.js · VRView.js  # session, editor and VR helpers
 │   ├── Crowd.js            # Instanced, lit crowd (two draw calls)

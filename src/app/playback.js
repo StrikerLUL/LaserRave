@@ -537,7 +537,14 @@ async function _preparePlaylistItem(item) {
     const label = document.getElementById('track-name')?.textContent;
     item.songMap = await analyzeSong(item.audioBuffer, item.name);
     const tn = document.getElementById('track-name');
-    if (tn && label) tn.textContent = label; // keep showing the current song
+    const started = appState.playlist[appState.playlistIndex] === item;
+    if (tn && label) tn.textContent = started ? item.name : label; // keep showing the current song
+    // the user started this song while it was still being analysed: swap the placeholder
+    if (started && appState.songMap?.isPlaceholder) {
+      appState.songMap = item.songMap;
+      appState.waveformValid = false;
+      updateTimeline();
+    }
   }
   features.call('songPrepared', item, item.songMap);
   return true;

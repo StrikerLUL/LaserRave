@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>LaserRave – Spotify</title>
+<style>body { background: #121315; color: #dcdcdf; font: 16px/1.5 system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; text-align: center; }</style>
+</head>
+<body>
+<p id="msg">Einen Moment …</p>
+<script>
+// Spotify sends the login popup here (see src/SpotifyAuth.js). The answer goes
+// to the LaserRave window through localStorage; it is useless without the
+// verifier, which never leaves that window.
+(function () {
+  var q = new URLSearchParams(location.search), state = q.get('state') || '';
+  // Spotify only allows 127.0.0.1; the app runs on localhost: same page, other name
+  if (location.hostname === '127.0.0.1' && /\.l$/.test(state)) {
+    location.replace(location.href.replace('//127.0.0.1', '//localhost'));
+    return;
+  }
+  var ok = !!q.get('code');
+  try {
+    if (state) localStorage.setItem('laserrave.spotify.callback', JSON.stringify({ code: q.get('code') || '', error: q.get('error') || '', state: state }));
+  } catch (e) { ok = false; }
+  history.replaceState(null, '', location.pathname);
+  document.getElementById('msg').textContent = ok
+    ? 'Verbunden. Du kannst dieses Fenster schließen und zu LaserRave zurückgehen.'
+    : 'Die Anmeldung hat nicht geklappt. Schließ dieses Fenster und versuch es in LaserRave noch einmal.';
+  window.close();
+})();
+</script>
+</body>
+</html>

@@ -83,8 +83,12 @@ async function networkFirstNavigation(request) {
     try {
         const res = await fetch(request);
         if (res && res.ok) {
-            const cache = await caches.open(SHELL_CACHE);
-            cache.put('./index.html', res.clone());
+            // other pages (phone remote) must not replace the app in the offline cache
+            const page = new URL(request.url).pathname;
+            if (page.endsWith('/') || page.endsWith('/index.html')) {
+                const cache = await caches.open(SHELL_CACHE);
+                cache.put('./index.html', res.clone());
+            }
         }
         return res;
     } catch (err) {
@@ -128,6 +132,7 @@ self.addEventListener('fetch', (event) => {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
     if (url.origin !== self.location.origin) return;          // let PeerJS/CDNs go direct
     if (url.pathname.includes('/peerjs')) return;
+    if (url.pathname.endsWith('/spotify-callback.html')) return; // login answer: never cached
 
     if (request.mode === 'navigate') {
         event.respondWith(networkFirstNavigation(request));
