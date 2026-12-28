@@ -48,7 +48,7 @@ export const LED_STAGE_PRESETS = {
     }),
 };
 
-// Themed stages (src/stages/themeStages.js, src/stages/venueStages.js)
+// Themed stages (src/stages/themeStages.js, venueStages.js, festivalStages.js)
 export const THEME_STAGE_PRESETS = {
     castle: preset('castle', 'Märchenschloss', {
         hazeDensity: 0.42, screenCount: 10, cameraPreset: { x: 0, y: 6, z: 42, fov: 62 },
@@ -87,6 +87,26 @@ export const THEME_STAGE_PRESETS = {
     rooftop: preset('rooftop', 'Hochhausdach mit Kran', {
         hazeDensity: 0.4, screenCount: 3, cameraPreset: { x: 0, y: 5, z: 38, fov: 62 },
         layout: look(0.6, 2.4, 1.4, 0.4, 'concrete', { rain: 'checkbox' }),
+    }),
+    festival: preset('festival', 'Festival-Mainstage (LED-Sonne)', {
+        hazeDensity: 0.45, screenCount: 20, cameraPreset: { x: 0, y: 6, z: 44, fov: 64 },
+        layout: look(0.5, 2.6, 1.3, 0.6, 'grass', { rain: 'checkbox' }),
+    }),
+    concerthall: preset('concerthall', 'Konzerthalle mit Rängen', {
+        isIndoor: true, bounds: { width: 50, depth: 66, height: 18 }, hazeDensity: 0.5, screenCount: 7,
+        cameraPreset: { x: 0, y: 4.5, z: 24, fov: 66 },
+        cameraZone: { minX: -18, maxX: 18, minZ: -4, maxZ: 28, maxY: 10, scale: 0.6, focus: { x: 0, y: 5, z: -28 } },
+        layout: look(0.6, 2.2, 0.9, 0.3, 'concrete', { starfield: false }),
+    }),
+    nightclub: preset('nightclub', 'Club mit LED-Decke', {
+        isIndoor: true, bounds: { width: 30, depth: 40, height: 8 }, hazeDensity: 0.6, screenCount: 39,
+        cameraPreset: { x: 0, y: 2.8, z: 11, fov: 70 },
+        cameraZone: { minX: -10.5, maxX: 10.5, minZ: -4, maxZ: 12.5, maxY: 4, scale: 0.4, focus: { x: 0, y: 2.8, z: -20.5 } },
+        layout: look(0.5, 1.8, 0.7, 0.2, 'dark', { starfield: false }),
+    }),
+    forest: preset('forest', 'Waldlichtung bei Nacht', {
+        hazeDensity: 0.55, screenCount: 16, cameraPreset: { x: 0, y: 5, z: 38, fov: 62 },
+        layout: look(0.45, 2.3, 1.2, 0.3, 'grass', { rain: 'checkbox' }),
     }),
 };
 
