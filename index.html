@@ -344,11 +344,11 @@
             <input type="range" id="param-mh-count" min="4" max="240" step="4" value="120">
           </div>
           <div class="control-group">
-            <label>Strahlen pro Laser <span class="val" id="val-beams">1</span></label>
+            <label title="Mehr als 1: jeder Laser macht einen Fächer aus mehreren Strahlen. Die Strahlen teilen sich die Helligkeit.">Strahlen pro Laser <span class="val" id="val-beams">1</span></label>
             <input type="range" id="param-beams" min="1" max="5" step="1" value="1">
           </div>
           <div class="control-group">
-            <label>Strahl-Fächer <span class="val" id="val-spread-angle">16°</span></label>
+            <label title="Breite des Fächers. Wirkt ab 2 Strahlen pro Laser.">Strahl-Fächer <span class="val" id="val-spread-angle">16°</span></label>
             <input type="range" id="param-beam-spread" min="5" max="60" step="5" value="16">
           </div>
           <div class="control-group">
@@ -808,7 +808,7 @@
             <button id="btn-mp-join" class="btn">Raum beitreten</button>
           </div>
           <input type="text" id="input-mp-room" placeholder="Raum-ID zum Beitreten…" style="display: none;">
-          <div id="mp-status">Offline</div>
+          <div id="mp-status">Nicht verbunden</div>
         </div>
       </div>
     </div>
@@ -890,7 +890,7 @@
         <div class="photo-modal-body">
           <div class="photo-preview-wrapper">
             <canvas id="photo-preview-canvas"></canvas>
-            <div class="photo-watermark">LASERRAVE // 3D STAGE LAB</div>
+            <div class="photo-watermark">LASERRAVE</div>
           </div>
 
           <div class="photo-sidebar">

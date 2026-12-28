@@ -7,16 +7,16 @@
 export const MIDI_CONFIG = {
     storageKey: 'laserrave_midi_map',
     defaultMappings: {
-        intensity: { type: 'cc', number: 1, label: 'Laser Intensity (CC 1)', mode: 'continuous', min: 0.0, max: 2.0 },
-        hazeDensity: { type: 'cc', number: 7, label: 'Haze Density (CC 7)', mode: 'continuous', min: 0.0, max: 1.0 },
-        spread: { type: 'cc', number: 10, label: 'Laser Spread (CC 10)', mode: 'continuous', min: 0.2, max: 3.0 },
-        speed: { type: 'cc', number: 11, label: 'Laser Speed (CC 11)', mode: 'continuous', min: 0.1, max: 3.0 },
-        bloom: { type: 'cc', number: 74, label: 'Bloom Strength (CC 74)', mode: 'continuous', min: 0.0, max: 2.0 },
-        dropTrigger: { type: 'note', number: 36, label: 'Manual Drop (Note 36)', mode: 'trigger' },
-        co2Fire: { type: 'note', number: 38, label: 'Fire CO2 Jet (Note 38)', mode: 'trigger' },
-        autoCamToggle: { type: 'note', number: 40, label: 'Toggle Auto-Cam (Note 40)', mode: 'toggle' },
-        themeCycle: { type: 'note', number: 42, label: 'Cycle Theme (Note 42)', mode: 'trigger' },
-        cameraPan: { type: 'pitchbend', number: 0, label: 'Camera Orbit Pan (Pitch Bend)', mode: 'bipolar', min: -1.0, max: 1.0 }
+        intensity: { type: 'cc', number: 1, label: 'Laser-Helligkeit (CC 1)', mode: 'continuous', min: 0.0, max: 2.0 },
+        hazeDensity: { type: 'cc', number: 7, label: 'Nebeldichte (CC 7)', mode: 'continuous', min: 0.0, max: 1.0 },
+        spread: { type: 'cc', number: 10, label: 'Laser-Breite (CC 10)', mode: 'continuous', min: 0.2, max: 3.0 },
+        speed: { type: 'cc', number: 11, label: 'Laser-Tempo (CC 11)', mode: 'continuous', min: 0.1, max: 3.0 },
+        bloom: { type: 'cc', number: 74, label: 'Leuchten (CC 74)', mode: 'continuous', min: 0.0, max: 2.0 },
+        dropTrigger: { type: 'note', number: 36, label: 'Drop von Hand (Taste 36)', mode: 'trigger' },
+        co2Fire: { type: 'note', number: 38, label: 'CO₂-Stoß (Taste 38)', mode: 'trigger' },
+        autoCamToggle: { type: 'note', number: 40, label: 'Auto-Kamera an/aus (Taste 40)', mode: 'toggle' },
+        themeCycle: { type: 'note', number: 42, label: 'Nächstes Farbschema (Taste 42)', mode: 'trigger' },
+        cameraPan: { type: 'pitchbend', number: 0, label: 'Kamera drehen (Pitch-Rad)', mode: 'bipolar', min: -1.0, max: 1.0 }
     }
 };
 

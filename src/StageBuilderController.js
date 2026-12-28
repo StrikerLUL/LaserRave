@@ -335,7 +335,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
     const btnBuilderSave = document.getElementById('btn-builder-save');
     if (btnBuilderSave) {
         btnBuilderSave.addEventListener('click', () => {
-            saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
+            saveLayoutToStorage({ version: '1.0.0', name: 'Eigene Bühne', fixtures: builderFixtures });
             alert('Eigener Aufbau gespeichert!');
         });
     }
@@ -379,7 +379,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
     const btnBuilderLaunch = document.getElementById('btn-builder-launch');
     if (btnBuilderLaunch) {
         btnBuilderLaunch.addEventListener('click', () => {
-            saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
+            saveLayoutToStorage({ version: '1.0.0', name: 'Eigene Bühne', fixtures: builderFixtures });
             const sel = document.getElementById('param-stage-preset');
             if (sel) sel.value = 'custom';
             setStageBuilderMode(false);

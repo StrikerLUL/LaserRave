@@ -343,7 +343,7 @@ function regenerateBeatsFromBPM(bpm) {
   
   // Update UI elements
   const tlBpm = document.getElementById('tl-bpm');
-  if (tlBpm) tlBpm.textContent = `${bpm} BPM (Manual)`;
+  if (tlBpm) tlBpm.textContent = `${bpm} BPM (von Hand)`;
   
   console.log(`BPM manually set to ${bpm}. Generated ${beats.length} grid beats.`);
 }

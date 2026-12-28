@@ -62,6 +62,7 @@ export const laserVertexShader = `
 
   // Haze (src/BeamHaze.js): thicker fog = wider, softer beams
   uniform float uThickness;     // slider "Strahldicke"
+  uniform float uFan;           // slider "Strahl-Fächer" (rad)
   uniform float uHaze;          // slider "Nebel", 0..1
   uniform float uHalo;          // 0 = bright core, 1 = the glow around it
 
@@ -311,15 +312,20 @@ export const laserVertexShader = `
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
       
+      // Several beams per laser: fanned out in the laser's own plane. normal.z is
+      // the place in the fan (-0.5 .. 0.5), all 16 attribute slots are taken.
+      float fan = normal.z * uFan, fanC = cos(fan), fanS = sin(fan);
+
       // Shorten the beam to where it first hits the stage or the floor.
       vec3 worldOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-      vec3 worldDir = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(0.0, 0.0, 1.0), pitchX, yaw), 0.0)).xyz);
+      vec3 worldDir = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(fanS, 0.0, fanC), pitchX, yaw), 0.0)).xyz);
       float endLen = beamEnd(worldOrigin, worldDir, 65.0);
       vec3 beamPos = position;
       beamPos.z = min(beamPos.z, endLen);
       beamPos.xy *= uThickness * mix(1.0, 0.7 + 2.6 * uHaze, uHalo);
       vAlong = beamPos.z;
       vEnd = endLen;
+      beamPos = vec3(beamPos.x * fanC + beamPos.z * fanS, beamPos.y, beamPos.z * fanC - beamPos.x * fanS);
       vec3 localPos = rotateYXZ(beamPos, pitchX, yaw);
       
       float patternOpMod = 1.0;
@@ -386,7 +392,7 @@ export const laserVertexShader = `
       vec3 worldPos = (modelMatrix * instanceMatrix * vec4(localPos, 1.0)).xyz;
       vWorld = worldPos;
       vAxis = worldDir;
-      vNormalW = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(normal.xy, 0.0), pitchX, yaw), 0.0)).xyz);
+      vNormalW = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(normal.x * fanC, normal.y, -normal.x * fanS), pitchX, yaw), 0.0)).xyz);
       float facing = abs(dot(worldDir, normalize(cameraPosition - worldPos)));
       vFacing = 1.0 - smoothstep(0.80, 0.985, facing) * 0.85;
 

@@ -247,9 +247,11 @@ function autoParts(map) {
         // kick and bass stop for a bar or two and come back: kept as it is
         if (prev && (s.breath || prev.breath)) { parts.push({ start, type, isDropStart: !!s.isDropStart, breath: !!s.breath, energy: s.avgEnergy || 0 }); continue; }
         if (type === 'strophe' && parts.some(p => p.type === 'drop') && isQuiet(levels, s, prev)) type = 'break';
-        if (prev && start - prev.start < barSec * 2) {
-            // too short to be its own part: a drop start wins, otherwise merge
-            if (s.isDropStart) { prev.type = 'drop'; prev.isDropStart = true; }
+        if (prev && start - prev.start < barSec * 1.9 && !(s.isDropStart && prev.type === 'buildup')) {
+            // Too short to be its own part: merge. A drop start wins and keeps its
+            // own time (it used to move to the start of the short part, bars early).
+            if (s.isDropStart && prev.type !== 'drop') Object.assign(prev, { type: 'drop', isDropStart: true, start: parts.length > 1 ? start : prev.start });
+            else if (s.isDropStart) prev.isDropStart = true;
             continue;
         }
         if (prev && prev.type === type && !s.isDropStart) continue; // same look continues

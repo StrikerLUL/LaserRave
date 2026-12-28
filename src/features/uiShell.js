@@ -147,7 +147,12 @@ export function init(host) { // eslint-disable-line no-unused-vars
     const empty = doc.createElement('div');
     empty.id = 'ui-search-empty';
     empty.style.display = 'none';
-    ui.appendChild(empty);
+    header.after(empty);
+    // hits of the tab that is not open, one button per section
+    const other = doc.createElement('div');
+    other.id = 'ui-search-other';
+    other.hidden = true;
+    header.after(other);
 
     tools.querySelector('#btn-ui-foldall').addEventListener('click', () => {
         const panel = activePanel();
@@ -169,6 +174,37 @@ export function init(host) { // eslint-disable-line no-unused-vars
         ui.querySelectorAll('.search-miss').forEach(el => el.classList.remove('search-miss'));
         ui.querySelectorAll('.search-open').forEach(el => el.classList.remove('search-open'));
         empty.style.display = 'none';
+        other.hidden = true;
+        other.replaceChildren();
+    }
+
+    /** Sections of the closed tab with a hit; a click opens the tab there. Returns how many. */
+    function searchOtherTab(q) {
+        const inStudio = activePanel().id === 'panel-studio';
+        const panel = doc.getElementById(inStudio ? 'panel-live' : 'panel-studio');
+        if (!panel) return 0;
+        const tab = inStudio ? 'Live' : 'Studio';
+        const found = labels().filter(l => {
+            const grid = panel.contains(l) && getComputedStyle(l).display !== 'none' && gridOf(l);
+            return grid && (matchesQuery(titleOf(l), q) || [...grid.children].some(c => matchesQuery(itemText(c), q)));
+        });
+        if (!found.length) return 0;
+        const head = doc.createElement('p');
+        head.textContent = `Auch im Tab „${tab}“:`;
+        other.append(head, ...found.map(l => {
+            const b = doc.createElement('button');
+            b.type = 'button';
+            b.className = 'btn';
+            b.textContent = titleOf(l).trim();
+            b.style.setProperty('--sec', l.style.getPropertyValue('--sec'));
+            b.addEventListener('click', () => {
+                doc.getElementById(inStudio ? 'tab-live' : 'tab-studio').click(); // runs the search again there
+                setTimeout(() => l.scrollIntoView({ block: 'center' }), 60);
+            });
+            return b;
+        }));
+        other.hidden = false;
+        return found.length;
     }
 
     function runSearch() {
@@ -204,6 +240,7 @@ export function init(host) { // eslint-disable-line no-unused-vars
                 else { label.classList.add('search-miss'); grid.classList.add('search-miss'); }
             }
         }
+        hits += searchOtherTab(q);
         if (!hits) {
             const simple = doc.body.classList.contains('ui-simple');
             empty.textContent = simple

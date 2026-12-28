@@ -152,6 +152,11 @@ body {
 #ui-tools #btn-ui-foldall { width: 32px; padding: 0; font-size: 0.85rem; }
 #ui-search-empty { margin: 12px; padding: 12px; text-align: center; font-size: 0.78rem; color: var(--ui-muted); border: 1px solid var(--ui-line); }
 
+#ui-search-other { margin: 12px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-r); display: flex; flex-direction: column; gap: 6px; }
+#ui-search-other[hidden] { display: none; }
+#ui-search-other p { margin: 0; font-size: 0.75rem; color: var(--ui-muted); }
+#ui-search-other .btn { text-align: left; border-left: 3px solid var(--sec, var(--amber)); }
+
 .status-pill {
   align-self: flex-start;
   font-family: var(--mono);

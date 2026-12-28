@@ -238,7 +238,6 @@ export function setupBeamControls() {
     spreadAngleSlider.addEventListener('input', e => {
       CFG.beamSpread = +e.target.value * Math.PI / 180;
       spreadAngleVal.textContent = e.target.value + '°';
-      initLasers();
     });
     hazeSlider = document.getElementById('param-haze');
     hazeVal = document.getElementById('val-haze');

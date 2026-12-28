@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HAZE_REF, beamThickness, coreLevel, haloLevel } from '../src/BeamHaze.js';
-import { tierSettings } from '../src/Performance.js';
+import { nextAutoLod, tierSettings } from '../src/Performance.js';
 import { laserVertexShader, laserFragmentShader } from '../src/shaders/laserShaders.js';
 
 test('more haze: brighter beams, no haze: only a trace', () => {
@@ -29,4 +29,17 @@ test('weak machines get even haze', () => {
     assert.equal(tierSettings('low').fogClouds, false);
     assert.equal(tierSettings('auto', 1, 2).fogClouds, false);
     assert.equal(tierSettings('high').fogClouds, true);
+});
+
+test('"Automatisch" goes one step further down on a very slow machine and comes back', () => {
+    let lod = 0;
+    for (let i = 0; i < 6; i++) lod = nextAutoLod(lod, 30);
+    assert.equal(lod, 2, '30 fps: no blur glow lost');
+    lod = nextAutoLod(lod, 15);
+    assert.equal(lod, 3);
+    const st = tierSettings('auto', 2, lod);
+    assert.deepEqual([st.lod, st.pixelRatio, st.bloom, st.halos, st.fixed], [2, 0.75, false, false, false]);
+    assert.equal(nextAutoLod(lod, 60), 2);
+    assert.equal(nextAutoLod(1, 45), 1);
+    assert.equal(tierSettings('low').halos, false);
 });

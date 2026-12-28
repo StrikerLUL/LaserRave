@@ -5,7 +5,7 @@
 import { CFG } from '../config.js';
 import * as THREE from 'three';
 import { patternPose, isCustomPattern, findCustomPattern } from '../PatternEditor.js';
-import { tierSettings } from '../Performance.js';
+import { nextAutoLod, tierSettings } from '../Performance.js';
 import { laserPatternPose, laserPatternOpacity, SNAPPY_PATTERNS } from '../LaserPatterns.js';
 import { laserOutputGain } from '../LaserBrightness.js';
 import {
@@ -295,6 +295,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     laserUniforms.uLissYp.value = liss.yp;
     laserUniforms.uLissZp.value = liss.zp;
     laserUniforms.uLaserCount.value = count;
+    laserUniforms.uFan.value = CFG.beamSpread;
     laserUniforms.uBrightness.value = laserOutputGain({
         brightness: CFG.laserBrightness, autoLimit: CFG.laserAutoLimit,
         beamCount: count * (CFG.beamsPerLaser || 1),
@@ -607,6 +608,7 @@ export function applyPerformanceTier(tierChanged) {
         };
         setBox('param-fx-flare', st.flares);
         setBox('param-livecrowd', st.crowd);
+        setBox('param-halos', st.halos);
     }
     appliedTier = tier;
 }
@@ -640,19 +642,14 @@ export function updateDynamicLOD(dt) {
     if (lodCheckTimer > 1.0) { // Check every 1 second
         let avgFPS = recentFPS.reduce((a, b) => a + b, 0) / recentFPS.length;
         
-        let newLOD = currentLODLevel;
-        if (avgFPS < 35) {
-            newLOD = Math.min(2, currentLODLevel + 1); // Downgrade
-        } else if (avgFPS > 55) {
-            newLOD = Math.max(0, currentLODLevel - 1); // Upgrade
-        }
+        let newLOD = nextAutoLod(currentLODLevel, avgFPS);
         
         // Turning shadows on or off invalidates every material's shader program,
         // so a level change that crosses that boundary has to settle before the
         // next one is allowed. Without this the renderer thrashes recompiles
         // right around the 35/55 fps thresholds.
         const crossesShadowBoundary =
-            (SHADOW_MAP_SIZES[newLOD] > 0) !== (SHADOW_MAP_SIZES[currentLODLevel] > 0);
+            (SHADOW_MAP_SIZES[newLOD] > 0) !== (SHADOW_MAP_SIZES[currentLODLevel] > 0); // level 3: none, like 2
         if (crossesShadowBoundary && lodShadowDwell < LOD_SHADOW_DWELL_S) {
             newLOD = currentLODLevel;
         }

@@ -423,7 +423,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     const N = Math.max(1, Math.floor(len / hop));
     const duration = len / sr;
 
-    onProgress(15, 'Extracting audio features');
+    onProgress(15, 'Klang wird gemessen');
 
     const lpBass  = new FastBiquadFilter('lowpass', 220, 0.707, sr);
     const lpKick1 = new FastBiquadFilter('lowpass', 120, 0.707, sr);
@@ -458,7 +458,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     [bassMap, midMap, highMap, melodyMap, energyMap, kickMap, snareMap, hatMap].forEach(a => robustNormalize(a));
 
     // ── Onsets ───────────────────────────────────────────────────────
-    onProgress(40, 'Detecting beats & tempo');
+    onProgress(40, 'Beats und Tempo werden gesucht');
     const onsetMap = computeOnsetCurve([kickMap, snareMap, hatMap, midMap], [1.0, 0.6, 0.3, 0.3]);
     const kickOnset = computeOnsetCurve([kickMap], [1]);
     const snareOnset = computeOnsetCurve([snareMap], [1]);
@@ -480,7 +480,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     // tighter than the tracked beats (those drifted up to a beat in real songs).
     let stems = null, tempoMap = null;
     if (opts.stems !== false) {
-        onProgress(50, 'Separating instruments');
+        onProgress(50, 'Instrumente werden getrennt');
         try {
             stems = analyzeStems(mono, sr);
             const k = stems.onsets.kick;
@@ -507,7 +507,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     }
 
     // ── Novelty (for downbeats + section borders) ────────────────────
-    onProgress(60, 'Segmenting song structure');
+    onProgress(60, 'Songteile werden gesucht');
     const nw = Math.max(1, Math.round(0.3 / hopSec));
     const novelty = new Float32Array(N);
     for (let f = nw; f < N; f++) {
@@ -640,13 +640,13 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     classifySections(sections, buildUpMap, N * hopSec);
     refineDrops(sections, { beats, kickMap, bassMap, energyMap, buildUpMap, hopSec });
 
-    onProgress(80, 'Detecting key, chords & vocals');
+    onProgress(80, 'Tonart, Akkorde und Gesang werden gesucht');
     let harmony = { key: null, chords: [], vocalMap: new Float32Array(N) };
     if (opts.harmony !== false) {
         try { harmony = analyzeHarmony(mono, sr, beats, N, hopSec, chromaData); } catch (e) { /* keep defaults */ }
     }
 
-    onProgress(90, 'Finalising');
+    onProgress(90, 'Gleich fertig');
     if (stems) stems.drums = findDrumHits(stems, beats);
     return {
         stems,
