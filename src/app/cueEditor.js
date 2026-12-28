@@ -10,6 +10,7 @@ import {
     keyLabel
 } from '../Shortcuts.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
+import { patternLabel } from '../PatternNames.js';
 import { LAYER_PRESETS, describeLayer } from '../LaserLayers.js';
 import { putCachedAnalysis } from '../AnalysisCache.js';
 import { showKey, extractShow, putShow } from '../ShowStore.js';
@@ -76,7 +77,7 @@ export function fillCueValues() {
   const a = cueActionSel.value;
   cueValueSel.innerHTML = '';
   let opts = [];
-  if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, k]),
+  if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, patternLabel(k)]),
                                ...appState.customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
   else if (a === 'laser') opts = LAYER_PRESETS.map(([k, l]) => [k, l]);

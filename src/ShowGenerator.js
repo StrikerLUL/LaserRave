@@ -27,12 +27,12 @@ import { refineForm } from './SongForm.js';
  */
 export const POOLS = {
     intro: ['aurora-flow', 'ocean-wave', 'liquid', 'glacier', 'sine'],
-    strophe: ['fan', 'sidesweep', 'wave', 'mirror-sweep', 'helix', 'dna', 'cascade', 'figure8', 'pingpong'],
-    break: ['liquid', 'aurora-flow', 'wave', 'sine', 'eclipse', 'helix'],
-    buildup: ['ladder', 'spiral-out', 'tunnel', 'chase-fast', 'vortex', 'shutter'],
-    drop: ['kick-snap', 'supernova', 'xcross', 'crown', 'scissors', 'salvo', 'quasar-spin', 'tunnel', 'mirror-sweep', 'bounce'],
-    refrain: ['fan', 'crown', 'mirror-sweep', 'wave', 'helix', 'quasar-spin', 'supernova'],
-    bridge: ['eclipse', 'liquid', 'dna', 'glacier', 'sine'],
+    strophe: ['fan', 'sidesweep', 'wave', 'mirror-sweep', 'helix', 'dna', 'cascade', 'figure8', 'pingpong', 'cone'],
+    break: ['liquid', 'aurora-flow', 'wave-carpet', 'wave', 'sine', 'eclipse', 'helix'],
+    buildup: ['ladder', 'spiral-out', 'tunnel', 'tube', 'chase-fast', 'vortex', 'shutter'],
+    drop: ['kick-snap', 'supernova', 'xcross', 'crown', 'scissors', 'salvo', 'quasar-spin', 'tunnel', 'mirror-sweep', 'bounce', 'grid', 'cone'],
+    refrain: ['fan', 'crown', 'mirror-sweep', 'wave', 'helix', 'quasar-spin', 'supernova', 'wave-carpet', 'tube'],
+    bridge: ['wave-carpet', 'eclipse', 'liquid', 'dna', 'glacier', 'sine'],
     outro: ['aurora-flow', 'glacier', 'eclipse', 'ocean-wave'],
 };
 
