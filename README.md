@@ -56,7 +56,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 📱 **Handylichter & Jubel** | In calm parts people hold up phones and lighters; on a drop the crowd cheers (synthesised, quiet under the music, own volume). |
 | 🎆 **Feuerwerk & Sonnenuntergang** | On open-air stages the set starts at dusk and gets darker song by song until night (or a fixed time of day); fireworks go up at the strongest drop of each song, at the end of the playlist or by button. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
-| ⚠️ **Pyro-Sicherheitsabstand** | The stage editor draws the safety distance around flames, CO₂ and confetti and warns when people, trusses or screens are too close (a planning help, not a permit). |
+| ⚠️ **Pyro-Sicherheitsabstand** | The stage editor draws the safety distance around flames and CO₂ jets and warns when people, trusses or screens are too close (a planning help, not a permit). |
 | 🌫️ **Haze & CO₂ Jets** | Volumetric haze plus cryo-jet bursts that fire on drops. |
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
 | ⛈️ **Wetter & Tageszeit** | Clear, clouds, fog, rain, thunderstorm (lightning on the drop) or snow over the open-air stages; dusk, sunset, evening, night with a moon, dawn. |
