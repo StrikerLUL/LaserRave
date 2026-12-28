@@ -56,6 +56,8 @@ export const EXTRAS_DEFAULTS = {
     cuePreview: true,         // Laser-Vorschau im Cue-Editor (src/features/cuePreview.js)
     lyricEffects: false,      // Wörter im Songtext lösen Effekte aus (src/LyricTriggers.js)
     lyricRules: '',           // eigene Regeln als JSON, leer = Standard
+    musicService: 'spotify',  // „Musik finden“: Links öffnen bei (src/MusicSuggest.js SERVICES)
+    musicAutoShow: true,      // … und Auto-Show erstellen, wenn der Song keine Show hat
     laserPreset: 'standard',  // Laser-Stil je Musikrichtung (src/LaserPresets.js)
 };
 

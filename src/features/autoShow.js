@@ -192,6 +192,8 @@ export function init(host) {
     });
 
     return {
+        /** same as a click on „Show automatisch erstellen“ */
+        create: () => make.click(),
         songPrepared() { refreshUndo(); },
     };
 }
