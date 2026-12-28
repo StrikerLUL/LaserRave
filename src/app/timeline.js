@@ -5,6 +5,8 @@
 import { CFG } from '../config.js';
 import { makeLightCue, fixtureHue } from '../FloorLightShow.js';
 import { isCustomPattern, findCustomPattern } from '../PatternEditor.js';
+import { patternLabel } from '../PatternNames.js';
+import { PART_LABELS } from '../ShowGenerator.js';
 import { chordAt } from '../Harmony.js';
 import { getDropStartTimes } from '../MusicAnalysis.js';
 import { BeatCrossingTracker, BandProcessor, LiveOnsetDetector, LiveTempoTracker } from '../BeatSync.js';
@@ -186,7 +188,7 @@ export function updateTimeline() {
   const livePatLabel = _lpd.currentPattern !== (activeSec ? activeSec.pattern : '') 
     ? ` → ${isCustomPattern(_lpd.currentPattern)
           ? '★ ' + ((findCustomPattern(appState.customPatterns, _lpd.currentPattern) || {}).name || 'eigenes Muster')
-          : _lpd.currentPattern}` : '';
+          : patternLabel(_lpd.currentPattern)}` : '';
   const tempoHintBtn = document.getElementById('btn-tempo-hint');
   if (tempoHintBtn) {
     const h = appState.songMap && !appState.songMap.gridEdited && appState.songMap.tempoHint;
@@ -200,7 +202,7 @@ export function updateTimeline() {
     }
   }
   document.getElementById('tl-section').textContent = activeSec 
-    ? `Sec ${activeSec.id+1} · ${activeSec.type || ''} · ${activeSec.pattern}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
+    ? `Teil ${activeSec.id+1} · ${PART_LABELS[activeSec.type] || activeSec.type || ''} · ${patternLabel(activeSec.pattern)}${livePatLabel}${nowChord ? ' · ♪ ' + nowChord.name : ''}` : '—';
   
   // Render SVG Keyframe Curves
   const tracks = ['intensity', 'speed', 'pan', 'tilt'];

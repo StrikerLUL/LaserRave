@@ -9,7 +9,7 @@
 //  motion use the same grid the author saw.
 //
 //  {
-//    "format": "laserrave-show", "version": 1,
+//    "format": "laserrave-show", "version": 2,
 //    "song":  { "name": "track.mp3", "duration": 213.4, "bpm": 128 },
 //    "cues":  [ { "time": 0, "action": "pattern", "value": "aurora-flow" }, … ],
 //    "grid":  { "bpm": 128, "beats": [ {time, frame, beatInBar, …}, … ], "drops": [61.9] },  // optional
@@ -21,7 +21,13 @@
 //  Cue actions: see Cues.js (pattern, color, blackout, strobe, drop, …).
 //  "laser" cues steer single lasers / groups (src/LaserLayers.js):
 //    { "time": 61.9, "action": "laser", "value": { "lasers": "links", "hit": "kick", "color": "rot" } }
-//  Files stay version 1; app versions from before laser cues reject them.
+//
+//  Versions (upgradeShowFile() brings older files up to date step by step):
+//    0  a bare cue list, or an object without "format"/"version" (cue export)
+//    1  first show files
+//    2  song parts may be "refrain" and "bridge"; more laser figures
+//  A file from a newer app still loads: what this version does not know is
+//  left out and named in a warning.
 // ═══════════════════════════════════════════════════════════════════════
 
 import { CUE_ACTIONS, CUE_COLORS, sanitizeCues } from './Cues.js';
@@ -31,7 +37,7 @@ import { normalizeLayer } from './LaserLayers.js';
 import { sanitizeParts } from './ShowStore.js';
 
 export const SHOW_FORMAT = 'laserrave-show';
-export const SHOW_VERSION = 1;
+export const SHOW_VERSION = 2;
 export const SHOW_FILE_SUFFIX = '.laserrave-show.json';
 /** A show fits a loaded song when the lengths differ by at most this. */
 export const DURATION_TOLERANCE_SEC = 1.5;
@@ -139,7 +145,8 @@ export function validateShowFile(data, { patternNames = null, duration = null } 
     const stats = { cues: 0, byAction: {}, strobeBeats: 0, strobeShare: 0 };
     if (!data || typeof data !== 'object' || Array.isArray(data)) return { errors: ['Keine Show-Datei (kein JSON-Objekt).'], warnings, stats };
     if (data.format !== SHOW_FORMAT) errors.push(`"format" muss "${SHOW_FORMAT}" sein.`);
-    if (data.version !== SHOW_VERSION) (data.version > SHOW_VERSION ? errors : warnings).push(`Version ${data.version} (diese App kennt Version ${SHOW_VERSION}).`);
+    if (data.version > SHOW_VERSION) errors.push(`Version ${data.version} (diese App kennt Version ${SHOW_VERSION}).`);
+    else if (!(data.version >= 1)) warnings.push('"version" fehlt.');
     const song = data.song || {};
     const realDur = +duration > 0 ? +duration : null;
     const len = realDur || +song.duration;
@@ -235,6 +242,57 @@ function nearestDistance(sorted, t) {
     return best;
 }
 
+/** One step per version: UPGRADES[n] turns a version n file into n + 1. */
+const UPGRADES = {
+    0: (d, { duration = 0, name = '' }) => {
+        const src = Array.isArray(d) ? { cues: d } : d;
+        const cues = src.cues || [], last = cues.reduce((m, c) => Math.max(m, +(c && c.time) || 0), 0);
+        const song = src.song && typeof src.song === 'object' ? src.song : {};
+        return { ...src, format: SHOW_FORMAT, song: { ...song, name: song.name || src.name || name, duration: +song.duration || +duration || Math.ceil(last + 1) }, guessed: !(+song.duration > 0) && !(+duration > 0) };
+    },
+    1: d => d, // everything in version 1 is still valid
+};
+
+/**
+ * Brings any show file to the current version.
+ * @returns {{data: object, from: number, warnings: string[], guessed: boolean}} data is a copy; guessed = the song length is not known
+ */
+export function upgradeShowFile(input, { patternNames = null, duration = 0, name = '' } = {}) {
+    const warnings = [];
+    const cueList = Array.isArray(input) && input.length > 0 && input.every(c => c && typeof c === 'object' && 'action' in c && 'time' in c);
+    const old = input && typeof input === 'object' && !Array.isArray(input) && input.format === undefined && Array.isArray(input.cues) && input.cues.length > 0;
+    if (!cueList && !old && !isShowLike(input)) return { data: input, from: NaN, warnings };
+    let data = cueList ? input : { ...input };
+    const from = cueList || old || !(+data.version >= 1) ? 0 : Math.floor(+data.version);
+    for (let v = from; v < SHOW_VERSION; v++) data = UPGRADES[v](data, { duration, name });
+    const guessed = !!data.guessed;
+    if (guessed) warnings.push('Alte Datei ohne Songlänge: Prüf, ob die Show zum Song passt.');
+    delete data.guessed;
+    if (from > SHOW_VERSION) {
+        const known = (data.cues || []).filter(c => c && CUE_ACTIONS.includes(c.action)), lost = (data.cues || []).length - known.length;
+        data.cues = known;
+        warnings.push(`Die Datei kommt aus einer neueren App-Version (${from}).${lost ? ` ${lost} unbekannte Cues wurden ausgelassen.` : ''}`);
+    }
+    data.version = SHOW_VERSION;
+    // a pattern this app does not have (removed, renamed or newer) runs automatically instead
+    if (patternNames && Array.isArray(data.cues)) {
+        const names = new Set(patternNames), gone = new Set();
+        data.cues = data.cues.map(c => {
+            if (!c || typeof c !== 'object') return c;
+            const known = v => typeof v !== 'string' || v === 'auto' || v.startsWith(CUSTOM_PREFIX) || names.has(v);
+            if (c.action === 'pattern' && !known(c.value)) { gone.add(c.value); return { ...c, value: 'auto' }; }
+            if (c.action === 'laser' && c.value && typeof c.value === 'object' && c.value.pattern !== undefined && !known(c.value.pattern)) {
+                gone.add(c.value.pattern);
+                const { pattern, ...value } = c.value;
+                return { ...c, value };
+            }
+            return c;
+        });
+        if (gone.size) warnings.push(`Unbekannte Muster laufen automatisch: ${[...gone].slice(0, 4).join(', ')}.`);
+    }
+    return { data, from, warnings, guessed };
+}
+
 /**
  * Reads a show file into what ShowStore.applyShow understands.
  * Throws an Error with a German message when the file is not usable.
@@ -243,8 +301,11 @@ export function parseShowFile(data, opts = {}) {
     if (typeof data === 'string') {
         try { data = JSON.parse(data); } catch (e) { throw new Error('Die Datei ist kein gültiges JSON.'); }
     }
+    const up = upgradeShowFile(data, opts);
+    data = up.data;
     if (!isShowLike(data)) throw new Error('Das ist keine LaserRave-Show-Datei (format "laserrave-show" fehlt).');
     const { errors, warnings } = validateShowFile(data, opts);
+    warnings.unshift(...up.warnings);
     if (errors.length) throw new Error(errors.slice(0, 3).join(' '));
     const show = {
         name: String(data.song.name || '').slice(0, 200),
@@ -265,7 +326,7 @@ export function parseShowFile(data, opts = {}) {
         const cp = sanitizeCameraPath(data.cameraPath);
         if (cp.length) show.cameraPath = cp;
     }
-    return { song: { name: show.name, duration: +data.song.duration, bpm: +data.song.bpm || 0 }, show, warnings };
+    return { song: { name: show.name, duration: up.guessed ? 0 : +data.song.duration, bpm: +data.song.bpm || 0 }, show, warnings };
 }
 
 /** Does a loaded song look like the one the show was written for? */

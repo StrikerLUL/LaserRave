@@ -55,7 +55,7 @@ Die Show-Datei ist normales JSON und darf direkt bearbeitet werden. Format:
 
 ```json
 {
-  "format": "laserrave-show", "version": 1,
+  "format": "laserrave-show", "version": 2,
   "song": { "name": "Titel.mp3", "duration": 213.4, "bpm": 128 },
   "cues": [ { "time": 61.9, "action": "pattern", "value": "kick-snap", "note": "Drop 1 · Takt 33" } ],
   "grid": { "bpm": 128, "beats": [ … ], "drops": [61.9] },

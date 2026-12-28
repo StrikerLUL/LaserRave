@@ -43,7 +43,8 @@ const COOL = ['blau', 'cyan', 'lila'];
 const WARM = ['pink', 'rot', 'orange', 'gelb', 'grün'];
 export const STYLES = ['ruhig', 'normal', 'wild'];
 
-const LABELS = { intro: 'Intro', strophe: 'Strophe', break: 'Break', buildup: 'Build-up', drop: 'Drop', refrain: 'Refrain', bridge: 'Bridge', outro: 'Outro' };
+/** German names of the song parts. */
+export const PART_LABELS = { intro: 'Intro', strophe: 'Strophe', break: 'Break', buildup: 'Build-up', drop: 'Drop', refrain: 'Refrain', bridge: 'Bridge', outro: 'Outro' };
 
 function mulberry32(a) {
     return () => {
@@ -273,7 +274,7 @@ function finishParts(map, parts) {
     });
     for (const p of parts) {
         const many = counts[p.type] > 1 && p.type !== 'intro' && p.type !== 'outro';
-        p.label = many ? `${LABELS[p.type]} ${p.n}` : LABELS[p.type];
+        p.label = many ? `${PART_LABELS[p.type]} ${p.n}` : PART_LABELS[p.type];
         p.bars = Math.max(1, Math.round((p.end - p.start) / barSec));
         p.bar = Math.max(1, barAt(downbeats, p.start + 1e-3));
     }

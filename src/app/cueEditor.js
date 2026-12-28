@@ -206,6 +206,7 @@ export function renderCueList() {
   for (const c of cues) {
     const row = document.createElement('div');
     row.className = 'cue-row' + (c.id === editingCue ? ' is-editing' : '');
+    row.dataset.id = c.id;
     const txt = document.createElement('span');
     txt.style.flex = '1';
     txt.textContent = `${formatCueTime(c.time)}  ${cueText(c, appState.customPatterns)}`;

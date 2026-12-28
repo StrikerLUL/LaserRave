@@ -9,6 +9,8 @@ import { extras, switchRow, gridOf, toggleList } from '../ExtrasUi.js';
 export const id = 'cue-timeline';
 
 import { cueText } from '../CueText.js';
+import { shiftCues } from '../CueBlocks.js';
+import { selection } from '../CueSelection.js';
 
 const LETTERS = { pattern: 'M', color: 'F', blackout: 'B', strobe: 'S', drop: 'D', pyro: 'P', co2: 'C', fireworks: 'W', led: 'L', laser: 'E' };
 
@@ -51,7 +53,7 @@ export function init(host) {
             m.style.left = (c.time / d * 100) + '%';
             m.style.setProperty('--cue', CUE_MARKER_COLORS[c.action] || '#ffd400');
             m.textContent = LETTERS[c.action] || '?';
-            m.title = `${cueText(c, host.stage.getPatterns())}\nZiehen: verschieben (Shift: ohne Raster)\nKlick: hinspringen · Rechtsklick: löschen`;
+            m.title = `${cueText(c, host.stage.getPatterns())}\nZiehen: verschieben (Shift: ohne Raster)\nKlick: hinspringen · Strg+Klick: auswählen · Rechtsklick: löschen`;
             layer.appendChild(m);
         }
     }
@@ -66,6 +68,7 @@ export function init(host) {
     layer.addEventListener('pointerdown', e => {
         const m = e.target.closest('.cue-marker');
         if (!m || e.button !== 0) return;
+        if (e.ctrlKey || e.metaKey) { e.preventDefault(); e.stopPropagation(); selection.toggle(m.dataset.id); return; }
         e.preventDefault();
         e.stopPropagation();
         drag = { el: m, id: m.dataset.id, x0: e.clientX, moved: false };
@@ -84,8 +87,9 @@ export function init(host) {
         const map = host.song.map();
         const cue = map && map.cues && map.cues.find(c => c.id === drag.id);
         if (cue && drag.moved && drag.time != null) {
-            cue.time = drag.time;
-            map.cues.sort((a, b) => a.time - b.time);
+            // a selected cue takes the others along
+            const ids = selection.has(cue.id) ? selection.ids() : [cue.id];
+            map.cues = shiftCues(map.cues, ids, drag.time - cue.time, dur());
             host.song.saveMap();
         } else if (cue) {
             host.song.seek(cue.time);

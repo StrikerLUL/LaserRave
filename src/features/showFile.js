@@ -85,7 +85,10 @@ export function init(host) {
         if (shows.length > 1 || audio.length > 1) { say('Bitte genau einen Song und eine Show-Datei auswählen.'); return; }
         let parsed;
         try {
-            parsed = parseShowFile(await shows[0].text(), { patternNames: ALL_PATTERN_NAMES });
+            parsed = parseShowFile(await shows[0].text(), {
+                patternNames: ALL_PATTERN_NAMES,
+                ...(audio.length ? { name: audio[0].name } : { duration: mapDuration(host.song.map(), host.song.buffer()), name: host.song.name() }),
+            });
         } catch (e) { say(`Show-Datei nicht ladbar: ${e.message}`); return; }
 
         if (audio.length) {
