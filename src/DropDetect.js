@@ -19,6 +19,10 @@ const LOW_RISE = 0.7;     // bars before must stay below this share of the bars 
 const ENERGY_RISE = 1.18; // … or the whole mix gets this much louder
 const KEEP = 0.8;         // a part this strong still belongs to the drop before it
 const LOOK_BARS = 8, BEFORE_BARS = 4, GAP_BARS = 4, DROP_BARS = 16;
+// "breath": kick and bass stop for one or two bars, then the drop comes back
+const BREATH_BARS = 2;
+const BREATH_LOW = 0.5;   // the stop has at most this share of the bars before
+const BACK = 0.75;        // … and the return at least this share of them
 
 const mean = (a, from, to) => {
     const i0 = Math.max(0, from), i1 = Math.min(a.length, to);
@@ -127,5 +131,43 @@ export function refineDrops(sections, map) {
         else if (types[i] === 'buildup' && s.type === 'buildup' && map.buildUpMap && mean(map.buildUpMap, s.startFrame, s.endFrame) <= 0.38) s.type = 'strophe';
     }
     sections.forEach((s, i) => { s.isDropStart = s.type === 'drop' && (i === 0 || sections[i - 1].type !== 'drop'); });
+    splitBreaths(sections, levels);
     return sections;
+}
+
+/**
+ * Bars where kick and bass stop for a moment and then hit again:
+ * [{ from, to }] = first bar of the stop, bar of the return (0-based).
+ */
+export function findBreaths(levels) {
+    const { low, energy, strong } = levels, out = [];
+    for (let i = 4; i < low.length - 4; i++) {
+        const before = mean(low, i - 4, i), eBefore = mean(energy, i - 4, i);
+        if (before < strong * POWER || low[i] > before * BREATH_LOW || low[i - 1] < before * BACK) continue;
+        let to = i + 1;
+        while (to - i < BREATH_BARS && low[to] <= before * BREATH_LOW) to++;
+        if (low[to] < before * BACK || mean(low, to, to + 4) < before * BACK || mean(energy, to, to + 4) < eBefore * 0.95) continue;
+        out.push({ from: i, to });
+        i = to + 3;
+    }
+    return out;
+}
+
+/** Splits a running drop at its breaths: drop | short build-up | drop with a new hit. */
+function splitBreaths(sections, levels) {
+    for (const { from, to } of findBreaths(levels)) {
+        const a = levels.times[from], b = levels.times[to];
+        const holding = t => sections.findIndex(s => s.startTime <= t + 0.05 && s.endTime > t + 0.05);
+        const k0 = holding(a), k1 = holding(b);
+        if (k0 < 0 || k1 < 0 || sections.slice(k0, k1 + 1).some(s => s.type !== 'drop')) continue;
+        const first = sections[k0], last = sections[k1];
+        if (a - first.startTime < 0.05 && first.isDropStart) continue; // that would leave nothing of the drop
+        const at = (s, t) => Math.round(s.startFrame + (t - s.startTime) * (s.endFrame - s.startFrame) / Math.max(1e-6, s.endTime - s.startTime));
+        const fa = at(first, a), fb = at(last, b);
+        const stop = { ...first, type: 'buildup', breath: true, isDropStart: false, startTime: a, endTime: b, startFrame: fa, endFrame: fb };
+        const back = { ...last, isDropStart: true, startTime: b, startFrame: fb };
+        const head = a - first.startTime < 0.05 ? [] : [{ ...first, endTime: a, endFrame: fa }];
+        sections.splice(k0, k1 - k0 + 1, ...head, stop, back);
+    }
+    sections.forEach((s, i) => { if ('id' in s) s.id = i; });
 }

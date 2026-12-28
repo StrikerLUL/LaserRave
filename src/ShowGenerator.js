@@ -15,6 +15,7 @@ import { laserLayerCues } from './ShowLaserLayers.js';
 import { CUE_COLORS } from './Cues.js';
 import { GENRES } from './ShowGenres.js';
 import { barLevels, nearestBar } from './DropDetect.js';
+import { tidyParts } from './PartCleanup.js';
 
 /**
  * Pattern pools per part type; every name must exist in ALL_PATTERN_NAMES.
@@ -170,7 +171,7 @@ export function songParts(map, override = null) {
     // stray short build-ups that lead nowhere join the part after them
     for (let i = parts.length - 2; i >= 0; i--) {
         const p = parts[i], n = parts[i + 1];
-        if (p.type === 'buildup' && !n.isDropStart && (n.start - p.start) < 4 * 4 * 60 / (map.bpm || 120) - 1e-3) {
+        if (p.type === 'buildup' && !p.breath && !n.isDropStart && (n.start - p.start) < 4 * 4 * 60 / (map.bpm || 120) - 1e-3) {
             n.start = p.start; parts.splice(i, 1);
         }
     }
@@ -178,7 +179,7 @@ export function songParts(map, override = null) {
     const downbeats = downbeatTimes(map), table = barTable(map);
     for (let i = 1; i < parts.length; i++) {
         const p = parts[i];
-        if (!p.isDropStart) continue;
+        if (!p.isDropStart || parts[i - 1].breath) continue;
         const bar = barAt(downbeats, p.start);
         const nb = refineDropStart(table, bar);
         if (nb !== bar) {
@@ -186,7 +187,15 @@ export function songParts(map, override = null) {
             if (t > parts[i - 1].start + 1e-3 && (i + 1 >= parts.length || t < parts[i + 1].start - 1e-3)) p.start = t;
         }
     }
-    return finishParts(map, parts);
+    return finishParts(map, tidy(map, parts, downbeats));
+}
+
+/** Borders onto the 4 / 8 bar count, no scraps of 1–3 bars (src/PartCleanup.js). */
+function tidy(map, parts, downbeats) {
+    if (downbeats.length < 12) return parts;
+    const inBars = parts.map((p, i) => ({ ...p, bar: i === 0 ? 0 : Math.max(0, barAt(downbeats, p.start + 0.05) - 1) }));
+    const out = tidyParts(inBars, downbeats.length, barLevels(map));
+    return out.map((p, i) => ({ ...p, start: i === 0 ? 0 : downbeats[p.bar] }));
 }
 
 function partsFromSpec(map, spec) {
@@ -231,6 +240,8 @@ function autoParts(map) {
         const start = parts.length ? snap(s.startTime) : 0;
         let type = s.type || 'strophe';
         const prev = parts[parts.length - 1];
+        // kick and bass stop for a bar or two and come back: kept as it is
+        if (prev && (s.breath || prev.breath)) { parts.push({ start, type, isDropStart: !!s.isDropStart, breath: !!s.breath, energy: s.avgEnergy || 0 }); continue; }
         if (type === 'strophe' && parts.some(p => p.type === 'drop') && isQuiet(levels, s, prev)) type = 'break';
         if (prev && start - prev.start < barSec * 2) {
             // too short to be its own part: a drop start wins, otherwise merge
