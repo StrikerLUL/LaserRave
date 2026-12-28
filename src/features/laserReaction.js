@@ -13,6 +13,7 @@ const SLIDERS = [
     ['laserVariety', 'Abwechslung', 'Wie oft ein neuer Look kommt: links alle 16 Takte, Mitte alle 8, rechts alle 4.'],
 ];
 const TOGGLES = [
+    ['laserLiveShow', 'Live-Show wie programmiert', 'Songs ohne eigene Cues bekommen dieselben Looks wie eine Show-Datei: Muster, Einzel-Laser und Farben passend zu Strophe, Build-up und Drop. Eigene Muster- oder Laser-Cues gehen vor.'],
     ['laserDrumMoves', 'Kick/Snare bewegen die Strahlen', 'Kick lässt die Strahlen kurz abtauchen, Snare schiebt sie auseinander.'],
     ['laserCalmShare', 'Ruhige Teile mit weniger Lasern', 'Im Intro und in ruhigen Stellen läuft nur jeder 2. Laser.'],
     ['laserChoreo', 'Bewegung folgt dem Song-Aufbau', 'Intro langsam und tief, Build-up steigt und wird schneller, Drop geht auf. Neue Looks gleiten ineinander, links und rechts spiegeln sich.'],

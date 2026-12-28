@@ -27,6 +27,7 @@ import { liveInputActive } from './transport.js';
 import { beatState, quantizeMotionRate } from './timeline.js';
 import { rigRanks, frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr, aimOf } from './laserLayers.js';
 import { maxDownTilt, clampTiltAboveCrowd, smoothAudio } from '../LaserPhysics.js';
+import { LivePart } from '../LiveShow.js';
 import { motionPlan, motionAt, freeMotion, choreoCtx, placeLaser, fitTiltAt, PoseGlide } from '../LaserChoreo.js';
 
 
@@ -173,6 +174,7 @@ let _look = { id: 0, seg: null, pat: '' };
 const _pose = { pan: 0, tilt: 0 };
 const _aimAudio = { bass: 0, mid: 0, high: 0, kick: 0, energy: 0 };
 
+const _livePart = new LivePart(); // live input: verse, build-up or drop?
 export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, skipPattern = false) {
     if (!appState.laserCoreIM) return;
     let colorDirty = false;
@@ -212,7 +214,8 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     const choreo = CFG.laserChoreo !== false && CFG.laserRealistic !== false && !skipPattern;
     const plan = choreo && appState.playing && !liveInputActive ? motionPlan(appState.songMap) : null;
     const motion = plan ? motionAt(plan, Math.max(0, getBeatPhase())) : null;
-    const look = partLook({ sectionType: motion ? motion.type : (section ? section.type : ''), energy, buildUp, isPeakDrop, playing: appState.playing, isSilent });
+    if (liveInputActive && appState.playing) _livePart.update(energy, appState.frameDelta, beatState.isDownbeat);
+    const look = partLook({ sectionType: motion ? motion.type : liveInputActive ? _livePart.type : (section ? section.type : ''), energy, buildUp, isPeakDrop, playing: appState.playing, isSilent });
     const fl = fLerp(0.06); // ~0.3 s settle
     // "Schub auf dem Beat" slider: 0.4 (default) keeps the push subtle
     const push = Number.isFinite(CFG.laserBeatPush) ? CFG.laserBeatPush : 0.4;
@@ -329,7 +332,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     let move = null, ranks = null, heightTrim = 0, glideSec = 0.5, songT = 0;
     if (choreo) {
         const rate = plan ? quantizeMotionRate(CFG.speed || 1) : 1; // speed slider: half / double, always on the grid
-        move = motion || freeMotion(mbRaw, getBeatPhase(), { isPeakDrop, energy: _aimAudio.energy, buildUp });
+        move = motion || freeMotion(mbRaw, getBeatPhase(), { isPeakDrop, energy: _aimAudio.energy, buildUp, part: liveInputActive ? _livePart : null });
         if (rate !== 1) { move.beat *= rate; }
         choreoCtx(_patCtx, move, {
             mb: plan ? warpBeat(move.mb * rate, laserDyn.accent * move.push) : mb,

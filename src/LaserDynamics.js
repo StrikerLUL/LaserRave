@@ -274,6 +274,7 @@ export function partLook({ sectionType = '', energy = 0.5, buildUp = 0, isPeakDr
     }
     // normal parts: grow with the energy
     const e = Math.min(1, Math.max(0, (energy - 0.3) / 0.55));
+    if (sectionType === 'refrain') return { base: 0.36 + e * 0.14, punch: 0.5, width: 1 + e * 0.15, share: 1, accent: 0.7 + e * 0.15, gain: 1.05 + e * 0.1 };
     return { base: 0.2 + e * 0.2, punch: 0.6, width: 0.8 + e * 0.3, share: e > 0.5 ? 1 : 0.5, accent: 0.55 + e * 0.25, gain: 0.95 + e * 0.1 };
 }
 

@@ -40,6 +40,7 @@
 //  for that many beats. Global blackout / strobe cues still win.
 // ═══════════════════════════════════════════════════════════════════════
 
+import { patternLabel } from './PatternNames.js';
 import { CUE_COLORS } from './Cues.js';
 import { stemLevel, stemPitch } from './Stems.js';
 import { glide } from './LaserPhysics.js';

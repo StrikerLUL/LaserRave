@@ -85,13 +85,17 @@ export function partsFromCueNotes(cues) {
     return out.length >= 3 ? out : [];
 }
 
+/** Song map → parts of its live show (src/LiveShow.js), set while that one plays. */
+export const liveParts = new WeakMap();
+
 /**
  * Song parts for the motion: the show's own parts when it has them (they say
- * where the drops really are), else the analysis' sections.
+ * where the drops really are), else the live show's, else the analysis' sections.
  */
 export function choreoParts(map) {
     let src = Array.isArray(map.showParts) ? map.showParts : [];
     if (!src.length) src = partsFromCueNotes(map.cues);
+    if (!src.length) src = liveParts.get(map) || [];
     if (!src.length) src = map.sections || [];
     const parts = src
         .map(s => ({ start: s.startTime ?? s.start, end: s.endTime ?? s.end, type: PART_MOTION[s.type] ? s.type : 'strophe' }))
@@ -157,8 +161,9 @@ export function motionPlan(map) {
     const parts = map.showParts || map.sections;
     // drops can be moved inside the same sections array (ShowStore.placeDrops)
     const sig = (parts || []).reduce((s, p) => s + (p.startTime ?? p.start ?? 0) * 3 + (p.type || '').length, 0);
-    if (!e || e.beats !== map.beats || e.parts !== parts || e.cues !== map.cues || e.sig !== sig) {
-        e = { beats: map.beats, cues: map.cues, parts, sig, plan: buildMotionPlan(map) };
+    const live = liveParts.get(map);
+    if (!e || e.live !== live || e.beats !== map.beats || e.parts !== parts || e.cues !== map.cues || e.sig !== sig) {
+        e = { beats: map.beats, cues: map.cues, parts, sig, live, plan: buildMotionPlan(map) };
         _plans.set(map, e);
     }
     return e.plan;
@@ -294,8 +299,21 @@ const _free = { seg: null, type: 'strophe', flip: false, glideBeats: 1 };
  * Motion without a song plan (live input, idle): the running phase as it is,
  * with the same height and size rules.
  */
-export function freeMotion(mb, beat, { isPeakDrop = false, energy = 0.5, buildUp = 0 } = {}) {
+export function freeMotion(mb, beat, { isPeakDrop = false, energy = 0.5, buildUp = 0, part = null } = {}) {
     const e = clamp01(energy);
+    const prof = part && PART_MOTION[part.type];
+    if (prof) { // live input with a known part (LivePart in src/LiveShow.js)
+        _free.type = part.type; _free.seg = part.seg;
+        _free.mb = mb; _free.beat = beat * prof.beat; _free.beats = 0;
+        _free.cycLo = prof.cyc[0]; _free.cycHi = prof.cyc[1];
+        const x = smooth(part.since / 16);
+        _free.size = lerp(prof.size[0], prof.size[1], x) * (0.75 + 0.25 * e);
+        _free.height = lerp(prof.height[0], prof.height[1], x) * DEG;
+        _free.push = prof.push; _free.split = prof.split * DEG;
+        _free.glideBeats = part.type === 'drop' ? 0.5 : 2;
+        return _free;
+    }
+    _free.seg = null; _free.glideBeats = 1;
     _free.type = isPeakDrop ? 'drop' : 'strophe';
     _free.mb = mb; _free.beat = beat; _free.beats = 0;
     _free.cycLo = 1 / 16; _free.cycHi = 1 / 4;

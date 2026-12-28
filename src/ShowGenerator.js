@@ -287,9 +287,10 @@ function finishParts(map, parts) {
  * @param {'ruhig'|'normal'|'wild'} [opts.style]
  * @param {number} [opts.seed]   change for a different draft of the same song
  * @param {boolean} [opts.lasers] also write "laser" cues (groups of lasers on kick / snare / …)
+ * @param {number} [opts.changeScale] bars between looks × this (0.5 = twice as often)
  * @returns {{cues: object[], parts: object[]}}
  */
-export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null, lasers = false } = {}) {
+export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null, lasers = false, changeScale = 1 } = {}) {
     // genre (src/ShowGenres.js): own patterns, change rate, colours, strobe length; null = the old mix
     const g = (genre && GENRES[genre]) || null;
     const pools = g ? { ...POOLS, ...g.pools } : POOLS;
@@ -315,7 +316,7 @@ export function generateShow(map, { style = 'normal', seed = null, parts: overri
     let warmIdx = 0, coolIdx = 0;
     parts.forEach((p, pi) => {
         const next = parts[pi + 1];
-        const every = changeBars[p.type] * (style === 'ruhig' ? 2 : 1);
+        const every = Math.max(2, changeBars[p.type] * (style === 'ruhig' ? 2 : 1) * changeScale);
         const bars = downbeatsIn(p.start, p.end);
         const note = `${p.label} · Takt ${barNo(p.start)}`;
         // colour of the part

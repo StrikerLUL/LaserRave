@@ -31,6 +31,7 @@ import {
 } from './playback.js';
 import { getCurrentSection, getSongFrame, livePatternDecider, videoCtx } from './songAnalysis.js';
 import { liveInputActive } from './transport.js';
+import { activeCues } from './liveShow.js';
 import {
     autoSyncLyrics, drawViz, userLaserWriterText, vizCanvas, vizCtx
 } from './uiBindings.js';
@@ -154,10 +155,11 @@ function animateFrame() {
   if (!hasGrid) beatCrossing.reset();
 
   // ── Cue list (per song, programmed in the Studio tab) ───────────
-  if (hasGrid && appState.songMap.cues && appState.songMap.cues.length) {
+  const cues = hasGrid ? activeCues(appState.songMap) : null; // own cues, or the live show
+  if (cues && cues.length) {
     const beatSec = 60 / (appState.songMap.bpm || 120);
-    appState.cueState = cueStateAt(appState.songMap.cues, syncT, beatSec);
-    for (const c of cuesCrossed(appState.songMap.cues, appState.lastCueT, syncT)) {
+    appState.cueState = cueStateAt(cues, syncT, beatSec);
+    for (const c of cuesCrossed(cues, appState.lastCueT, syncT)) {
       if (c.action === 'drop') { appState.manualDropUntil = showNow() + beatSec * 8000; beatState.flashDecay = 1.0; }
       else features.call('cueFired', c); // (pyro, CO₂ and fireworks cues: src/EffectTimeline.js)
     }
