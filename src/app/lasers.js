@@ -501,13 +501,17 @@ function setupLaserIM(count) {
     setupShaderAttributes(appState.laserTubeIM, count);
 }
 
+/** Haze in the air right now: the slider "Nebel" plus what the weather brings (src/WeatherMood.js). */
+export const hazeNow = () => Math.min(1, CFG.hazeDensity + (CFG.hazeDensity > 0 ? appState.weatherHaze : 0));
+
 /** Brings "Nebel" and "Strahldicke" to the beams. Checked every frame, so every way to change them works. */
 export function applyBeamHaze(force = false) {
-    if (!force && laserUniforms.uHaze.value === CFG.hazeDensity && laserUniforms.uThickness.value === beamThickness(CFG.thickness)) return;
-    laserUniforms.uHaze.value = CFG.hazeDensity;
+    const haze = hazeNow();
+    if (!force && laserUniforms.uHaze.value === haze && laserUniforms.uThickness.value === beamThickness(CFG.thickness)) return;
+    laserUniforms.uHaze.value = haze;
     laserUniforms.uThickness.value = beamThickness(CFG.thickness);
-    if (laserCoreMaterial) laserCoreMaterial.uniforms.uOpacityMultiplier.value = coreLevel(CFG.hazeDensity) * BEAM_HDR_SCALE;
-    if (laserTubeMaterial) laserTubeMaterial.uniforms.uOpacityMultiplier.value = haloLevel(CFG.hazeDensity) * BEAM_HDR_SCALE;
+    if (laserCoreMaterial) laserCoreMaterial.uniforms.uOpacityMultiplier.value = coreLevel(haze) * BEAM_HDR_SCALE;
+    if (laserTubeMaterial) laserTubeMaterial.uniforms.uOpacityMultiplier.value = haloLevel(haze) * BEAM_HDR_SCALE;
 }
 
 // ─── Formation Presets ────────────────────────────────────────────────────────

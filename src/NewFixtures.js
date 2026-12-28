@@ -116,7 +116,7 @@ export class FixtureManager {
             mesh.add(light);
 
             // Fake glare/flare plane
-            const glareGeo = new THREE.PlaneGeometry(low ? 12 : 35, low ? 12 : 35);
+            const glareGeo = new THREE.PlaneGeometry(low ? 9 : 20, low ? 9 : 20);
             const glareMat = new THREE.MeshBasicMaterial({
                 color: 0xffffff, transparent: true, opacity: 0.0, map: glareTexture(),
                 blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
@@ -222,9 +222,10 @@ export class FixtureManager {
                 }
                 amount *= cue.master * blinderGate;
                 const intensity = strobeMax * amount;
-                sb.mat.emissiveIntensity = intensity;
-                sb.light.intensity = intensity * 8.0;  // lights up the stage on the hit
-                sb.glareMat.opacity = amount * 0.45;   // flare on camera, short and not blinding
+                // bright enough to bloom, but the stage behind stays visible
+                sb.mat.emissiveIntensity = intensity * 0.16;
+                sb.light.intensity = intensity * 3.0;  // lights up the stage on the hit
+                sb.glareMat.opacity = Math.min(1, amount) * 0.42;   // soft round flare on camera
             });
         }
 

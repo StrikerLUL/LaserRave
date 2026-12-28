@@ -25,7 +25,7 @@ import { BEAM_HDR_SCALE, getShadowStats, setShadowQuality, updateShadowCasters }
 import { fireMaterial, sparkMaterial } from './pyro.js';
 import { updateStageEffects } from './stageEffects.js';
 import {
-    MAPPING_SCREEN, crowdObjects, laserObjects, setKeyframeAngleUniforms, syncMappedPoints
+    MAPPING_SCREEN, crowdObjects, hazeNow, laserObjects, setKeyframeAngleUniforms, syncMappedPoints
 } from './lasers.js';
 import { crowdInstances, floorRig, updateCrowdLighting } from './crowdAndLaserWriter.js';
 import { updateLaserWriter } from './laserWriter.js';
@@ -533,7 +533,7 @@ export function updateStudioMappingAndHaze({ section, isSilent, bass, melody, ki
               const hHex = hueToHex(sectionLaserHues[0], 0.7, 0.18 + energy * 0.12 + beatState.flashDecay * 0.12);
               appState.hazeMaterial.uniforms.color.value.setHex(hHex);
           }
-          appState.hazeMaterial.uniforms.density.value = (0.09 + beatState.flashDecay * 0.14) * CFG.hazeDensity * BEAM_HDR_SCALE;
+          appState.hazeMaterial.uniforms.density.value = (0.09 + beatState.flashDecay * 0.14) * hazeNow() * BEAM_HDR_SCALE;
       }
       appState.hazeSystem.rotation.y += 0.009 * appState.frameDelta; // very slow drift
     }

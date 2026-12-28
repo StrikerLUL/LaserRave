@@ -16,7 +16,7 @@ import { sanitizeCues } from './Cues.js';
 // ── App modules (src/app/) ───────────────────────────────────────────────────
 import { appState } from './app/state.js';
 import {
-    camera, controls, midiManager, refreshCameraZone, renderer, scene, setupScene
+    camera, controls, midiManager, rainEnabled, refreshCameraZone, renderer, scene, setRainState, setupScene
 } from './app/scene.js';
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
 import { allowAutoPyro, cancelPyro, firePyro, pyroSoundOf, setPyroByUser, setupPyro, stopPyro } from './app/pyro.js';
@@ -348,6 +348,13 @@ const appHost = {
   offline: () => appState.isOfflineRendering, // a video is being exported
   lights: { ambient: ambientLight, sun: sunLight },
   crowd: () => crowdObjects,
+  weather: {
+    /** rain on/off (also starts and stops its sound) */
+    rain: on => { if (on !== rainEnabled) setRainState(on); },
+    raining: () => rainEnabled,
+    /** haze the weather adds to the slider "Nebel", 0..1 */
+    haze: v => { appState.weatherHaze = v; },
+  },
   /** every lamp that shines right now: [{pos, dir, color, isLaser, level?}] (lasers, moving heads, uplights) */
   lamps: () => (floorRig ? activeBeams.concat(floorRig.lamps()) : activeBeams),
   lasers: {

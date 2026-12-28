@@ -96,6 +96,7 @@ export const appState = {
     // Scene objects
     laserWriterGroup: null,
     rainIntensity: 4000,
+    weatherHaze: 0, // haze the weather adds to the slider "Nebel"
     // ─── Post-Processing (TSL Node-based) ────────
     fxBlurEnabled: false,
     fxVhsEnabled: false,

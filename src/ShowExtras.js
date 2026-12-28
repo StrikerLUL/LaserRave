@@ -39,6 +39,7 @@ export const EXTRAS_DEFAULTS = {
     windY: 0,
     sky: true,
     skyMode: 'set',
+    weather: 'klar',     // src/WeatherMood.js WEATHER
     ledTitle: true,
     ledCountdown: true,
     ledVisual: 'auto',   // src/LedVisuals.js VISUALS
@@ -165,7 +166,7 @@ const SKY_KEYS = [
     { at: 0.6, top: [0.015, 0.02, 0.06], horizon: [0.09, 0.05, 0.12], sun: -0.15, light: 0.12 },
     { at: 1.0, top: [0.004, 0.004, 0.02], horizon: [0.02, 0.02, 0.05], sun: -0.4, light: 0.0 },
 ];
-export const SKY_MODES = ['set', 'sunset', 'dusk', 'night'];
+export const SKY_MODES = ['set', 'evening', 'sunset', 'dusk', 'night', 'dawn'];
 const FIXED_PROGRESS = { sunset: 0.05, dusk: 0.4, night: 1 };
 
 /** How far the set is: 0 at the start of the first song, 1 at the end of the last. */
@@ -184,6 +185,14 @@ export function setProgress({ index = 0, count = 1, time = 0, duration = 0 } = {
 export const SET_SKY_START = 0.7;
 export function setSky(progress) {
     return SET_SKY_START + (1 - SET_SKY_START) * clamp01(progress);
+}
+
+/** Progress of the set (0..1) → place on the sky scale (0 = sunset, 1 = night) for the running modes. */
+export function skyProgress(mode, progress) {
+    const p = clamp01(progress);
+    if (mode === 'evening') return p;
+    if (mode === 'dawn') return 1 - 0.85 * p * p; // stays dark for long, then the sun comes up
+    return setSky(p);
 }
 
 /** Sky colours for a progress 0..1 (or a fixed mode). light: how bright the scene is (0 = night). */

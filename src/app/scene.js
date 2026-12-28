@@ -27,7 +27,7 @@ import {
 } from '../CameraDirector.js';
 import {
     createRainParticleSystem, updateRainParticles, emitSplashBurst,
-    calculateLaserRainReflection, createRainStreakTexture
+    calculateLaserRainReflection, createRainStreakTexture, createSplashTexture
 } from '../WeatherEffects.js';
 import { ProceduralRainSynth } from '../AudioProcessor.js';
 import { PhotoModeManager } from '../PhotoMode.js';
@@ -173,7 +173,8 @@ export function initRainParticleSystem(intensity = 4000) {
     splashGeometry.setAttribute('color', splashColAttr);
 
     const splashMat = new THREE.PointsMaterial({
-        size: 0.6,
+        size: 0.35,
+        map: createSplashTexture(),
         vertexColors: true,
         transparent: true,
         opacity: 0.85,

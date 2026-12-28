@@ -254,7 +254,9 @@ export function createProceduralStarfield(count = 2500, spread = 300) {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
     });
-    return new THREE.Points(geo, mat);
+    const stars = new THREE.Points(geo, mat);
+    stars.name = 'stars'; // clouds hide them (src/features/skyCycle.js)
+    return stars;
 }
 
 /**
