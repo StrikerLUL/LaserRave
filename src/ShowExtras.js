@@ -43,6 +43,9 @@ export const EXTRAS_DEFAULTS = {
     ledTitle: true,
     ledCountdown: true,
     ledVisual: 'auto',   // src/LedVisuals.js VISUALS
+    ledLogo: true,       // eigenes Logo (src/LedMedia.js)
+    ledLogoPlace: 'mitte',
+    ledLogoSize: 1,
     autoShowStyle: 'normal',  // „Show automatisch erstellen“ (src/features/autoShow.js)
     autoShowGenre: 'auto',    // src/ShowGenres.js
     autoShowEffects: true,

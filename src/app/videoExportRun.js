@@ -58,6 +58,7 @@ export function endExportView() {
  */
 export async function renderExportFrame(t) {
     await pyroSettled();
+    await features.wait('exportFrame', t);
     appState.playbackStartOffset = t;
     appState.playing = true; // simulate live playback
     animate();

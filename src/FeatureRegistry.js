@@ -33,6 +33,7 @@ export const HOOKS = {
     ledOwnColors: 'first: () → true while the LED-wall picture brings its own colours (no theme tint on the screen material)',
     cueFired: 'call: (cue) when the playhead passes a cue (not drop cues)',
     effectsStop: 'call: NOT-AUS was pressed: everything that burns, flies or makes a noise stops at once',
+    exportFrame: 'wait: (songTime) before every frame of a video export; may return a promise the export waits for',
     exportSound: 'call: (offlineCtx, {start, end}) before a video export: schedule the sound of the effects between start and end (song time) in the context',
     crowdGlow: 'call: (rgb) add the light of flames / fireworks to the light on the crowd',
     ledHold: 'first: () → true while the LED walls show text that must stay readable (no dimming, no tint)',
@@ -74,7 +75,18 @@ export function createFeatureRegistry({ onError = (id, e) => console.error(`[Fea
         return null;
     }
 
+    /** Runs every feature's hook and waits for the promises they return. */
+    function wait(name, ...args) {
+        const jobs = [];
+        for (const f of features) {
+            const fn = f.hooks[name];
+            if (typeof fn !== 'function') continue;
+            try { jobs.push(Promise.resolve(fn(...args)).catch(e => onError(f.id, e))); } catch (e) { onError(f.id, e); }
+        }
+        return Promise.all(jobs);
+    }
+
     const get = id => (features.find(f => f.id === id) || {}).hooks || null;
 
-    return { load, call, first, get, get ids() { return features.map(f => f.id); } };
+    return { load, call, first, wait, get, get ids() { return features.map(f => f.id); } };
 }

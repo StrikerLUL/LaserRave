@@ -848,3 +848,11 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 #builder-safety button { display: block; width: 100%; margin-top: 4px; padding: 3px 5px; border: 0; border-radius: 5px; background: #ff334433; color: #ffd9dc; font: inherit; text-align: left; cursor: pointer; }
 #builder-safety button:hover, #builder-safety button:focus-visible { background: #ff334466; }
 #stage-builder-palette div:has(> #btn-builder-save) { flex-wrap: wrap; }
+
+/* ── Own pictures for the LED walls (src/features/ledMedia.js) ──────────── */
+.led-media-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.led-media-row { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; }
+.led-media-row canvas { width: 48px; height: 27px; border-radius: 4px; background: #000; flex: none; }
+.led-media-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ui-container .led-media-row .btn { flex: none; width: auto; padding: 2px 8px; }
+.led-logo-options[hidden] { display: none; }
