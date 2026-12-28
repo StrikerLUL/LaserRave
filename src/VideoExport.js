@@ -16,7 +16,10 @@ export const EXPORT_SIZES = {
     fhd: { label: 'Quer Full HD (schneller)', width: 1920, height: 1080, bitrate: 16e6, name: 'fullhd' },
     portrait: { label: 'Hochformat 9:16 (TikTok, Reels, Shorts)', width: 1080, height: 1920, bitrate: 16e6, name: 'hochformat' },
 };
-export const EXPORT_RANGES = { song: 'Ganzer Song', drop: 'Nur der Drop (30 Sekunden)' };
+export const EXPORT_RANGES = { song: 'Ganzer Song', drop: 'Nur der Drop (30 Sekunden)', part: 'Der Songteil an der Abspielposition' };
+
+/** Quick look before the long export: small picture, 30 fps, stays in the memory. */
+export const PREVIEW = { wide: { width: 640, height: 360 }, tall: { width: 360, height: 640 }, bitrate: 2.2e6, fps: 30, label: 'Vorschau' };
 export const EXPORT_FILES = { mp4: 'MP4 (läuft überall)', webm: 'WebM' };
 
 /** What each container can hold, best first. */
@@ -31,11 +34,55 @@ export const CLIP_SECONDS = 30, CLIP_LEAD = 8;
  * Start and end (s) of the exported part. "drop" starts a few seconds before
  * the strongest drop, so the build-up is in the clip.
  */
-export function exportRange(range, duration, dropTime, { length = CLIP_SECONDS, lead = CLIP_LEAD } = {}) {
+export function exportRange(range, duration, dropTime, { length = CLIP_SECONDS, lead = CLIP_LEAD, part = null } = {}) {
+    if (range === 'part' && part && part.end > part.start) return { start: Math.max(0, part.start), end: Math.min(duration, part.end) };
     if (range !== 'drop' || !(duration > length)) return { start: 0, end: duration };
     const drop = Number.isFinite(dropTime) ? dropTime : 0;
     const start = Math.max(0, Math.min(drop - lead, duration - length));
     return { start, end: start + length };
+}
+
+/**
+ * What the preview shows. A short range is shown whole; of a long one a few
+ * seconds of every part, so a whole song is checked in about a minute.
+ * @param {{start:number, end:number}} clip from exportRange
+ * @param {Array<{start:number, end:number}>} parts song parts (seconds)
+ * @returns {Array<{start:number, end:number}>}
+ */
+export function previewSegments(clip, parts, { whole = 32, each = 4, max = 10 } = {}) {
+    if (clip.end - clip.start <= whole) return [{ ...clip }];
+    let list = (parts || []).filter(p => p.end - p.start >= 2 && p.start < clip.end && p.end > clip.start);
+    if (list.length < 3) { // no parts known: evenly spread
+        const step = (clip.end - clip.start) / 8;
+        list = Array.from({ length: 8 }, (_, i) => ({ start: clip.start + i * step, end: clip.start + (i + 1) * step }));
+    }
+    while (list.length > max) { // drop the shortest ones first
+        const shortest = list.reduce((a, b) => (b.end - b.start < a.end - a.start ? b : a));
+        list = list.filter(p => p !== shortest);
+    }
+    return list.map(p => ({ start: Math.max(clip.start, p.start), end: Math.min(clip.end, p.end, Math.max(clip.start, p.start) + each) }));
+}
+
+/** Song time of every frame of the segments: [{ t, cut }] (cut = first frame after a jump). */
+export function segmentFrames(segments, fps) {
+    const out = [];
+    for (const s of segments) {
+        const n = Math.max(1, Math.round((s.end - s.start) * fps));
+        for (let f = 0; f < n; f++) out.push({ t: s.start + f / fps, cut: f === 0 });
+    }
+    return out;
+}
+
+/** Plays the segments of an AudioBuffer one after the other. */
+export function joinSegments(buffer, segments, makeBuffer) {
+    const parts = segments.map(s => sliceAudio(buffer, s.start, s.end, makeBuffer));
+    const out = makeBuffer(buffer.numberOfChannels, parts.reduce((a, p) => a + p.length, 0), buffer.sampleRate);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+        const dst = out.getChannelData(c);
+        let at = 0;
+        for (const p of parts) { dst.set(p.getChannelData(c), at); at += p.length; }
+    }
+    return out;
 }
 
 /**
@@ -118,7 +165,7 @@ export async function pickContainer(canEncode, wanted, size) {
 /** File name without characters Windows does not allow. */
 export function exportFileName(song, { size = 'uhd', range = 'song', ext = 'mp4' } = {}) {
     const base = String(song || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-    return `${base || 'LaserRave'} - Lasershow${range === 'drop' ? ' Drop' : ''} ${(EXPORT_SIZES[size] || EXPORT_SIZES.uhd).name}.${ext}`;
+    return `${base || 'LaserRave'} - Lasershow${range === 'drop' ? ' Drop' : range === 'part' ? ' Teil' : ''} ${(EXPORT_SIZES[size] || EXPORT_SIZES.uhd).name}.${ext}`;
 }
 
 /** Text for the progress line, e.g. "Rendern: 300 / 3600 Bilder · noch ca. 2:05". */
@@ -141,7 +188,8 @@ async function pickAudioCodec(codecs, buffer) {
 /**
  * @param {object} o
  *   audioBuffer, canvas, fps, silent, songName,
- *   size: key of EXPORT_SIZES, file: 'mp4' | 'webm', range: 'song' | 'drop', dropTime,
+ *   size: key of EXPORT_SIZES, file: 'mp4' | 'webm', range: 'song' | 'drop' | 'part', dropTime,
+ *   part: {start, end} for range 'part',
  *   makeBuffer(channels, length, sampleRate) → AudioBuffer,
  *   mixAudio({start, end}) → AudioBuffer: sound track with the effects (optional, may return null),
  *   ui: { overlay, progress, status, eta, title },
@@ -153,7 +201,7 @@ export async function runVideoExport(o) {
     const { audioBuffer, canvas, fps, ui } = o;
     const size = EXPORT_SIZES[o.size] || EXPORT_SIZES.uhd;
     const { width, height, bitrate } = size;
-    const clip = exportRange(o.range, audioBuffer.duration, o.dropTime);
+    const clip = exportRange(o.range, audioBuffer.duration, o.dropTime, { part: o.part });
     const isClip = clip.end - clip.start < audioBuffer.duration - 0.01;
     const totalFrames = Math.floor((clip.end - clip.start) * fps);
     const notes = [];
@@ -173,7 +221,7 @@ export async function runVideoExport(o) {
     }
     const box = CONTAINERS[picked.type];
     if (picked.type !== (o.file === 'webm' ? 'webm' : 'mp4')) notes.push(`${o.file === 'webm' ? 'WebM' : 'MP4'} geht in dieser Größe auf diesem Gerät nicht, das Video ist ${box.label}.`);
-    const fileName = exportFileName(o.songName, { size: o.size, range: isClip ? 'drop' : 'song', ext: box.ext });
+    const fileName = exportFileName(o.songName, { size: o.size, range: isClip ? o.range : 'song', ext: box.ext });
 
     let writableStream = null;
     try {
@@ -271,4 +319,74 @@ export async function runVideoExport(o) {
     show(false);
     o.end();
     return { ok, notes, fileName };
+}
+
+/**
+ * Small preview of the export, kept in memory. Same hooks as runVideoExport,
+ * plus `parts` (song parts in seconds).
+ * @returns {Promise<{ok:boolean, blob?:Blob, segments?:Array, width?:number, height?:number}>}
+ */
+export async function runPreviewExport(o) {
+    const { audioBuffer, canvas, ui } = o;
+    const full = EXPORT_SIZES[o.size] || EXPORT_SIZES.uhd;
+    const { width, height } = full.height > full.width ? PREVIEW.tall : PREVIEW.wide;
+    const { fps, bitrate } = PREVIEW;
+    const segments = previewSegments(exportRange(o.range, audioBuffer.duration, o.dropTime, { part: o.part }), o.parts);
+    const frames = segmentFrames(segments, fps);
+    const show = v => { if (ui.overlay) ui.overlay.style.display = v ? 'flex' : 'none'; };
+    if (ui.title) ui.title.innerText = 'Vorschau wird erstellt';
+    if (ui.progress) ui.progress.style.width = '0%';
+    if (ui.status) ui.status.innerText = 'Wird vorbereitet …';
+    if (ui.eta) ui.eta.innerText = '';
+    const picked = await pickContainer(canEncodeVideo, 'webm', { width, height, fps, bitrate });
+    if (!picked) {
+        alert('Dieser Browser kann keine Videos erstellen. Nimm Chrome oder Edge.');
+        return { ok: false };
+    }
+    show(true);
+    const box = CONTAINERS[picked.type];
+    const target = new BufferTarget();
+    const output = new Output({ format: box.make(true), target });
+    const video = new CanvasSource(canvas, { codec: picked.codec, bitrate });
+    output.addVideoTrack(video, { frameRate: fps });
+    let audio = null, track = null;
+    if (!o.silent && typeof AudioBuffer !== 'undefined' && audioBuffer instanceof AudioBuffer) {
+        try {
+            track = joinSegments(audioBuffer, segments, o.makeBuffer);
+            const codec = await pickAudioCodec(box.audio, track);
+            if (codec) { audio = new AudioBufferSource({ codec, bitrate: 128e3 }); output.addAudioTrack(audio); }
+        } catch (e) { console.warn('[Vorschau] ohne Ton', e); audio = null; }
+    }
+    let ok = false;
+    o.begin({ width, height });
+    try {
+        await output.start();
+        if (audio) { await audio.add(track); audio.close(); }
+        const began = performance.now();
+        for (let f = 0; f < frames.length; f++) {
+            if (o.cancelled && o.cancelled()) break;
+            const { t, cut } = frames[f];
+            // the show moves in steps of 1/60 s: two steps per picture, and a short run-in after a jump
+            for (let k = cut ? 30 : 1; k > 0; k--) await o.renderFrame(Math.max(0, t - k / 60), true);
+            await o.renderFrame(t, false);
+            await video.add(f / fps, 1 / fps, { keyFrame: cut });
+            if (f % 5 === 0) {
+                if (ui.progress) ui.progress.style.width = (f / frames.length) * 100 + '%';
+                const p = progressText(f, frames.length, (performance.now() - began) / 1000);
+                if (ui.status) ui.status.innerText = p.status;
+                if (ui.eta) ui.eta.innerText = p.eta;
+                await new Promise(r => setTimeout(r, 0));
+            }
+            if (f === frames.length - 1) ok = true;
+        }
+        if (ok) { video.close(); await output.finalize(); } else await output.cancel();
+    } catch (e) {
+        console.error('Preview failed:', e);
+        ok = false;
+        try { await output.cancel(); } catch (_) {}
+        alert('Die Vorschau ist fehlgeschlagen.');
+    }
+    show(false);
+    o.end();
+    return ok ? { ok, blob: new Blob([target.buffer], { type: box.mime }), segments, width, height } : { ok: false };
 }

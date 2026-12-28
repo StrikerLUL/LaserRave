@@ -23,6 +23,7 @@ export const HOOKS = {
     transitionPlan: 'first: () → {mode, fadeSec?, pauseSec?} for the current song’s end',
     songEnded: 'first: () → true when the feature took over moving to the next song',
     externalClock: 'first: (nowMs) → tempo source {isActive, getPhase, bpm} or null',
+    cameraPreset: 'first: () → {pos, target, fov} of a camera preset (keys 1…7), or null; wins over cameraSample, also without a song',
     cameraSample: 'first: (songTime) → {pos, target, fov} to drive the camera, or null',
     dmxFixtures: 'call: ({lasers, heads}) before DMX goes out; may lower intensities (safety zones, panic)',
     forceBlackout: 'first: () → true to keep the show dark (panic)',

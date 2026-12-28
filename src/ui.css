@@ -856,3 +856,16 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 .led-media-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #ui-container .led-media-row .btn { flex: none; width: auto; padding: 2px 8px; }
 .led-logo-options[hidden] { display: none; }
+
+/* ── Camera presets (src/features/cameraPresets.js) ─────────────────────── */
+.camera-presets kbd { font: 700 0.65rem/1 ui-monospace, monospace; padding: 1px 4px; border: 1px solid currentColor; border-radius: 3px; opacity: 0.65; margin-right: 2px; }
+#ui-container .camera-presets .btn.is-active { background: #2fc6e6; color: #001318; border-color: #2fc6e6; }
+
+/* ── Preview of the video export (src/app/videoExportRun.js) ─────────────── */
+#export-preview { margin: auto; max-width: min(92vw, 720px); padding: 16px 18px; border: 1px solid #ffffff2b; border-radius: 12px; background: #11131a; color: #e8eaf0; font-family: inherit; }
+#export-preview::backdrop { background: #000000b8; }
+#export-preview h3 { margin: 0 0 10px; font-size: 1rem; }
+#export-preview video { display: block; max-width: 100%; height: auto; max-height: 62vh; margin: 0 auto; border-radius: 8px; background: #000; }
+#export-preview .hint { margin: 10px 0; font-size: 0.8rem; color: #a9afbd; }
+.export-preview-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.export-preview-row .is-main { background: var(--accent); color: #111; font-weight: 700; }

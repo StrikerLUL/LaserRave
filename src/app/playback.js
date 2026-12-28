@@ -507,8 +507,7 @@ export async function clearPlaylist() {
     btnPP.textContent = 'Abspielen';
     btnPP.disabled = true;
   }
-  const btnR = document.getElementById('btn-render');
-  if (btnR) btnR.disabled = true;
+  setExportReady(false);
   document.getElementById('song-timeline').classList.add('hidden');
 }
 
@@ -676,4 +675,12 @@ export function hueToHex(hue, sat = 1.0, lit = 0.58) {
 
 export function setupPlayback() {
     features = createFeatureRegistry();
+}
+
+/** The video export and its preview need an analysed song. */
+export function setExportReady(on) {
+  for (const id of ['btn-render', 'btn-render-preview']) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !on;
+  }
 }

@@ -64,7 +64,8 @@ export function updateCameraMotion({ section, kick, energy, buildUp, isPeakDrop 
 
     // ── Drone Cam, Auto-Camera & TV Mode ───────────────────────────────────────────────
     appState.camTime += appState.frameDelta;
-    const _camKey = (appState.playing && !liveInputActive) ? features.first('cameraSample', getSyncTime()) : null;
+    const _camKey = features.first('cameraPreset')
+        || ((appState.playing && !liveInputActive) ? features.first('cameraSample', getSyncTime()) : null);
     if (_camKey) {
         // Keyframed camera path (also drives the video export frame by frame)
         controls.enabled = false;
@@ -593,6 +594,7 @@ export function updateParticlesAndScene({ bass, kick, energy, mid, high, isPeakD
 
 // Render the frame (composer or plain) and take a pending screenshot (part of animateFrame).
 export function renderFrameOutput() {
+  if (appState.skipPicture) return; // export preview: only the show moves on
   camera.position.add(_camShake);
   // portrait video: open the lens so the stage still fits (only for this picture)
   const wideFov = exportViewFov(camera.fov), baseFov = camera.fov;

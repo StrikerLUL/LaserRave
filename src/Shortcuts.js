@@ -9,6 +9,14 @@ export const SHORTCUT_ACTIONS = {
     fullscreen: { label: 'Vollbild', key: 'f' },
     autocam: { label: 'Auto-Kamera an/aus', key: 'c' },
     tvmode: { label: 'TV-Modus an/aus', key: 't' },
+    cam1: { label: 'Kamera: Totale', key: '1' },
+    cam2: { label: 'Kamera: Publikum', key: '2' },
+    cam3: { label: 'Kamera: Bühnenrand', key: '3' },
+    cam4: { label: 'Kamera: Drohne (fliegt von selbst)', key: '4' },
+    cam5: { label: 'Kamera: Graben', key: '5' },
+    cam6: { label: 'Kamera: Kran', key: '6' },
+    cam7: { label: 'Kamera: DJ-Sicht', key: '7' },
+    cam0: { label: 'Kamera: wieder frei', key: '0' },
     hideui: { label: 'Oberfläche ein/aus', key: 'h' },
     drop: { label: 'Drop auslösen', key: 'd' },
     blackout: { label: 'Blackout (halten)', key: 'b', hold: true },
@@ -73,4 +81,17 @@ export function actionForKey(bindings, key) {
     if (!k) return null;
     for (const [a, v] of Object.entries(bindings)) if (v === k) return a;
     return null;
+}
+
+/**
+ * Does the focused element need this key itself? Text fields and menus take
+ * every key; a switch or slider that was just clicked only the space bar and
+ * the arrows, otherwise no shortcut worked until you clicked somewhere else.
+ */
+export function typingIn(el, key) {
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true;
+    if (el.tagName !== 'INPUT') return false;
+    if (!['checkbox', 'radio', 'range', 'button', 'color', 'file'].includes(el.type)) return true;
+    return key === ' ' || /^(Arrow|Page|Home|End|Enter|Tab)/.test(key);
 }

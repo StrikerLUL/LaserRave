@@ -7,7 +7,7 @@ import { loadSettings, saveSettings } from '../Settings.js';
 import { CUSTOM_PREFIX } from '../PatternEditor.js';
 import {
     SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey,
-    keyLabel
+    keyLabel, typingIn
 } from '../Shortcuts.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
 import { patternLabel } from '../PatternNames.js';
@@ -259,6 +259,7 @@ function runShortcut(action, down = true) {
     case 'panic': if (down) { const p = features.get('panic'); if (p && p.toggle) p.toggle(); } break;
     case 'nextcue': case 'prevcue': if (down) jumpToCue(action === 'nextcue' ? 1 : -1); break;
     case 'help': if (down) toggleShortcutOverlay(); break;
+    default: if (down && /^cam\d$/.test(action)) features.get('camera-presets')?.selectNumber(action.slice(3));
   }
 }
 export function jumpToCue(dir) {
@@ -415,8 +416,7 @@ export function setupCueEditor() {
         return;
       }
       // Ignore if user is typing in an input
-      const tag = document.activeElement && document.activeElement.tagName;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (typingIn(document.activeElement, e.key)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const action = actionForKey(shortcutBindings, e.key);
       if (!action) return;

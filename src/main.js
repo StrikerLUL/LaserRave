@@ -427,6 +427,8 @@ const appHost = {
       const target = controls.enabled ? controls.target.clone() : camera.position.clone().addScaledVector(dir, 10);
       return { pos: camera.position.toArray(), target: target.toArray(), fov: camera.fov };
     },
+    /** back to the camera the user turns with the mouse */
+    free: () => { controls.enabled = true; camera.fov = 60; camera.updateProjectionMatrix(); },
     apply: (pos, target, fov) => {
       camera.position.fromArray(pos);
       controls.target.fromArray(target);

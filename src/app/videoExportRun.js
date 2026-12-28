@@ -3,7 +3,7 @@
 // The file itself (codecs, clip range, audio) is made in src/VideoExport.js.
 
 import * as THREE from 'three';
-import { runVideoExport, exportFov, sliceAudio, limitPeaks, EXPORT_SIZES, EXPORT_RANGES, EXPORT_FILES } from '../VideoExport.js';
+import { runPreviewExport, runVideoExport, exportFov, sliceAudio, limitPeaks, EXPORT_SIZES, EXPORT_RANGES, EXPORT_FILES } from '../VideoExport.js';
 import { strongestDropTime } from '../ShowExtras.js';
 import { appState } from './state.js';
 import { camera, glBloomPass, glComposer, renderer } from './scene.js';
@@ -55,13 +55,15 @@ export function endExportView() {
  * Draws the show at song time t. Waits for the flames of the frame before
  * first, never after drawing: the browser may clear the canvas as soon as the
  * code gives up control, and the encoder would get an empty picture.
+ * @param {boolean} [stepOnly] move the show on by 1/60 s without a picture (preview)
  */
-export async function renderExportFrame(t) {
+export async function renderExportFrame(t, stepOnly = false) {
     await pyroSettled();
     await features.wait('exportFrame', t);
     appState.playbackStartOffset = t;
     appState.playing = true; // simulate live playback
-    animate();
+    appState.skipPicture = stepOnly;
+    try { animate(); } finally { appState.skipPicture = false; }
 }
 
 /** Vertical field of view for the export picture (portrait opens up), or null. */
@@ -116,43 +118,91 @@ export function setupVideoExport() {
     document.getElementById('btn-render-cancel')?.addEventListener('click', () => { cancel = true; });
     const note = document.getElementById('export-note');
 
-    document.getElementById('btn-render').addEventListener('click', async () => {
+    /** What both the export and its preview need. */
+    function job() {
+        const map = appState.songMap;
+        const at = appState.playbackStartOffset;
+        const parts = (map && map.sections || []).map(p => ({ start: p.startTime ?? p.start ?? 0, end: p.endTime ?? p.end ?? 0 }));
+        return {
+            ...options(),
+            audioBuffer: appState.audioBuffer,
+            canvas: renderer.domElement,
+            songName: (appState.playlist[appState.playlistIndex] && appState.playlist[appState.playlistIndex].name) || (map && map.fileName) || '',
+            dropTime: map ? strongestDropTime(map.sections) : null,
+            parts,
+            part: parts.find(p => at >= p.start && at < p.end) || null,
+            makeBuffer,
+            silent: !!document.getElementById('param-tiktok-silent')?.checked,
+            ui: {
+                overlay: document.getElementById('render-overlay'),
+                title: document.getElementById('render-title'),
+                progress: document.getElementById('render-progress-fill'),
+                status: document.getElementById('render-status-text'),
+                eta: document.getElementById('render-eta'),
+            },
+            begin: beginExportView,
+            renderFrame: renderExportFrame,
+            end: endExportView,
+            cancelled: () => cancel,
+        };
+    }
+
+    async function run(fn) {
         if (!appState.audioBuffer || busy) return;
         busy = true; cancel = false;
-        const back = appState.playbackStartOffset;
+        let back = appState.playbackStartOffset;
         try {
             if (appState.playing) await togglePlay();
-            const map = appState.songMap;
-            const res = await runVideoExport({
-                ...options(),
-                audioBuffer: appState.audioBuffer,
-                canvas: renderer.domElement,
-                fps: 60,
-                songName: (appState.playlist[appState.playlistIndex] && appState.playlist[appState.playlistIndex].name) || (map && map.fileName) || '',
-                dropTime: map ? strongestDropTime(map.sections) : null,
-                makeBuffer,
-                mixAudio: options().effectSound ? mixEffectSound : null,
-                silent: !!document.getElementById('param-tiktok-silent')?.checked,
-                ui: {
-                    overlay: document.getElementById('render-overlay'),
-                    title: document.getElementById('render-title'),
-                    progress: document.getElementById('render-progress-fill'),
-                    status: document.getElementById('render-status-text'),
-                    eta: document.getElementById('render-eta'),
-                },
-                begin: beginExportView,
-                renderFrame: renderExportFrame,
-                end: endExportView,
-                cancelled: () => cancel,
-            });
-            if (note) {
-                const lines = res.ok ? [`Fertig: ${res.fileName}`, ...res.notes] : cancel ? ['Export abgebrochen.'] : [];
-                note.textContent = lines.join(' ');
-                note.hidden = !lines.length;
-            }
+            back = appState.playbackStartOffset;
+            await fn(job());
         } finally {
             appState.playbackStartOffset = back;
             busy = false;
         }
+    }
+
+    const startExport = () => run(async j => {
+        const res = await runVideoExport({ ...j, fps: 60, mixAudio: j.effectSound ? mixEffectSound : null });
+        if (note) {
+            const lines = res.ok ? [`Fertig: ${res.fileName}`, ...res.notes] : cancel ? ['Export abgebrochen.'] : [];
+            note.textContent = lines.join(' ');
+            note.hidden = !lines.length;
+        }
     });
+    document.getElementById('btn-render').addEventListener('click', startExport);
+    document.getElementById('btn-render-preview')?.addEventListener('click', () => run(async j => {
+        const res = await runPreviewExport(j);
+        if (res.ok) showPreview(res, j, startExport);
+    }));
+}
+
+/** Plays the preview; from here the real export starts. */
+function showPreview({ blob, segments, width, height }, job, startExport) {
+    const box = document.createElement('dialog');
+    box.id = 'export-preview';
+    const url = URL.createObjectURL(blob);
+    const title = document.createElement('h3');
+    title.textContent = 'Vorschau';
+    const video = document.createElement('video');
+    Object.assign(video, { src: url, controls: true, autoplay: true, loop: true, playsInline: true, width, height });
+    const text = document.createElement('p');
+    text.className = 'hint';
+    text.textContent = (segments.length > 1 ? `Je ein paar Sekunden aus ${segments.length} Songteilen, klein und mit 30 Bildern pro Sekunde. ` : 'Klein und mit 30 Bildern pro Sekunde. ')
+        + 'Kamera, Licht und Effekte sind wie im fertigen Video, nur der Ton von Flammen und Feuerwerk fehlt.';
+    const row = document.createElement('div');
+    row.className = 'export-preview-row';
+    const button = (label, cls, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = cls; b.textContent = label;
+        b.addEventListener('click', fn);
+        return b;
+    };
+    row.append(
+        button('Schließen', 'tl-btn', () => box.close()),
+        button(`Passt, als ${EXPORT_SIZES[job.size].label} exportieren`, 'tl-btn is-main', () => { box.close(); startExport(); }),
+    );
+    box.append(title, video, text, row);
+    box.addEventListener('close', () => { video.pause(); URL.revokeObjectURL(url); box.remove(); });
+    document.body.append(box);
+    box.showModal();
 }

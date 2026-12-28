@@ -139,6 +139,7 @@ export const appState = {
     undoArea: 'pattern', // what Ctrl+Z works on in the Studio tab: 'cues' or 'pattern' (last change wins)
     exportClockMs: 0, // show clock during the video export (see showNow in playback.js)
     exportView: null, // {width, height} while a video is exported
+    skipPicture: false, // true while the export preview moves the show on without drawing
     playbackStartCtxTime: 0, // audioCtx.currentTime when play started
     playbackStartOffset: 0, // offset in song (seconds) when play started
     songMap: null, // pre-analyzed song data
