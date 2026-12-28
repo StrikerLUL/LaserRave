@@ -101,7 +101,7 @@ export const THEME_STAGE_PRESETS = {
     nightclub: preset('nightclub', 'Club mit LED-Decke', {
         isIndoor: true, bounds: { width: 30, depth: 40, height: 8 }, hazeDensity: 0.6, screenCount: 39,
         cameraPreset: { x: 0, y: 2.8, z: 11, fov: 70 },
-        cameraZone: { minX: -10.5, maxX: 10.5, minZ: -4, maxZ: 12.5, maxY: 4, scale: 0.4, focus: { x: 0, y: 2.8, z: -20.5 } },
+        cameraZone: { minX: -10.5, maxX: 10.5, minZ: -4, maxZ: 12.5, maxY: 3.6, scale: 0.4, focus: { x: 0, y: 2.8, z: -20.5 } },
         layout: look(0.5, 1.8, 0.7, 0.2, 'dark', { starfield: false }),
     }),
     forest: preset('forest', 'Waldlichtung bei Nacht', {

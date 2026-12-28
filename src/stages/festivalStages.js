@@ -14,15 +14,15 @@ export const FESTIVAL_BUILDERS = {
         const cy = 5, n = 13;
         k.group(() => {
             for (let i = 0; i < n; i++) {
-                const a = Math.PI * (0.06 + 0.88 * i / (n - 1)), long = i % 2 ? 8 : 11.4, r = 12.6 + long / 2;
-                k.box('led', long, 1.7, 0.3, Math.cos(a) * r, cy + Math.sin(a) * r, -28.6, {
-                    rz: a, kind: 'screen', uv: [0.5 + Math.cos(a) * 0.3, Math.max(0, Math.sin(a) * 0.55), 0.5 + Math.cos(a) * 0.3 + 0.2, Math.max(0, Math.sin(a) * 0.55) + 0.25],
+                const a = Math.PI * (0.06 + 0.88 * i / (n - 1)), long = i % 2 ? 9 : 14, r = 15.4 + long / 2;
+                k.box('led', long, 2, 0.3, Math.cos(a) * r, cy + Math.sin(a) * r, -28.6, {
+                    rz: a, kind: 'screen', uv: [0.5, 0.44, 1, 0.56], edge: 'tb',
                 });
             }
         }, { join: true });
         // the ring that carries the blades, on masts
-        k.arch({ cx: 0, cy, r: 12.2, a0: 0, a1: Math.PI, n: 20 }, ([x, y], len, rz) => k.box('truss', len, 0.7, 0.7, x, y, -29.4, { rz, kind: 'truss' }));
-        for (const x of [-12.2, 12.2]) k.leg(x, -30.2, cy + 0.2, 0, { size: 0.7 });
+        k.arch({ cx: 0, cy, r: 15, a0: 0, a1: Math.PI, n: 20 }, ([x, y], len, rz) => k.box('truss', len, 0.7, 0.7, x, y, -29.4, { rz, kind: 'truss' }));
+        for (const x of [-15, 15]) k.leg(x, -30.2, cy + 0.2, 0, { size: 0.7 });
         for (const s of [-1, 1]) {
             // LED steps down to the sides
             [[25.4, 14.5], [31.4, 11], [37.4, 7.5]].forEach(([x, h], i) => {
@@ -33,23 +33,23 @@ export const FESTIVAL_BUILDERS = {
             // towers for the sound left and right of the crowd
             k.group(() => { k.leg(s * 47, -9, 13, 0, { size: 1.6 }); k.box('dark', 4, 0.5, 3, s * 47, 13.26, -9); });
         }
-        k.goal(-20.4, 20.4, 18.4, -21.6);
-        k.goal(-20.4, 20.4, 15.8, -15.8);
-        k.goal(-20.4, 20.4, 13.2, -10);
+        k.goal(-20.4, 20.4, 16.4, -21.6);
+        k.goal(-20.4, 20.4, 14.4, -15.8);
+        k.goal(-20.4, 20.4, 12.4, -10);
         const w = k.wings(23, 43, 10, -14.6);
-        k.lasersOn([[-20, 18.4, -21.6], [20, 18.4, -21.6]]);
-        k.lasersOn([[-20, 15.8, -15.8], [20, 15.8, -15.8]]);
-        k.lasersOn([[-20, 13.2, -10], [20, 13.2, -10]]);
+        k.lasersOn([[-20, 16.4, -21.6], [20, 16.4, -21.6]]);
+        k.lasersOn([[-20, 14.4, -15.8], [20, 14.4, -15.8]]);
+        k.lasersOn([[-20, 12.4, -10], [20, 12.4, -10]]);
         k.lasersOn(...w);
-        k.headsUnder([[-19.4, 18.4, -21.6], [19.4, 18.4, -21.6]]);
-        k.headsUnder([[-19.4, 15.8, -15.8], [19.4, 15.8, -15.8]]);
-        k.headsUnder([[-19.4, 13.2, -10], [19.4, 13.2, -10]]);
+        k.headsUnder([[-19.4, 16.4, -21.6], [19.4, 16.4, -21.6]]);
+        k.headsUnder([[-19.4, 14.4, -15.8], [19.4, 14.4, -15.8]]);
+        k.headsUnder([[-19.4, 12.4, -10], [19.4, 12.4, -10]]);
         k.headsUnder([[-42, 10, -14.6], [-24, 10, -14.6]], [[24, 10, -14.6], [42, 10, -14.6]]);
-        k.goal(-17, 17, 11.2, -7.6);
-        k.barsUnder(span(8, -14.4, 14.4), 11.2, -7.6, 2);
-        k.blindersUnder(both([8.23, 12.34]), 11.2, -7.6, 1.6, 1);
-        k.goal(-20.4, 20.4, 17.4, -12.8);
-        k.kineticUnder(span(18, -17, 17).map(x => ({ x, z: -12.8 })), 17.15, { travel: 1.2 });
+        k.goal(-17, 17, 10.4, -7.6);
+        k.barsUnder(span(8, -14.4, 14.4), 10.4, -7.6, 2);
+        k.blindersUnder(both([8.23, 12.34]), 10.4, -7.6, 1.6, 1);
+        k.goal(-20.4, 20.4, 15.8, -12.8);
+        k.kineticUnder(span(18, -17, 17).map(x => ({ x, z: -12.8 })), 15.55, { travel: 0.9 });
         k.booth(1.4, -15.6, { w: 7 });
         k.uplightRow(10, -18.4, 18.4, 1.4, -22.6, 26);
         k.tubesAt(both([4.6, 6.4, 8.2, 10, 11.8]).map(x => [x, -19.4]), 1.4);
@@ -123,10 +123,10 @@ export const FESTIVAL_BUILDERS = {
             k.headsUnder([[-11, y, z], [11, y, z]]);
         }
         const hang = (y, z) => { k.truss([-11.4, y, z], [11.4, y, z]); for (const s of [-1, 1]) k.cyl('cable', 0.04, H - y - 0.27, s * 6, y + 0.26, z, { seg: 6 }); };
-        hang(6, -16.9);
-        k.barsUnder(span(7, -9.6, 9.6), 6, -16.9, 2);
-        hang(6.2, -14.4);
-        k.kineticUnder(span(16, -10.5, 10.5).map(x => ({ x, z: -14.4 })), 5.95, { travel: 0.5, r: 0.26 });
+        hang(6, -17.4);
+        k.barsUnder(span(7, -9.6, 9.6), 6, -17.4, 2);
+        hang(6.2, -16.4);
+        k.kineticUnder(span(16, -10.5, 10.5).map(x => ({ x, z: -16.4 })), 5.95, { travel: 0.5, r: 0.26 });
         // bar with bottles of light along the right wall
         k.group(() => {
             k.boxOn('wood', 1, 1.15, 13, 13.9 - 0.4, 0, -8.6);
@@ -149,9 +149,9 @@ export const FESTIVAL_BUILDERS = {
             const R = 7.6, n = 12;
             for (let i = 0; i < n; i++) {
                 const y = -R + (i + 0.5) * 2 * R / n, w = 2 * Math.sqrt(R * R - y * y);
-                k.screen(w, 2 * R / n, 0, 10.4 + y, -26.6, { uv: [0.5 - w / 34, i / n, 0.5 + w / 34, (i + 1) / n], edge: 'lr' });
+                k.screen(w, 2 * R / n, 0, 19.6 + y, -26.6, { uv: [0.5 - w / 34, i / n, 0.5 + w / 34, (i + 1) / n], edge: 'lr' });
             }
-            for (const x of [-4, 0, 4]) k.leg(x, -27.1, 14, 0, { mat: 'wood' });
+            for (const x of [-4, 0, 4]) k.leg(x, -27.1, 24, 0, { mat: 'wood' });
         });
         // LED leaves left and right of the moon
         for (const s of [-1, 1]) [[11.4, 8.2, 0.24], [15.2, 6.6, 0.42]].forEach(([x, h, tilt], i) => k.group(() => {
@@ -179,21 +179,21 @@ export const FESTIVAL_BUILDERS = {
             const a = Math.PI * (1.02 + 0.96 * i / 21), r = 74 + rnd() * 16, h = 20 + rnd() * 14;
             k.cyl('leaf', h * 0.2, h, Math.cos(a) * r, 0, -4 + Math.sin(a) * r, { seg: 7, rTop: 0.2, kind: 'backdrop', noOcc: true });
         }
-        k.goal(-15.4, 15.4, 19.2, -23.2);
-        k.goal(-15.4, 15.4, 14.6, -13);
-        k.goal(-15.4, 15.4, 11.4, -8.8);
+        k.goal(-15.4, 15.4, 13.6, -23.2);
+        k.goal(-15.4, 15.4, 12.6, -13);
+        k.goal(-15.4, 15.4, 10.6, -8.8);
         const w = k.wings(18.6, 40, 8.6, -14.4);
-        k.lasersOn([[-15, 19.2, -23.2], [15, 19.2, -23.2]]);
-        k.lasersOn([[-15, 14.6, -13], [15, 14.6, -13]]);
-        k.lasersOn([[-15, 11.4, -8.8], [15, 11.4, -8.8]]);
+        k.lasersOn([[-15, 13.6, -23.2], [15, 13.6, -23.2]]);
+        k.lasersOn([[-15, 12.6, -13], [15, 12.6, -13]]);
+        k.lasersOn([[-15, 10.6, -8.8], [15, 10.6, -8.8]]);
         k.lasersOn(...w);
-        k.headsUnder([[-14.6, 19.2, -23.2], [14.6, 19.2, -23.2]]);
-        k.headsUnder([[-14.6, 14.6, -13], [14.6, 14.6, -13]]);
-        k.headsUnder([[-14.6, 11.4, -8.8], [14.6, 11.4, -8.8]]);
+        k.headsUnder([[-14.6, 13.6, -23.2], [14.6, 13.6, -23.2]]);
+        k.headsUnder([[-14.6, 12.6, -13], [14.6, 12.6, -13]]);
+        k.headsUnder([[-14.6, 10.6, -8.8], [14.6, 10.6, -8.8]]);
         k.headsUnder([[-39, 8.6, -14.4], [-19.6, 8.6, -14.4]], [[19.6, 8.6, -14.4], [39, 8.6, -14.4]]);
         // chain of lanterns over the stage
-        k.goal(-17.4, 17.4, 12.8, -10.8);
-        k.kineticUnder(span(16, -15.6, 15.6).map(x => ({ x, z: -10.8 })), 12.55, { travel: 1.4, r: 0.44 });
+        k.goal(-17.4, 17.4, 11.8, -10.8);
+        k.kineticUnder(span(16, -15.6, 15.6).map(x => ({ x, z: -10.8 })), 11.55, { travel: 1, r: 0.44 });
         k.goal(-14, 14, 8.2, -6.6);
         k.barsUnder(span(6, -10.8, 10.8), 8.2, -6.6, 2);
         k.blindersUnder(both([4.32, 8.64]), 8.2, -6.6, 1.5, 0.9);
