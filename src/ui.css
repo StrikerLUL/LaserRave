@@ -839,3 +839,12 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 #ui-container .cue-part-row select { min-width: 0; }
 #ui-container #show-templates > * { margin-bottom: 4px; }
 #ui-container .cue-select-bar .btn { flex: 1 1 auto; white-space: nowrap; }
+
+/* ── Stage editor: pyro safety list (src/PyroSafetyView.js) ─────────────── */
+#stage-builder-palette { max-height: calc(100vh - 40px); overflow-y: auto; }
+#builder-safety { margin-top: 0.7rem; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid #2fe08a66; background: #2fe08a14; font-size: 0.74rem; line-height: 1.35; }
+#builder-safety.bad { border-color: #ff3344; background: #ff334422; }
+#builder-safety .safety-title { font-weight: 700; }
+#builder-safety button { display: block; width: 100%; margin-top: 4px; padding: 3px 5px; border: 0; border-radius: 5px; background: #ff334433; color: #ffd9dc; font: inherit; text-align: left; cursor: pointer; }
+#builder-safety button:hover, #builder-safety button:focus-visible { background: #ff334466; }
+#stage-builder-palette div:has(> #btn-builder-save) { flex-wrap: wrap; }
