@@ -633,7 +633,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
         stems,
         bassMap, midMap, highMap, melodyMap, energyMap, buildUpMap,
         kickMap, snareMap, hatMap, onsetMap, riserMap,
-        vocalMap: harmony.vocalMap, key: harmony.key, chords: harmony.chords,
+        vocalMap: harmony.vocalMap, key: harmony.key, chords: harmony.chords, barChroma: harmony.barChroma || [],
         songLyrics: [],
         beats, sections, hopSec, hop, N,
         bpm: Math.round(bpmFloat * 10) / 10,

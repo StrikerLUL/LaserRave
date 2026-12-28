@@ -44,6 +44,8 @@ export const PART_MOTION = {
     intro:   { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.5, 0.7],   height: [3, -3],   push: 0.3, split: 0 },
     break:   { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.6, 0.8],   height: [0, -9],   push: 0.3, split: 3 },
     strophe: { cyc: [1 / 16, 1 / 8],  beat: 0.5,  size: [0.65, 0.85], height: [1, -4],   push: 1.2, split: 5 },
+    refrain: { cyc: [1 / 16, 1 / 4],  beat: 0.5,  size: [0.8, 0.95],  height: [-2, -8],  push: 1.5, split: 8 },
+    bridge:  { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.55, 0.75], height: [2, -5],   push: 0.4, split: 3 },
     buildup: { cyc: [1 / 16, 1 / 8],  beat: 0.5,  size: [0.8, 0.35],  height: [4, -20],  push: 1.3, split: 2 },
     drop:    { cyc: [1 / 8, 1 / 4],   beat: 1,    size: [0.85, 1],    height: [-6, -11], push: 1.7, split: 11 },
     outro:   { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.7, 0.45],  height: [-6, 3],   push: 0.2, split: 2 },
@@ -67,7 +69,7 @@ function mean(arr, hop, a, b) {
     return s / Math.max(1, f1 - f0);
 }
 
-const LABEL_TYPES = { intro: 'intro', strophe: 'strophe', break: 'break', 'build-up': 'buildup', drop: 'drop', outro: 'outro' };
+const LABEL_TYPES = { intro: 'intro', strophe: 'strophe', break: 'break', 'build-up': 'buildup', drop: 'drop', refrain: 'refrain', bridge: 'bridge', outro: 'outro' };
 /**
  * Song parts read from the notes of a generated show ("Drop 1 · Takt 13"), for
  * shows saved before the parts were stored with them. Empty if there are none.
@@ -75,7 +77,7 @@ const LABEL_TYPES = { intro: 'intro', strophe: 'strophe', break: 'break', 'build
 export function partsFromCueNotes(cues) {
     const out = [];
     for (const c of (cues || []).filter(x => x.action === 'pattern' && x.note).sort((a, b) => a.time - b.time)) {
-        const m = /^(Intro|Strophe|Break|Build-up|Drop|Outro)(?: \d+)? · Takt/.exec(c.note);
+        const m = /^(Intro|Strophe|Break|Build-up|Drop|Refrain|Bridge|Outro)(?: \d+)? · Takt/.exec(c.note);
         if (!m) continue;
         const label = c.note.split(' · ')[0];
         if (!out.length || out[out.length - 1].label !== label) out.push({ start: c.time, type: LABEL_TYPES[m[1].toLowerCase()], label });

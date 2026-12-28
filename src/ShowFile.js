@@ -36,7 +36,7 @@ export const SHOW_FILE_SUFFIX = '.laserrave-show.json';
 /** A show fits a loaded song when the lengths differ by at most this. */
 export const DURATION_TOLERANCE_SEC = 1.5;
 const CUSTOM_PREFIX = 'custom:';
-const SECTION_TYPES = ['intro', 'strophe', 'buildup', 'drop', 'break', 'outro'];
+const SECTION_TYPES = ['intro', 'strophe', 'buildup', 'drop', 'break', 'refrain', 'bridge', 'outro'];
 
 const r3 = v => Math.round(v * 1000) / 1000;
 

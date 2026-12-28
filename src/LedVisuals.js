@@ -9,7 +9,7 @@
 //    energy, bass, mid, high   0…1
 //    hit      0…1 envelope that jumps to 1 on a beat and falls off
 //    drop     true in a peak drop
-//    part     'intro' | 'strophe' | 'break' | 'buildup' | 'drop' | 'outro'
+//    part     'intro' | 'strophe' | 'refrain' | 'bridge' | 'break' | 'buildup' | 'drop' | 'outro'
 //    progress 0…1 position inside the current song part
 //    palette  ['#rrggbb', …] at least 2 colours
 //
@@ -34,6 +34,8 @@ export const AUTO_POOLS = {
     break: ['plasma', 'wellen'],
     buildup: ['tunnel'],
     drop: ['strahlen', 'kacheln', 'tunnel'],
+    refrain: ['strahlen', 'wellen', 'kacheln'],
+    bridge: ['plasma'],
     outro: ['wellen', 'plasma'],
 };
 

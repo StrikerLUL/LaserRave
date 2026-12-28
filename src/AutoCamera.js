@@ -48,6 +48,7 @@ const MOVES = {
 const REEL = {
     opener: ['totale', 'publikum', 'halbseite'],
     strophe: ['fahrt', 'diagonal', 'pult', 'regie'],
+    refrain: ['halbseite', 'kran', 'fahrt', 'regie'],
     break: ['schweben', 'seitlich', 'regie'],
     drop: ['seite', 'graben', 'kran', 'menge', 'regie'],
 };
@@ -84,7 +85,7 @@ export function planShots(parts, { downbeats = [], cues = [], style = 'normal' }
     const onBar = t => downbeats.find(d => Math.abs(d - t) < SNAP);
     const looks = [...new Set(cues.filter(isLookChange).map(c => onBar(c.time)).filter(t => t !== undefined))].sort((a, b) => a - b);
     const fireworks = cues.filter(c => c.action === 'fireworks').map(c => c.time);
-    const used = { opener: 0, strophe: 0, break: 0, drop: 0 };
+    const used = { opener: 0, strophe: 0, refrain: 0, break: 0, drop: 0 };
     let side = 1; // side of the last shot, the next one comes from the other
     const shots = [];
     const add = (start, move, p, extra = {}) => {
@@ -125,7 +126,7 @@ export function planShots(parts, { downbeats = [], cues = [], style = 'normal' }
                 add(p.start, 'abschied', p);
                 break;
             default: {
-                const reel = p.type === 'drop' || p.type === 'break' ? p.type : 'strophe';
+                const reel = p.type === 'bridge' ? 'break' : REEL[p.type] ? p.type : 'strophe';
                 const every = p.type === 'drop' ? (wild ? 2 : calm ? 8 : 4) : (calm ? 16 : 8);
                 cuts(every).forEach((t, k) => {
                     if (opensDrop && k === 0) add(t, next('opener'), p, { burst: true });

@@ -297,7 +297,7 @@ export function realismReport(m, before = null) {
         row('Links/rechts symmetrisch', 'symmetrie', pct, 'echt: hoch'),
         row('Strahlen kleben an der unteren Grenze', 'amAnschlag', pct, 'Ziel: wenig'),
         row('Genutzter Höhenbereich', 'hoehe', x => `${Math.round(x)}°`, 'mehr = Bewegung hoch/runter'),
-        ...['intro', 'break', 'strophe', 'buildup', 'drop', 'outro'].filter(k => m.tempo[k] !== undefined)
+        ...['intro', 'break', 'bridge', 'strophe', 'refrain', 'buildup', 'drop', 'outro'].filter(k => m.tempo[k] !== undefined)
             .map(k => row(`Tempo ${k} (Grad pro Beat)`, k, x => x === undefined ? '–' : x.toFixed(0), 'Drop am schnellsten, Intro am langsamsten')),
     ];
 }

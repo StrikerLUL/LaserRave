@@ -172,10 +172,10 @@ export function templateCues(map, parts, { style = 'normal', barNo = () => 0 } =
         if (p.type === 'intro') {
             if (!quiet) start({ lasers: 'alle', hit: 'takt', stagger: 2 });
             else if (layered) { add(p.start, { lasers: 'alle', reset: true }, note); layered = false; }
-        } else if (p.type === 'strophe') {
+        } else if (p.type === 'strophe' || p.type === 'refrain') {
             start({ lasers: 'aussen', hit: kick, mirror: true });
             add(p.start, { lasers: 'mitte', hit: snare, mirror: true }, note);
-        } else if (p.type === 'break') {
+        } else if (p.type === 'break' || p.type === 'bridge') {
             start({ lasers: 'alle', hit: 'beat', stagger: 1, dim: 0.85 });
         } else if (p.type === 'buildup') {
             buildupCues(p, next, { add, start: v => start(v), barNo, downbeatsIn, barSec, hat: hat === 'hat', quiet });
