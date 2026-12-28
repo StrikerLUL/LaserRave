@@ -47,6 +47,8 @@ export const EXTRAS_DEFAULTS = {
     flashGuard: false,
     autoSortSetlist: false,
     cueMarkers: true,
+    cuePreview: true,         // Laser-Vorschau im Cue-Editor (src/features/cuePreview.js)
+    laserPreset: 'standard',  // Laser-Stil je Musikrichtung (src/LaserPresets.js)
 };
 
 export function loadExtras(store) {

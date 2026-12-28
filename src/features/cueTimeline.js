@@ -8,8 +8,7 @@ import { extras, switchRow, gridOf, toggleList } from '../ExtrasUi.js';
 
 export const id = 'cue-timeline';
 
-import { CUE_LABELS as NAMES } from '../Cues.js';
-import { describeLayer } from '../LaserLayers.js';
+import { cueText } from '../CueText.js';
 
 const LETTERS = { pattern: 'M', color: 'F', blackout: 'B', strobe: 'S', drop: 'D', pyro: 'P', co2: 'C', fireworks: 'W', led: 'L', laser: 'E' };
 
@@ -52,10 +51,7 @@ export function init(host) {
             m.style.left = (c.time / d * 100) + '%';
             m.style.setProperty('--cue', CUE_MARKER_COLORS[c.action] || '#ffd400');
             m.textContent = LETTERS[c.action] || '?';
-            const extra = c.action === 'blackout' || c.action === 'strobe' ? ` · ${c.beats} Beats`
-                : c.action === 'laser' ? ` · ${describeLayer(c.value)}`
-                : (c.value != null ? ` · ${c.value}` : '');
-            m.title = `${NAMES[c.action] || c.action}${extra}\nZiehen: verschieben (Shift: ohne Raster)\nKlick: hinspringen · Rechtsklick: löschen`;
+            m.title = `${cueText(c, host.stage.getPatterns())}\nZiehen: verschieben (Shift: ohne Raster)\nKlick: hinspringen · Rechtsklick: löschen`;
             layer.appendChild(m);
         }
     }

@@ -11,6 +11,7 @@ import {
 } from '../Shortcuts.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
 import { patternLabel } from '../PatternNames.js';
+import { cueText } from '../CueText.js';
 import { LAYER_PRESETS, describeLayer } from '../LaserLayers.js';
 import { putCachedAnalysis } from '../AnalysisCache.js';
 import { showKey, extractShow, putShow } from '../ShowStore.js';
@@ -155,6 +156,12 @@ function cueFromControls(old = null) {
     : Math.max(1, Math.min(64, +cueBeatsInput.value || 4));
   return { action, value, beats };
 }
+/** The cue as the controls describe it (with id and time while one is being edited). */
+export function cueDraft() {
+  if (!cueActionSel) return { action: '', value: null, beats: null };
+  const cue = currentCue();
+  return { ...cueFromControls(cue), ...(cue ? { id: cue.id, time: cue.time } : {}) };
+}
 function applyCueEdit() {
   const cue = currentCue();
   if (!cue) { stopCueEdit(); return; }
@@ -197,13 +204,9 @@ export function renderCueList() {
   for (const c of cues) {
     const row = document.createElement('div');
     row.className = 'cue-row' + (c.id === editingCue ? ' is-editing' : '');
-    const colorName = c.action === 'color' ? (Object.entries(CUE_COLORS).find(([, h]) => String(h) === String(c.value))?.[0] || c.value) : c.value;
-    const extra = (c.action === 'blackout' || c.action === 'strobe') ? ` · ${c.beats} Beats`
-      : c.action === 'laser' ? ` · ${describeLayer(c.value)}${c.beats ? ` · ${c.beats} Beats` : ''}`
-      : (c.value != null ? ` · ${colorName}` : '');
     const txt = document.createElement('span');
     txt.style.flex = '1';
-    txt.textContent = `${formatCueTime(c.time)}  ${CUE_LABELS[c.action] || c.action}${extra}`;
+    txt.textContent = `${formatCueTime(c.time)}  ${cueText(c, appState.customPatterns)}`;
     txt.style.cursor = 'pointer';
     txt.title = 'Zum Cue springen';
     txt.addEventListener('click', () => seekTo(Math.max(0, c.time - 2)));

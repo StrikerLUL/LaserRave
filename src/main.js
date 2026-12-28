@@ -30,8 +30,9 @@ import {
 } from './app/playback.js';
 import { setupSongAnalysis } from './app/songAnalysis.js';
 import { liveInputActive, togglePlay } from './app/transport.js';
+import { activeCues } from './app/liveShow.js';
 import { setupUiBindings } from './app/uiBindings.js';
-import { fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
+import { cueDraft, fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
 import { setupBeamControls } from './app/beamControls.js';
 import {
     beatCrossing, floorLightColor, getDropTimes, liveTempo, showOverride, setupTimeline
@@ -397,6 +398,12 @@ const appHost = {
     cacheMap: () => { if (appState.songMap && appState.songMap.cacheKey) return putCachedAnalysis(appState.songMap.cacheKey, appState.songMap).catch(() => {}); },
     /** After the beat grid / drops of the current song were replaced (e.g. by a show file). */
     gridChanged: () => { beatCrossing.reset(); appState._dropTimesCache = { map: null, times: [] }; appState.waveformValid = false; },
+  },
+  cues: {
+    /** the cue as set in the editor right now: { action, value, beats, id?, time? } */
+    draft: cueDraft,
+    /** cues that play: the song's own, or its live show */
+    active: () => activeCues(appState.songMap) || [],
   },
   camera: {
     /** Audience zone of the current stage (src/CameraDirector.js getCameraBounds). */
