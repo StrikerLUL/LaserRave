@@ -17,6 +17,7 @@ import {
     applyUiLevel
 } from '../Tour.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
+import { patternLabel } from '../PatternNames.js';
 import {
     showKey, applyShow, putShow, getAllShows, buildProject, parseProject
 } from '../ShowStore.js';
@@ -210,7 +211,7 @@ export function updateUndoButtons() {
 function remotePatternList() {
   return [
     { value: 'auto', label: 'Auto' },
-    ...ALL_PATTERN_NAMES.map(k => ({ value: k, label: k })),
+    ...ALL_PATTERN_NAMES.map(k => ({ value: k, label: patternLabel(k) })),
     ...appState.customPatterns.filter(p => p.id !== '__live__').map(p => ({ value: CUSTOM_PREFIX + p.id, label: '★ ' + p.name })),
   ];
 }

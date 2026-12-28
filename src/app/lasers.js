@@ -4,6 +4,7 @@
 
 import { CFG } from '../config.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getStagePlan } from '../stages/index.js';
 import { mountHeads, mountLasers } from '../stages/StageRig.js';
 import { STAGE_PRESETS } from '../StagePresets.js';
@@ -12,6 +13,7 @@ import { loadPatterns } from '../PatternEditor.js';
 import { SHADER_PATTERN_IDS } from '../LaserPatterns.js';
 import { laserVertexShader, laserFragmentShader } from '../shaders/laserShaders.js';
 import { collectOccluderBoxes, fillOccluderUniforms, makeOccluderUniforms } from '../BeamOcclusion.js';
+import { beamThickness, coreLevel, haloLevel } from '../BeamHaze.js';
 import { appState } from './state.js';
 import {
     _col1, _white, dummy, globalGoboTexture, sectionLaserHues
@@ -406,10 +408,23 @@ export function updateShaderSectionHues() {
     });
 }
 
+/** The beam geometry of one laser: `beams` copies, each with its place in the fan in normal.z (see laserShaders.js). */
+function fanGeometry(beam, beams) {
+    const copies = Array.from({ length: beams }, (_, i) => {
+        const g = beam.clone();
+        const n = g.attributes.normal;
+        for (let v = 0; v < n.count; v++) n.setZ(v, beams > 1 ? i / (beams - 1) - 0.5 : 0);
+        return g;
+    });
+    return copies.length === 1 ? copies[0] : mergeGeometries(copies);
+}
+
+let builtBeams = 1;
 /** Setup Instanced Meshes for Lasers */
 function setupLaserIM(count) {
+    const beams = Math.max(1, Math.min(5, Math.round(CFG.beamsPerLaser) || 1));
     if (appState.laserBodyIM) {
-        if (appState.laserBodyIM.count >= count) {
+        if (appState.laserBodyIM.count >= count && beams === builtBeams) {
             appState.laserBodyIM.count = count;
             appState.laserCoreIM.count = count;
             appState.laserTubeIM.count = count;
@@ -436,21 +451,22 @@ function setupLaserIM(count) {
     appState.laserBodyIM = new THREE.InstancedMesh(bodyGeo,
         getSharedMat('laserBody', () => new THREE.MeshStandardMaterial({ color: 0x1a1a2e, metalness: 0.95, roughness: 0.15 })), count);
 
-    // Beams (CLONED geometries to avoid attribute pollution!)
+    // Beams (own copies: they carry per-instance attributes)
+    builtBeams = beams;
     const beamLen = 65;
-    const coreGeo = getSharedGeo('laserCore', () => {
+    const coreGeo = fanGeometry(getSharedGeo('laserCore', () => {
         const g = new THREE.CylinderGeometry(0.12, 0.12, beamLen, 8, 1, true);
         g.translate(0, beamLen / 2, 0);
         g.rotateX(Math.PI / 2);
         return g;
-    }).clone();
+    }), beams);
 
-    const tubeGeo = getSharedGeo('laserTube', () => {
+    const tubeGeo = fanGeometry(getSharedGeo('laserTube', () => {
         const g = new THREE.CylinderGeometry(0.22, 0.0, beamLen, 8, 1, true);
         g.translate(0, beamLen / 2, 0);
         g.rotateX(Math.PI / 2);
         return g;
-    }).clone();
+    }), beams);
 
     if (!laserCoreMaterial) {
         laserCoreMaterial = new THREE.ShaderMaterial({
@@ -458,7 +474,7 @@ function setupLaserIM(count) {
                 THREE.UniformsLib['common'],
                 THREE.UniformsLib['fog'],
                 laserUniforms,
-                { uOpacityMultiplier: { value: (0.6 + CFG.hazeDensity * 0.4) * BEAM_HDR_SCALE } }
+                { uOpacityMultiplier: { value: 1 }, uHalo: { value: 0 } }
             ]),
             vertexShader: laserVertexShader,
             fragmentShader: laserFragmentShader,
@@ -467,8 +483,6 @@ function setupLaserIM(count) {
             depthWrite: false,
             side: THREE.DoubleSide
         });
-    } else {
-        laserCoreMaterial.uniforms.uOpacityMultiplier.value = (0.6 + CFG.hazeDensity * 0.4) * BEAM_HDR_SCALE;
     }
 
     if (!laserTubeMaterial) {
@@ -477,7 +491,7 @@ function setupLaserIM(count) {
                 THREE.UniformsLib['common'],
                 THREE.UniformsLib['fog'],
                 laserUniforms,
-                { uOpacityMultiplier: { value: (0.3 + CFG.hazeDensity * 0.35) * BEAM_HDR_SCALE } }
+                { uOpacityMultiplier: { value: 1 }, uHalo: { value: 1 } }
             ]),
             vertexShader: laserVertexShader,
             fragmentShader: laserFragmentShader,
@@ -486,9 +500,8 @@ function setupLaserIM(count) {
             depthWrite: false,
             side: THREE.DoubleSide
         });
-    } else {
-        laserTubeMaterial.uniforms.uOpacityMultiplier.value = (0.3 + CFG.hazeDensity * 0.35) * BEAM_HDR_SCALE;
     }
+    applyBeamHaze(true);
 
     appState.laserCoreIM = new THREE.InstancedMesh(coreGeo, laserCoreMaterial, count);
     appState.laserTubeIM = new THREE.InstancedMesh(tubeGeo, laserTubeMaterial, count);
@@ -501,6 +514,19 @@ function setupLaserIM(count) {
 
     setupShaderAttributes(appState.laserCoreIM, count);
     setupShaderAttributes(appState.laserTubeIM, count);
+}
+
+/** Haze in the air right now: the slider "Nebel" plus what the weather brings (src/WeatherMood.js). */
+export const hazeNow = () => Math.min(1, CFG.hazeDensity + (CFG.hazeDensity > 0 ? appState.weatherHaze : 0));
+
+/** Brings "Nebel" and "Strahldicke" to the beams. Checked every frame, so every way to change them works. */
+export function applyBeamHaze(force = false) {
+    const haze = hazeNow();
+    if (!force && laserUniforms.uHaze.value === haze && laserUniforms.uThickness.value === beamThickness(CFG.thickness)) return;
+    laserUniforms.uHaze.value = haze;
+    laserUniforms.uThickness.value = beamThickness(CFG.thickness);
+    if (laserCoreMaterial) laserCoreMaterial.uniforms.uOpacityMultiplier.value = coreLevel(haze) * BEAM_HDR_SCALE;
+    if (laserTubeMaterial) laserTubeMaterial.uniforms.uOpacityMultiplier.value = haloLevel(haze) * BEAM_HDR_SCALE;
 }
 
 // ─── Formation Presets ────────────────────────────────────────────────────────
@@ -640,6 +666,10 @@ export function setupLasers() {
         uLaserCount: { value: 180 },
         uKfPan: { value: 0 },
         uKfTilt: { value: 0 },
+        uThickness: { value: 1 },    // Strahldicke
+        uFan: { value: 0 },          // Strahl-Fächer (Strahlen pro Laser > 1)
+        uHaze: { value: 0.5 },       // Nebel, see BeamHaze.js
+        uFogClouds: { value: 1 },
         ...makeOccluderUniforms(),
     };
     // Custom patterns (pattern editor): aim + gate per laser, written into aMapped

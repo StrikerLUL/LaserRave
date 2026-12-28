@@ -31,6 +31,7 @@ import {
 } from './playback.js';
 import { getCurrentSection, getSongFrame, livePatternDecider, videoCtx } from './songAnalysis.js';
 import { liveInputActive } from './transport.js';
+import { activeCues } from './liveShow.js';
 import {
     autoSyncLyrics, drawViz, userLaserWriterText, vizCanvas, vizCtx
 } from './uiBindings.js';
@@ -154,10 +155,11 @@ function animateFrame() {
   if (!hasGrid) beatCrossing.reset();
 
   // ── Cue list (per song, programmed in the Studio tab) ───────────
-  if (hasGrid && appState.songMap.cues && appState.songMap.cues.length) {
+  const cues = hasGrid ? activeCues(appState.songMap) : null; // own cues, or the live show
+  if (cues && cues.length) {
     const beatSec = 60 / (appState.songMap.bpm || 120);
-    appState.cueState = cueStateAt(appState.songMap.cues, syncT, beatSec);
-    for (const c of cuesCrossed(appState.songMap.cues, appState.lastCueT, syncT)) {
+    appState.cueState = cueStateAt(cues, syncT, beatSec);
+    for (const c of cuesCrossed(cues, appState.lastCueT, syncT)) {
       if (c.action === 'drop') { appState.manualDropUntil = showNow() + beatSec * 8000; beatState.flashDecay = 1.0; }
       else features.call('cueFired', c); // (pyro, CO₂ and fireworks cues: src/EffectTimeline.js)
     }
@@ -262,7 +264,6 @@ function animateFrame() {
   // phase is carried over so nothing jumps. Before, the phase was multiplied
   // by energy/bass/kick every frame, which pushed the motion off the beat.
   const rawBeatPhase = getBeatPhase();
-  const bpmBeatPhase = rawBeatPhase; // plain grid phase (crowd bounce etc.)
   const phaseDelta = rawBeatPhase - appState.lastRawBeatPhase;
   appState.lastRawBeatPhase = rawBeatPhase;
   const wantedRate = quantizeMotionRate(pickMotionRate(energy, isPeakDrop, buildUp) * CFG.speed * secSpeed);
@@ -328,8 +329,6 @@ function animateFrame() {
         updateInstancedMovingHeads(appState.t, tAnim, energy, vocals, drums, kick, isPeakDrop, isSilent, buildUp, section);
     }
 
-    // ── Live Crowd Update (Boiler Room Silhouettes) ───────────────
-  updateLiveCrowd({ energy, buildUp, bpmBeatPhase });
     // ── Light cue: one state for every non-laser light ───────────
     // Same song part, beat grid, drum hits, blackout and colour as the lasers,
     // so floor lights, LED bars, blinders and moving heads play together.
@@ -345,6 +344,9 @@ function animateFrame() {
         hue: overrideHue, time: appState.t,
     });
 
+    // ── Crowd: moves with the same song part and beat (src/CrowdMotion.js) ──
+  updateLiveCrowd({ syncT });
+
     features.call('lightFrame', appState.lightCue, { dt: appState.frameDelta, isPeakDrop, section, playing: appState.playing, offline: appState.isOfflineRendering });
 
     // ── Floor lights (uplights + pixel tubes) ─────────────────────
@@ -357,6 +359,7 @@ function animateFrame() {
 
     // ── Physics & Collision Spot Updates ─────────────────
   updateParticlesAndScene({ bass, kick, energy, mid, high, isPeakDrop });
+    features.call('lampsReady');
 
   renderFrameOutput();
 }

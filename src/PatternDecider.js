@@ -7,7 +7,7 @@
 export const DROP_POOL = ['scatter', 'strobe', 'random-hits', 'kick-snap', 'shutter', 'cascade', 'crown'];
 
 /** Drop looks without random jumps, for "Wie echte Laser" (same idea as ShowGenerator.POOLS). */
-export const REAL_DROP_POOL = ['kick-snap', 'xcross', 'crown', 'supernova', 'scissors', 'mirror-sweep', 'quasar-spin'];
+export const REAL_DROP_POOL = ['kick-snap', 'xcross', 'crown', 'supernova', 'scissors', 'mirror-sweep', 'quasar-spin', 'grid', 'cone'];
 /** Looks a real rig cannot play: random jumps per beam, flicker, double bounce. */
 export const UNREAL = new Set(['scatter', 'random-hits', 'starburst', 'sparkle', 'rain', 'heartbeat']);
 
@@ -139,7 +139,8 @@ export function decidePattern(st, inp) {
     wanted = 'cybertron-scan';
 
   } else if (theme === 'cosmic' && playing && !isSilent) {
-    wanted = 'scatter';
+    // scatter = random jumps per beam, which no real rig can do
+    wanted = realistic ? (secAlt === 0 ? 'quasar-spin' : 'tube') : 'scatter';
   } else if (theme === 'eclipse' && playing && !isSilent) {
     wanted = 'eclipse';
   } else if (theme === 'supernova' && playing && !isSilent) {
@@ -180,7 +181,7 @@ export function decidePattern(st, inp) {
   } else if (vocal > 0.65 && energy < 0.75) {
     // ── SINGING  ───────────────────────────────────────────────────────
     // Calm, flowing patterns while the voice carries the song
-    wanted = energy > 0.45 ? pick(['wave', 'mirror-sweep', 'helix', 'wave-gate']) : pick(['sine', 'figure8', 'mirror-sweep']);
+    wanted = energy > 0.45 ? pick(['wave', 'mirror-sweep', 'wave-carpet', 'helix', 'wave-gate']) : pick(['sine', 'figure8', 'mirror-sweep']);
 
   } else if (energy < 0.12) {
     // ── NEAR-SILENCE / BREAKDOWN  ──────────────────────────────────────
@@ -224,7 +225,7 @@ export function decidePattern(st, inp) {
 
     } else if (midDom) {
       // Mid-dominant without clear melody → tunnel (hypnotic, mid-range)
-      wanted = pick(['tunnel', 'figure8', 'spiral-out', 'ladder']);
+      wanted = pick(['tunnel', 'figure8', 'cone', 'spiral-out', 'ladder']);
 
     } else {
       // Mixed / ambiguous → fall back to section baseline (offline analysis)

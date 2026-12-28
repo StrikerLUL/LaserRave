@@ -16,12 +16,12 @@ import { sanitizeCues } from './Cues.js';
 // ── App modules (src/app/) ───────────────────────────────────────────────────
 import { appState } from './app/state.js';
 import {
-    camera, controls, midiManager, refreshCameraZone, renderer, scene, setupScene
+    camera, controls, midiManager, rainEnabled, refreshCameraZone, renderer, scene, setRainState, setupScene
 } from './app/scene.js';
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
 import { allowAutoPyro, cancelPyro, firePyro, pyroSoundOf, setPyroByUser, setupPyro, stopPyro } from './app/pyro.js';
-import { crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
-import { crowdInstances, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
+import { activeBeams, crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
+import { crowdInstances, floorRig, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
 import { setupAtmosphere } from './app/atmosphere.js';
 import { fireCo2, fireConfetti, stopStageEffects } from './app/stageEffects.js';
 import {
@@ -30,8 +30,9 @@ import {
 } from './app/playback.js';
 import { setupSongAnalysis } from './app/songAnalysis.js';
 import { liveInputActive, togglePlay } from './app/transport.js';
+import { activeCues } from './app/liveShow.js';
 import { setupUiBindings } from './app/uiBindings.js';
-import { fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
+import { applyGridEdit, cueDraft, fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
 import { setupBeamControls } from './app/beamControls.js';
 import {
     beatCrossing, floorLightColor, getDropTimes, liveTempo, showOverride, setupTimeline
@@ -347,6 +348,15 @@ const appHost = {
   offline: () => appState.isOfflineRendering, // a video is being exported
   lights: { ambient: ambientLight, sun: sunLight },
   crowd: () => crowdObjects,
+  weather: {
+    /** rain on/off (also starts and stops its sound) */
+    rain: on => { if (on !== rainEnabled) setRainState(on); },
+    raining: () => rainEnabled,
+    /** haze the weather adds to the slider "Nebel", 0..1 */
+    haze: v => { appState.weatherHaze = v; },
+  },
+  /** every lamp that shines right now: [{pos, dir, color, isLaser, level?}] (lasers, moving heads, uplights) */
+  lamps: () => (floorRig ? activeBeams.concat(floorRig.lamps()) : activeBeams),
   lasers: {
     setVisible: v => { for (const im of [appState.laserCoreIM, appState.laserTubeIM, appState.laserSpotsIM]) if (im) im.visible = !!v; },
   },
@@ -395,10 +405,20 @@ const appHost = {
     saveMap: () => saveCues(),
     /** Stores the current song map (incl. lyrics) in the analysis cache. */
     cacheMap: () => { if (appState.songMap && appState.songMap.cacheKey) return putCachedAnalysis(appState.songMap.cacheKey, appState.songMap).catch(() => {}); },
+    /** Change the beat grid (fn edits song.map().beats); saves it and redraws the timeline. */
+    editGrid: fn => applyGridEdit(fn),
     /** After the beat grid / drops of the current song were replaced (e.g. by a show file). */
     gridChanged: () => { beatCrossing.reset(); appState._dropTimesCache = { map: null, times: [] }; appState.waveformValid = false; },
   },
+  cues: {
+    /** the cue as set in the editor right now: { action, value, beats, id?, time? } */
+    draft: cueDraft,
+    /** cues that play: the song's own, or its live show */
+    active: () => activeCues(appState.songMap) || [],
+  },
   camera: {
+    /** where the picture is taken from (do not change it) */
+    position: () => camera.position,
     /** Audience zone of the current stage (src/CameraDirector.js getCameraBounds). */
     bounds: () => { if (!appState.camBounds) refreshCameraZone(); return appState.camBounds; },
     get: () => {
@@ -407,6 +427,8 @@ const appHost = {
       const target = controls.enabled ? controls.target.clone() : camera.position.clone().addScaledVector(dir, 10);
       return { pos: camera.position.toArray(), target: target.toArray(), fov: camera.fov };
     },
+    /** back to the camera the user turns with the mouse */
+    free: () => { controls.enabled = true; camera.fov = 60; camera.updateProjectionMatrix(); },
     apply: (pos, target, fov) => {
       camera.position.fromArray(pos);
       controls.target.fromArray(target);

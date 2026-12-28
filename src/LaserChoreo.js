@@ -44,6 +44,8 @@ export const PART_MOTION = {
     intro:   { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.5, 0.7],   height: [3, -3],   push: 0.3, split: 0 },
     break:   { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.6, 0.8],   height: [0, -9],   push: 0.3, split: 3 },
     strophe: { cyc: [1 / 16, 1 / 8],  beat: 0.5,  size: [0.65, 0.85], height: [1, -4],   push: 1.2, split: 5 },
+    refrain: { cyc: [1 / 16, 1 / 4],  beat: 0.5,  size: [0.8, 0.95],  height: [-2, -8],  push: 1.5, split: 8 },
+    bridge:  { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.55, 0.75], height: [2, -5],   push: 0.4, split: 3 },
     buildup: { cyc: [1 / 16, 1 / 8],  beat: 0.5,  size: [0.8, 0.35],  height: [4, -20],  push: 1.3, split: 2 },
     drop:    { cyc: [1 / 8, 1 / 4],   beat: 1,    size: [0.85, 1],    height: [-6, -11], push: 1.7, split: 11 },
     outro:   { cyc: [1 / 32, 1 / 16], beat: 0.25, size: [0.7, 0.45],  height: [-6, 3],   push: 0.2, split: 2 },
@@ -67,7 +69,7 @@ function mean(arr, hop, a, b) {
     return s / Math.max(1, f1 - f0);
 }
 
-const LABEL_TYPES = { intro: 'intro', strophe: 'strophe', break: 'break', 'build-up': 'buildup', drop: 'drop', outro: 'outro' };
+const LABEL_TYPES = { intro: 'intro', strophe: 'strophe', break: 'break', 'build-up': 'buildup', drop: 'drop', refrain: 'refrain', bridge: 'bridge', outro: 'outro' };
 /**
  * Song parts read from the notes of a generated show ("Drop 1 · Takt 13"), for
  * shows saved before the parts were stored with them. Empty if there are none.
@@ -75,7 +77,7 @@ const LABEL_TYPES = { intro: 'intro', strophe: 'strophe', break: 'break', 'build
 export function partsFromCueNotes(cues) {
     const out = [];
     for (const c of (cues || []).filter(x => x.action === 'pattern' && x.note).sort((a, b) => a.time - b.time)) {
-        const m = /^(Intro|Strophe|Break|Build-up|Drop|Outro)(?: \d+)? · Takt/.exec(c.note);
+        const m = /^(Intro|Strophe|Break|Build-up|Drop|Refrain|Bridge|Outro)(?: \d+)? · Takt/.exec(c.note);
         if (!m) continue;
         const label = c.note.split(' · ')[0];
         if (!out.length || out[out.length - 1].label !== label) out.push({ start: c.time, type: LABEL_TYPES[m[1].toLowerCase()], label });
@@ -83,13 +85,17 @@ export function partsFromCueNotes(cues) {
     return out.length >= 3 ? out : [];
 }
 
+/** Song map → parts of its live show (src/LiveShow.js), set while that one plays. */
+export const liveParts = new WeakMap();
+
 /**
  * Song parts for the motion: the show's own parts when it has them (they say
- * where the drops really are), else the analysis' sections.
+ * where the drops really are), else the live show's, else the analysis' sections.
  */
 export function choreoParts(map) {
     let src = Array.isArray(map.showParts) ? map.showParts : [];
     if (!src.length) src = partsFromCueNotes(map.cues);
+    if (!src.length) src = liveParts.get(map) || [];
     if (!src.length) src = map.sections || [];
     const parts = src
         .map(s => ({ start: s.startTime ?? s.start, end: s.endTime ?? s.end, type: PART_MOTION[s.type] ? s.type : 'strophe' }))
@@ -155,8 +161,9 @@ export function motionPlan(map) {
     const parts = map.showParts || map.sections;
     // drops can be moved inside the same sections array (ShowStore.placeDrops)
     const sig = (parts || []).reduce((s, p) => s + (p.startTime ?? p.start ?? 0) * 3 + (p.type || '').length, 0);
-    if (!e || e.beats !== map.beats || e.parts !== parts || e.cues !== map.cues || e.sig !== sig) {
-        e = { beats: map.beats, cues: map.cues, parts, sig, plan: buildMotionPlan(map) };
+    const live = liveParts.get(map);
+    if (!e || e.live !== live || e.beats !== map.beats || e.parts !== parts || e.cues !== map.cues || e.sig !== sig) {
+        e = { beats: map.beats, cues: map.cues, parts, sig, live, plan: buildMotionPlan(map) };
         _plans.set(map, e);
     }
     return e.plan;
@@ -292,8 +299,21 @@ const _free = { seg: null, type: 'strophe', flip: false, glideBeats: 1 };
  * Motion without a song plan (live input, idle): the running phase as it is,
  * with the same height and size rules.
  */
-export function freeMotion(mb, beat, { isPeakDrop = false, energy = 0.5, buildUp = 0 } = {}) {
+export function freeMotion(mb, beat, { isPeakDrop = false, energy = 0.5, buildUp = 0, part = null } = {}) {
     const e = clamp01(energy);
+    const prof = part && PART_MOTION[part.type];
+    if (prof) { // live input with a known part (LivePart in src/LiveShow.js)
+        _free.type = part.type; _free.seg = part.seg;
+        _free.mb = mb; _free.beat = beat * prof.beat; _free.beats = 0;
+        _free.cycLo = prof.cyc[0]; _free.cycHi = prof.cyc[1];
+        const x = smooth(part.since / 16);
+        _free.size = lerp(prof.size[0], prof.size[1], x) * (0.75 + 0.25 * e);
+        _free.height = lerp(prof.height[0], prof.height[1], x) * DEG;
+        _free.push = prof.push; _free.split = prof.split * DEG;
+        _free.glideBeats = part.type === 'drop' ? 0.5 : 2;
+        return _free;
+    }
+    _free.seg = null; _free.glideBeats = 1;
     _free.type = isPeakDrop ? 'drop' : 'strophe';
     _free.mb = mb; _free.beat = beat; _free.beats = 0;
     _free.cycLo = 1 / 16; _free.cycHi = 1 / 4;

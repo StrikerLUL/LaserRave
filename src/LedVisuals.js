@@ -9,13 +9,16 @@
 //    energy, bass, mid, high   0…1
 //    hit      0…1 envelope that jumps to 1 on a beat and falls off
 //    drop     true in a peak drop
-//    part     'intro' | 'strophe' | 'break' | 'buildup' | 'drop' | 'outro'
+//    part     'intro' | 'strophe' | 'refrain' | 'bridge' | 'break' | 'buildup' | 'drop' | 'outro'
 //    progress 0…1 position inside the current song part
 //    palette  ['#rrggbb', …] at least 2 colours
+//    media    own picture or video for „eigene“ {el, kind, width, height}, see LedMedia.js
 //
 //  "auto" picks a visual per song part and changes it every 8 bars.
 //  UI glue: src/features/ledVisuals.js
 // ═══════════════════════════════════════════════════════════════════════
+
+import { drawMedia } from './LedMedia.js';
 
 export const VISUALS = {
     auto: 'Automatisch (wechselt mit dem Song)',
@@ -25,6 +28,7 @@ export const VISUALS = {
     kacheln: 'Kacheln',
     plasma: 'Plasma',
     klassisch: 'Klassisch (Balken + Ring)',
+    eigene: 'Eigene Bilder & Videos',
 };
 
 /** Visuals "auto" chooses from, per song part. */
@@ -34,6 +38,8 @@ export const AUTO_POOLS = {
     break: ['plasma', 'wellen'],
     buildup: ['tunnel'],
     drop: ['strahlen', 'kacheln', 'tunnel'],
+    refrain: ['strahlen', 'wellen', 'kacheln'],
+    bridge: ['plasma'],
     outro: ['wellen', 'plasma'],
 };
 
@@ -247,7 +253,12 @@ function plasma(ctx, w, h, s, scratch) {
     ctx.drawImage(scratch, 0, 0, w, h);
 }
 
-const DRAW = { tunnel, wellen, strahlen, kacheln, plasma };
+/** Own pictures; without a file (e.g. a show from someone else) the plasma. */
+function own(ctx, w, h, s, scratch) {
+    if (s.media) drawMedia(ctx, w, h, s.media, s); else plasma(ctx, w, h, s, scratch);
+}
+
+const DRAW = { tunnel, wellen, strahlen, kacheln, plasma, eigene: own };
 
 /**
  * Draws one frame of `name`. Returns false for "klassisch" (or an unknown

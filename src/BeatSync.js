@@ -280,9 +280,9 @@ export class LiveTempoTracker {
         this.write = 0; this.filled = 0; this.acc = 0;
         this.time = 0; this.prevKick = 0; this.prevHat = 0;
         this.bpm = 0; this.period = 0.5; this.phase = 0; this.confident = false;
-        this.sinceEstimate = 0; this.bpmHistory = [];
+        this.sinceEstimate = 0; this.bpmHistory = []; this.locked = false; this.doubt = 0;
         this.lastBeatIndex = Math.floor(this.phase);
-        this.barScores = new Float32Array(4); this.downbeatOffset = 0; this.barMeasure = null; this.pendingOnset = 0;
+        this.barScores = new Float32Array(4); this.downbeatOffset = 0; this.barMeasure = null; this.pendingOnset = 0; this.noKick = 0;
         this.energySlow = 0; this.energyLong = 0; this.quietTime = 0; this.dropCooldown = 0;
     }
     _push(onset, bass) {
@@ -326,28 +326,46 @@ export class LiveTempoTracker {
         if (this.bpmHistory.length > 5) this.bpmHistory.shift();
         const sorted = [...this.bpmHistory].sort((a, b) => a - b);
         const bpm = sorted[sorted.length >> 1];
-        // Phase: where in the period the onsets line up best
-        const P = 60 / bpm * this.rate;
-        let bestPh = 0, bestPs = -1;
-        for (let ph = 0; ph < P; ph += 1) {
-            let s = 0;
-            for (let pos = n - 1 - ph; pos >= 0; pos -= P) s += series[Math.round(pos)] || 0;
-            if (s > bestPs) { bestPs = s; bestPh = ph; }
+        this._lock(series, bpm);
+    }
+    /** Fits a steady pulse (tempo and phase together) to the last seconds and steers the running beat to it. */
+    _lock(series, bpm) {
+        const n = series.length, cur = this.phase - Math.floor(this.phase);
+        // a hit may sit a little beside the pulse
+        const soft = new Float32Array(n);
+        for (let i = 0; i < n; i++) soft[i] = Math.sqrt(series[i]) + 0.6 * Math.sqrt(Math.max(series[i - 1] || 0, series[i + 1] || 0)) + 0.25 * Math.sqrt(Math.max(series[i - 2] || 0, series[i + 2] || 0));
+        const fit = (from, to, step) => {
+            let best = { s: -1 };
+            for (let b = from; b <= to; b += step) {
+                const P = 60 / b * this.rate, steer = this.locked && Math.abs(b / this.bpm - 1) < 0.03;
+                for (let ph = 0; ph < P; ph += 1) {
+                    let s = 0, w = 1, sum = 0;
+                    for (let pos = n - 1 - ph; pos >= 0; pos -= P) { s += w * soft[Math.round(pos)]; sum += w; w *= 0.95; }
+                    s /= sum;
+                    // between a beat and its off-beat the running count decides
+                    if (steer) s *= 1 + 0.12 * Math.cos(2 * Math.PI * (ph / P - cur));
+                    if (s > best.s) best = { s, bpm: b, ph: ph / P };
+                }
+            }
+            return best;
+        };
+        let f = fit(bpm * 0.985, bpm * 1.015, bpm * 0.0015);
+        if (this.locked) {
+            // the tempo found so far stays until another one fits clearly better for a while
+            const keep = fit(this.bpm * 0.992, this.bpm * 1.008, this.bpm * 0.001);
+            if (Math.abs(bpm / this.bpm - 1) < 0.015 || f.s < keep.s * 1.12) { this.doubt = Math.max(0, this.doubt - 1); f = keep; }
+            else if (++this.doubt < 4) f = keep;
+            else { this.doubt = 0; this.locked = false; }
         }
-        // newest sample is "now"; the last beat was bestPh samples ago
-        // Tempo from the estimate unless it barely changed: then keep the
-        // PLL-tuned period, which is finer than the estimate's resolution.
-        if (!this.bpm || Math.abs(bpm - this.bpm) > 1) { this.bpm = bpm; this.period = 60 / bpm; }
-        if (this.confident) {
-            // phase error in beats, wrapped to [-0.5, 0.5)
-            let err = (bestPh / P) - (this.phase - Math.floor(this.phase));
-            err -= Math.round(err);
+        if (!this.bpm || !this.locked) { this.bpm = f.bpm; this.period = 60 / f.bpm; }
+        if (!this.confident) return;
+        let err = f.ph - cur;
+        err -= Math.round(err);
+        if (this.locked) {
             this.phase += err * 0.5; // PLL: pull half-way each estimate
-            // second-order loop: steady phase errors tune the tempo
-            const beatsPerEstimate = 1 / this.period;
-            this.period /= 1 + Math.max(-0.02, Math.min(0.02, err * 0.2 / Math.max(1, beatsPerEstimate)));
-            this.bpm = 60 / this.period;
-        }
+            this.bpm += (f.bpm - this.bpm) * 0.25;
+            this.period = 60 / this.bpm;
+        } else { this.phase += err; this.locked = true; this.doubt = 0; }
     }
     /**
      * @param {number} kick   kick band level 0..1
@@ -397,6 +415,18 @@ export class LiveTempoTracker {
         }
         res.beatInBar = ((idx - this.downbeatOffset) % 4 + 4) % 4;
         res.phase = this.phase;
+
+        // The kick comes back on a "1" after two bars or more without it
+        if (kick < 0.3) this.noKick += dt;
+        else if (kick > 0.5) {
+            if (this.noKick > this.period * 7 && this.confident) {
+                const back = ((Math.round(this.phase) % 4) + 4) % 4;
+                for (let k = 0; k < 4; k++) this.barScores[k] *= 0.5;
+                this.barScores[back] += 12;
+                this.downbeatOffset = back;
+            }
+            this.noKick = 0;
+        }
 
         // Drop: after ≥ 2 bars of quiet low end the energy jumps back up
         const a = 1 - Math.exp(-dt / 0.6), b = 1 - Math.exp(-dt / 12);

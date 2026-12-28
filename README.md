@@ -33,11 +33,13 @@ Videos and photos of the simulator in action are on TikTok:
 | Feature | Description |
 |---|---|
 | 🎵 **Full Song Analysis** | Uploaded tracks are analysed offline with AI stem separation — bass, drums, melody and vocals each drive different visual elements. A fast FFT-only mode is available when you don't want to wait. |
-| 🧠 **Musical Structure Detection** | The analyser labels the song structure — intro, verse, build-up, drop, outro — and each section triggers its own lighting choreography. |
+| 🧠 **Musical Structure Detection** | The analyser labels the song structure — intro, verse, chorus, bridge, build-up, drop, break, outro — and each section triggers its own lighting choreography. |
 | ⚡ **Peak Drop Chaos** | When the bass drops, the lasers go wide and erratic, strobes flicker and the CO₂ jets fire on the beat. |
 | 🤖 **Live Pattern Engine** | A pattern decider picks from 14+ choreographies (fan, wave, scatter, tunnel, strobe, salvo, zigzag, chase, sparkle…) from the real-time audio signal. |
 | 🥁 **Manual BPM Tap** | Tap the beat by hand when the automatic detection disagrees with you. |
 | 🥁 **Drum & Bass Tempo** | DnB found at half tempo (87 instead of 174 BPM) is doubled automatically when the off-beats or the snare give it away; a button next to the BPM takes it back. |
+| 🧲 **Beat-Raster per Klick** | „Raster ✎“ in the timeline: click a beat onto the kick, pin it, and the grid between the pins follows. Songs that change their tempo get their own grid per stretch. |
+| 📝 **Songtext-Effekte** | Words of the lyrics fire effects (flames, fireworks, CO₂ …) at the moment they are sung. |
 | 🎤 **Live Input** | Microphone / line-in or the sound of another browser tab drive the show live (beat tracking, drops). |
 
 ### Stage & Fixtures
@@ -45,7 +47,7 @@ Videos and photos of the simulator in action are on TikTok:
 | Feature | Description |
 |---|---|
 | 🏗️ **Custom Stage Builder** | Top-down orthographic editor with a 0.5 m snapping grid. Place trusses, screens, lasers, moving heads, CO₂ jets and up-lights, then compile the layout into a live show. Saved to `localStorage`. |
-| 🏟️ **17 stages** | Open-air festival, Berghain bunker, arena in the round, basement club; LED stages (curved wall, tunnel, cube, columns, pyramid); castle, LED arches, claw, UFO, warehouse, cathedral, beach, rooftop. Every stage is a list of solid parts plus mount points for the lights (`src/stages/`); `npm test` checks that nothing sticks in anything else, whatever formation or number of lights is set. |
+| 🏟️ **21 stages** | Open-air festival, festival mainstage, concert hall, night club with an LED ceiling, forest clearing, Berghain bunker, arena in the round, basement club; LED stages (curved wall, tunnel, cube, columns, pyramid); castle, LED arches, claw, UFO, warehouse, cathedral, beach, rooftop. Every stage is a list of solid parts plus mount points for the lights (`src/stages/`); `npm test` checks that nothing sticks in anything else, whatever formation or number of lights is set. |
 | 💡 **Instanced Laser Fixtures** | Front, twin, side, surround, corner, aerial and dancefloor formations with zone-aware choreography. Beams stop at trusses, screens and the floor and fade out softly into the haze. |
 | 🔦 **Instanced Moving Heads** | Spring-physics pan/tilt with an ADSR envelope and gobo textures. |
 | 🌑 **Real-Time Shadows** | A pool of shadow-casting spotlights is re-aimed each frame at the brightest active heads, so structures block light instead of glowing through it. Resolution scales down automatically when the frame rate drops. |
@@ -54,8 +56,11 @@ Videos and photos of the simulator in action are on TikTok:
 | 📱 **Handylichter & Jubel** | In calm parts people hold up phones and lighters; on a drop the crowd cheers (synthesised, quiet under the music, own volume). |
 | 🎆 **Feuerwerk & Sonnenuntergang** | On open-air stages the set starts at dusk and gets darker song by song until night (or a fixed time of day); fireworks go up at the strongest drop of each song, at the end of the playlist or by button. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
+| ⚠️ **Pyro-Sicherheitsabstand** | The stage editor draws the safety distance around flames and CO₂ jets and warns when people, trusses or screens are too close (a planning help, not a permit). |
 | 🌫️ **Haze & CO₂ Jets** | Volumetric haze plus cryo-jet bursts that fire on drops. |
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
+| ⛈️ **Wetter & Tageszeit** | Clear, clouds, fog, rain, thunderstorm (lightning on the drop) or snow over the open-air stages; dusk, sunset, evening, night with a moon, dawn. |
+| 💡 **Lichthöfe** | A soft glow around every lamp that flares up when it shines into the camera. |
 | 🕺 **Live Crowd** | Animated festival crowd that jumps and raises hands in time with the BPM and song sections. Drawn as two instanced meshes (two draw calls for the whole crowd), lit by the stage lights and casting/receiving shadows. |
 | 👥 **Volumetric Crowd Lighting** | When a beam sweeps over a crowd member they light up in that beam's exact colour; overlapping beams blend (red + blue = magenta) and fade out on a glow trail. |
 | 🎧 **Procedural DJ Avatar** | Low-poly rig at the booth — head nod on the BPM, arms working the mixer on bass/mid, shoulder bounce on the kick, fist pump on the drop. |
@@ -66,6 +71,7 @@ Videos and photos of the simulator in action are on TikTok:
 |---|---|
 | 🎬 **TV Mode / Auto-Camera** | Cinematic cuts and orbit sweeps synced to beats and section changes. |
 | 🎮 **VJ Camera Drone** | Free-flight first-person camera with inertia, aerodynamic banking and spring-damped bass rumble on every kick. |
+| 🔢 **Kamera-Presets** | Keys 1–7: Totale, Publikum, Bühnenrand, Drohne, Graben, Kran, DJ-Sicht; 0 = free. They fit themselves to each stage. |
 | 👤 **Audience POV** | Eye-level camera (1.75 m) attached to a crowd member, with beat-synced head bob, kick shake, and a hop to a new person every fourth beat. Portrait 9:16 supported. |
 | 📸 **Photo Mode** | Freezes the show and audio, gives you a free-look camera with FOV/roll/depth-of-field, six creative filters (Raw, VHS, Film, Analog, Neon, Hologram) and a high-resolution PNG export. |
 | 🎹 **Web MIDI** | Connect a Launchpad, APC40 or any controller. Default CC and note mappings plus an interactive MIDI Learn dialog, persisted to `localStorage`. |
@@ -73,6 +79,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 🎨 **Colour Themes & Video Sync** | Dynamic, RGB, Cyberpunk, Warm, Matrix and more. Upload a background video and the lasers and screens mirror its colours. |
 | 📹 **Video Recording** | Capture the show as MP4 (or WebM, depending on the browser) straight from the browser at up to 35 Mbps. |
 | 🎬 **Video-Export** | Renders the show frame by frame, independent of how fast the computer is: 4K or Full HD landscape, or 9:16 portrait for TikTok / Reels / Shorts, as MP4 or WebM, the whole song or only the drop (30 seconds with the build-up). Fireworks and pyro are in the video, and it can be cancelled. |
+| ⏩ **Schnelle Vorschau** | Renders a small video first (a few seconds of every song part) and plays it in the app, before the long 4K export starts. |
 | 🕹️ **TikTok Mode** | Jumps to the highest-energy drop and formats the capture for 9:16, with optional muted export to avoid Content-ID matches. |
 | 📱 **Offline PWA** | Installable web app with a service worker: network-first navigation, cache-first hashed assets, and an offline fallback. |
 | 🌐 **Multiplayer** | Host or join a room over PeerJS to share a session. |
@@ -83,9 +90,12 @@ Videos and photos of the simulator in action are on TikTok:
 | ⇅ **Setlist sortieren** | Sorts the playlist after the current song by tempo and key (Camelot wheel); optional automatic re-sort. Every song shows its BPM and key. |
 | 📺 **LED-Wand: Titel & Countdown** | The LED walls show the song name when a song starts and count the last 8 beats down to each drop. |
 | 🖼️ **LED-Wand-Bilder** | The LED walls show moving pictures in the lasers' colours, in time with the beat: tunnel, waves, rays, tiles, plasma. „Automatisch“ picks one per song part (a tunnel that speeds up in the build-up, rays and tiles in the drop) and changes every 8 bars; „Klassisch“ keeps the old bars and ring. Select „LED-Wand-Bild“ in „Nebel & Leinwände“. |
+| 🏷️ **Eigene Bilder, Videos, Logo** | Own pictures and videos on the LED walls, and a logo in a corner that pulses on the beat. Stays on your computer. |
 | ✨ **Show automatisch erstellen** | Studio → Cues: one click writes a whole show for the loaded song (patterns and colours per part, strobe + blackout before each drop), style Ruhig / Normal / Wild and genre Techno / House / Hardstyle / Drum & Bass / Pop (or guessed from the tempo). Optional: effect cues (pyro and CO₂ on the drops, fireworks at the strongest drop, LED-wall picture per part) and a camera path (push-in in the build-up, cuts in the drop) for live and the video export. Click again for another draft, „Rückgängig“ brings back the cues from before. „Ganze Playlist programmieren“ does every song of the playlist in one go. |
 | 🎯 **Effekt-Cues** | Besides pattern / colour / blackout / strobe / drop, cues can fire pyro, CO₂ jets and fireworks and switch the LED-wall picture (cue list and timeline markers P, C, W, L). |
 | 📋 **Cues in der Timeline** | Cues appear as coloured markers on the waveform: drag to move (snaps to the beat, Shift = free), click to jump, right-click to delete. In the cue list ✎ changes a cue (time, effect, value), ↶ ↷ or Ctrl+Z undo. |
+| 🧩 **Cue-Blöcke & Vorlagen** | Select several cues (Shift / Ctrl), copy, paste and move them as a block, or save a whole show as a template for other songs. |
+| 👁️ **Laser-Vorschau & Presets** | A small moving preview of the look you are about to place; ready-made laser looks per genre. |
 | 🎨 **Übersichtliche Seitenleiste** | Every area has its own colour and icon, a jump bar under the search leads to each area, and on/off settings are real switches (also new: „Laser an“, „Nebel an“, „Leinwände an“). |
 | 💾 **Autosave** | The session (stage look, custom stage, studio laser settings, unsaved stage-builder draft, loaded songs and position) is saved every few seconds; after a crash or reload a bar offers to restore it. |
 | ↶ **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` (and ↶ ↷ buttons) in the stage builder and the pattern editor. |

@@ -40,6 +40,7 @@
 //  for that many beats. Global blackout / strobe cues still win.
 // ═══════════════════════════════════════════════════════════════════════
 
+import { patternLabel } from './PatternNames.js';
 import { CUE_COLORS } from './Cues.js';
 import { stemLevel, stemPitch } from './Stems.js';
 import { glide } from './LaserPhysics.js';
@@ -465,7 +466,7 @@ export function describeLayer(v) {
     if (!v || typeof v !== 'object') return '?';
     const bits = [String(Array.isArray(v.lasers) ? v.lasers.join(',') : v.lasers)];
     if (v.reset) bits.push('zurück');
-    if (v.pattern) bits.push(v.pattern);
+    if (v.pattern) bits.push(patternLabel(v.pattern));
     if (v.color !== undefined && v.color !== 'auto') {
         const name = typeof v.color === 'number' ? (Object.entries(CUE_COLORS).find(([, h]) => h === v.color)?.[0] || v.color) : v.color;
         bits.push(String(name));

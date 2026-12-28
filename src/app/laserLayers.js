@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { appState } from './state.js';
 import { laserObjects } from './lasers.js';
 import { getSyncTime } from './playback.js';
+import { activeCues } from './liveShow.js';
 import { getBeatInfo } from '../BeatSync.js';
 import { parseGroup, resolveGroup, laserLayersAt, layerGate, layerHsl, fitCtx, restoreCtx, layerShift, layerAim, poseRank } from '../LaserLayers.js';
 import { laserPatternPose, laserPatternOpacity } from '../LaserPatterns.js';
@@ -48,11 +49,12 @@ export function rigRanks() {
  */
 export function frameLayers(drumHits) {
     const map = appState.songMap;
-    if (!appState.playing || !map || !Array.isArray(map.cues) || !map.cues.length) return null;
+    const cues = appState.playing && map ? activeCues(map) : null;
+    if (!cues || !cues.length) return null;
     const count = laserObjects.length;
     const t = getSyncTime();
     const beatSec = 60 / (map.bpm || 120);
-    const st = laserLayersAt(map.cues, t, beatSec, count, rigPositions(), _rigKey);
+    const st = laserLayersAt(cues, t, beatSec, count, rigPositions(), _rigKey);
     if (!st || !st.active) return null;
     const info = Array.isArray(map.beats) && map.beats.length > 1 ? getBeatInfo(map.beats, t) : null;
     _meter.t = t; _meter.beatSec = beatSec; _meter.hits = drumHits; _meter.stems = map.stems || null;

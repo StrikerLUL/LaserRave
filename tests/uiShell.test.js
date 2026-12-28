@@ -16,6 +16,13 @@ test('matchesQuery needs every word, ignores umlaut spelling', () => {
     assert.ok(matchesQuery('anything', '   '));
 });
 
+test('search finds a setting by another word for it', () => {
+    assert.ok(matchesQuery('Nebeldichte', 'rauch'));
+    assert.ok(matchesQuery('Video-Export', 'aufnahme mp4'));
+    assert.ok(matchesQuery('Tasten belegen', 'Shortcut'));
+    assert.ok(!matchesQuery('Nebeldichte', 'kamera'));
+});
+
 test('sliderPercent clamps and guards bad ranges', () => {
     assert.equal(sliderPercent(0, 100, 25), 25);
     assert.equal(sliderPercent(-300, 300, 0), 50);

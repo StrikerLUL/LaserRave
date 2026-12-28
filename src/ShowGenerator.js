@@ -15,6 +15,8 @@ import { laserLayerCues } from './ShowLaserLayers.js';
 import { CUE_COLORS } from './Cues.js';
 import { GENRES } from './ShowGenres.js';
 import { barLevels, nearestBar } from './DropDetect.js';
+import { tidyParts } from './PartCleanup.js';
+import { refineForm } from './SongForm.js';
 
 /**
  * Pattern pools per part type; every name must exist in ALL_PATTERN_NAMES.
@@ -25,21 +27,24 @@ import { barLevels, nearestBar } from './DropDetect.js';
  */
 export const POOLS = {
     intro: ['aurora-flow', 'ocean-wave', 'liquid', 'glacier', 'sine'],
-    strophe: ['fan', 'sidesweep', 'wave', 'mirror-sweep', 'helix', 'dna', 'cascade', 'figure8', 'pingpong'],
-    break: ['liquid', 'aurora-flow', 'wave', 'sine', 'eclipse', 'helix'],
-    buildup: ['ladder', 'spiral-out', 'tunnel', 'chase-fast', 'vortex', 'shutter'],
-    drop: ['kick-snap', 'supernova', 'xcross', 'crown', 'scissors', 'salvo', 'quasar-spin', 'tunnel', 'mirror-sweep', 'bounce'],
+    strophe: ['fan', 'sidesweep', 'wave', 'mirror-sweep', 'helix', 'dna', 'cascade', 'figure8', 'pingpong', 'cone'],
+    break: ['liquid', 'aurora-flow', 'wave-carpet', 'wave', 'sine', 'eclipse', 'helix'],
+    buildup: ['ladder', 'spiral-out', 'tunnel', 'tube', 'chase-fast', 'vortex', 'shutter'],
+    drop: ['kick-snap', 'supernova', 'xcross', 'crown', 'scissors', 'salvo', 'quasar-spin', 'tunnel', 'mirror-sweep', 'bounce', 'grid', 'cone'],
+    refrain: ['fan', 'crown', 'mirror-sweep', 'wave', 'helix', 'quasar-spin', 'supernova', 'wave-carpet', 'tube'],
+    bridge: ['wave-carpet', 'eclipse', 'liquid', 'dna', 'glacier', 'sine'],
     outro: ['aurora-flow', 'glacier', 'eclipse', 'ocean-wave'],
 };
 
 /** Bars between look changes inside one part. */
-const CHANGE_BARS = { intro: 16, strophe: 8, break: 8, buildup: 8, drop: 8, outro: 16 };
+const CHANGE_BARS = { intro: 16, strophe: 8, break: 8, buildup: 8, drop: 8, refrain: 8, bridge: 16, outro: 16 };
 
 const COOL = ['blau', 'cyan', 'lila'];
 const WARM = ['pink', 'rot', 'orange', 'gelb', 'grün'];
 export const STYLES = ['ruhig', 'normal', 'wild'];
 
-const LABELS = { intro: 'Intro', strophe: 'Strophe', break: 'Break', buildup: 'Build-up', drop: 'Drop', outro: 'Outro' };
+/** German names of the song parts. */
+export const PART_LABELS = { intro: 'Intro', strophe: 'Strophe', break: 'Break', buildup: 'Build-up', drop: 'Drop', refrain: 'Refrain', bridge: 'Bridge', outro: 'Outro' };
 
 function mulberry32(a) {
     return () => {
@@ -170,15 +175,15 @@ export function songParts(map, override = null) {
     // stray short build-ups that lead nowhere join the part after them
     for (let i = parts.length - 2; i >= 0; i--) {
         const p = parts[i], n = parts[i + 1];
-        if (p.type === 'buildup' && !n.isDropStart && (n.start - p.start) < 4 * 4 * 60 / (map.bpm || 120) - 1e-3) {
+        if (p.type === 'buildup' && !p.breath && !n.isDropStart && (n.start - p.start) < 4 * 4 * 60 / (map.bpm || 120) - 1e-3) {
             n.start = p.start; parts.splice(i, 1);
-        }
+        } else if (p.type === 'buildup' && !p.breath && !n.isDropStart && (n.start - p.start) > 6 * 4 * 60 / (map.bpm || 120)) p.type = 'strophe'; // long and leading nowhere: a verse that grows
     }
     // drop starts onto the bar where the music really hits
     const downbeats = downbeatTimes(map), table = barTable(map);
     for (let i = 1; i < parts.length; i++) {
         const p = parts[i];
-        if (!p.isDropStart) continue;
+        if (!p.isDropStart || parts[i - 1].breath) continue;
         const bar = barAt(downbeats, p.start);
         const nb = refineDropStart(table, bar);
         if (nb !== bar) {
@@ -186,7 +191,15 @@ export function songParts(map, override = null) {
             if (t > parts[i - 1].start + 1e-3 && (i + 1 >= parts.length || t < parts[i + 1].start - 1e-3)) p.start = t;
         }
     }
-    return finishParts(map, parts);
+    return finishParts(map, tidy(map, parts, downbeats));
+}
+
+/** Borders onto the 4 / 8 bar count, no scraps of 1–3 bars (src/PartCleanup.js), then chorus and bridge (src/SongForm.js). */
+function tidy(map, parts, downbeats) {
+    if (downbeats.length < 12) return parts;
+    const inBars = parts.map((p, i) => ({ ...p, bar: i === 0 ? 0 : Math.max(0, barAt(downbeats, p.start + 0.05) - 1) }));
+    const out = refineForm(map, tidyParts(inBars, downbeats.length, barLevels(map)), downbeats);
+    return out.map((p, i) => ({ ...p, start: i === 0 ? 0 : downbeats[p.bar] }));
 }
 
 function partsFromSpec(map, spec) {
@@ -231,10 +244,14 @@ function autoParts(map) {
         const start = parts.length ? snap(s.startTime) : 0;
         let type = s.type || 'strophe';
         const prev = parts[parts.length - 1];
+        // kick and bass stop for a bar or two and come back: kept as it is
+        if (prev && (s.breath || prev.breath)) { parts.push({ start, type, isDropStart: !!s.isDropStart, breath: !!s.breath, energy: s.avgEnergy || 0 }); continue; }
         if (type === 'strophe' && parts.some(p => p.type === 'drop') && isQuiet(levels, s, prev)) type = 'break';
-        if (prev && start - prev.start < barSec * 2) {
-            // too short to be its own part: a drop start wins, otherwise merge
-            if (s.isDropStart) { prev.type = 'drop'; prev.isDropStart = true; }
+        if (prev && start - prev.start < barSec * 1.9 && !(s.isDropStart && prev.type === 'buildup')) {
+            // Too short to be its own part: merge. A drop start wins and keeps its
+            // own time (it used to move to the start of the short part, bars early).
+            if (s.isDropStart && prev.type !== 'drop') Object.assign(prev, { type: 'drop', isDropStart: true, start: parts.length > 1 ? start : prev.start });
+            else if (s.isDropStart) prev.isDropStart = true;
             continue;
         }
         if (prev && prev.type === type && !s.isDropStart) continue; // same look continues
@@ -259,7 +276,7 @@ function finishParts(map, parts) {
     });
     for (const p of parts) {
         const many = counts[p.type] > 1 && p.type !== 'intro' && p.type !== 'outro';
-        p.label = many ? `${LABELS[p.type]} ${p.n}` : LABELS[p.type];
+        p.label = many ? `${PART_LABELS[p.type]} ${p.n}` : PART_LABELS[p.type];
         p.bars = Math.max(1, Math.round((p.end - p.start) / barSec));
         p.bar = Math.max(1, barAt(downbeats, p.start + 1e-3));
     }
@@ -273,9 +290,10 @@ function finishParts(map, parts) {
  * @param {'ruhig'|'normal'|'wild'} [opts.style]
  * @param {number} [opts.seed]   change for a different draft of the same song
  * @param {boolean} [opts.lasers] also write "laser" cues (groups of lasers on kick / snare / …)
+ * @param {number} [opts.changeScale] bars between looks × this (0.5 = twice as often)
  * @returns {{cues: object[], parts: object[]}}
  */
-export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null, lasers = false } = {}) {
+export function generateShow(map, { style = 'normal', seed = null, parts: override = null, genre = null, lasers = false, changeScale = 1 } = {}) {
     // genre (src/ShowGenres.js): own patterns, change rate, colours, strobe length; null = the old mix
     const g = (genre && GENRES[genre]) || null;
     const pools = g ? { ...POOLS, ...g.pools } : POOLS;
@@ -301,12 +319,12 @@ export function generateShow(map, { style = 'normal', seed = null, parts: overri
     let warmIdx = 0, coolIdx = 0;
     parts.forEach((p, pi) => {
         const next = parts[pi + 1];
-        const every = changeBars[p.type] * (style === 'ruhig' ? 2 : 1);
+        const every = Math.max(2, changeBars[p.type] * (style === 'ruhig' ? 2 : 1) * changeScale);
         const bars = downbeatsIn(p.start, p.end);
         const note = `${p.label} · Takt ${barNo(p.start)}`;
         // colour of the part
         let pal, idx;
-        if (p.type === 'intro' || p.type === 'outro' || p.type === 'break') { pal = coolPal; idx = coolIdx++; }
+        if (p.type === 'intro' || p.type === 'outro' || p.type === 'break' || p.type === 'bridge') { pal = coolPal; idx = coolIdx++; }
         else if (p.type === 'buildup') { pal = ['gelb', 'orange']; idx = p.n; }
         else { pal = warmPal; idx = warmIdx++; }
         add(p.start, 'color', hue(pal[idx % pal.length]), { note });

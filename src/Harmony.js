@@ -182,11 +182,14 @@ export function analyzeHarmony(mono, sr, beats, N, hopSec, cd = null) {
 
     // ── One chord per bar ───────────────────────────────────────────
     const chords = [];
+    const barChroma = []; // per bar: which notes sound (loudest = 1); src/SongForm.js compares parts with it
     const downbeats = beats.filter(b => b.isDownbeat);
     for (let i = 0; i < downbeats.length; i++) {
         const t0 = downbeats[i].time;
         const t1 = i + 1 < downbeats.length ? downbeats[i + 1].time : t0 + 2;
         const acc = chromaBetween(cd, sr, t0, t1);
+        let top = 0; if (acc) for (let k = 0; k < 12; k++) top = Math.max(top, acc[k]);
+        barChroma.push(top > 1e-6 ? Array.from(acc, x => Math.round(x / top * 100) / 100) : null);
         if (!acc) continue;
         let energy = 0; for (let k = 0; k < 12; k++) energy += acc[k];
         if (energy <= 1e-6) continue;
@@ -218,7 +221,7 @@ export function analyzeHarmony(mono, sr, beats, N, hopSec, cd = null) {
     const floor = sorted[Math.floor(N * 0.3)] || 0;
     for (let i = 0; i < N; i++) vocalMap[i] = ref > floor ? Math.min(1, Math.max(0, (sm[i] - floor) / (ref - floor))) : 0;
 
-    return { key, chords, vocalMap };
+    return { key, chords, vocalMap, barChroma };
 }
 
 /** Last chord at time t (binary search), or null. */

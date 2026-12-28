@@ -34,20 +34,20 @@
         <button class="palette-btn" data-type="screen">📺 Leinwand</button>
         <button class="palette-btn" data-type="laser">⚡ Laser</button>
         <button class="palette-btn" data-type="movinghead">💡 Moving Head</button>
-        <button class="palette-btn" data-type="co2">💨 CO2 Jet</button>
+        <button class="palette-btn" data-type="co2">💨 CO₂-Düse</button>
         <button class="palette-btn" data-type="flame">🔥 Flamme</button>
-        <button class="palette-btn" data-type="uplight">🎇 Uplight</button>
+        <button class="palette-btn" data-type="uplight">🎇 Bodenlicht</button>
       </div>
       <!-- Selected Fixture Inspector -->
       <div id="builder-inspector" style="display:none; margin-bottom: 0.8rem; background: rgba(0,0,0,0.4); padding: 0.5rem; border-radius: 6px;">
-        <div style="font-size: 0.75rem; color: #00ffcc; font-weight: bold; margin-bottom: 4px;">Fixture: <span id="builder-inspect-id">none</span></div>
+        <div style="font-size: 0.75rem; color: #00ffcc; font-weight: bold; margin-bottom: 4px;">Gerät: <span id="builder-inspect-id">keins</span></div>
         <div style="display: flex; gap: 4px; align-items: center; margin-bottom: 4px; font-size: 0.75rem;">
           <span>Höhe (Y):</span>
           <input type="range" id="builder-height" min="0" max="25" step="0.5" value="0" style="flex:1;">
           <span id="builder-height-val">0.0m</span>
         </div>
         <div style="display: flex; gap: 4px; align-items: center; margin-bottom: 4px; font-size: 0.75rem;">
-          <span>Rotate:</span>
+          <span>Drehen:</span>
           <button class="tl-btn" id="btn-builder-rot-15" style="padding: 2px 4px; font-size: 0.7rem;">+15°</button>
           <button class="tl-btn" id="btn-builder-rot-45" style="padding: 2px 4px; font-size: 0.7rem;">+45°</button>
           <button class="tl-btn" id="btn-builder-rot-90" style="padding: 2px 4px; font-size: 0.7rem;">+90°</button>
@@ -55,16 +55,16 @@
         <button id="btn-builder-delete-fixture" class="tl-btn btn-danger" style="width: 100%; font-size: 0.75rem; padding: 3px;">🗑️ Gerät löschen</button>
       </div>
       <!-- Template Selection -->
-      <div style="font-size: 0.75rem; color: #aaa; margin-bottom: 3px;">Templates:</div>
+      <div style="font-size: 0.75rem; color: #aaa; margin-bottom: 3px;">Vorlagen:</div>
       <div style="display: flex; gap: 4px; margin-bottom: 0.6rem;">
         <button id="btn-template-festival" class="tl-btn" style="flex: 1; font-size: 0.7rem;">🏟️ Festival</button>
-        <button id="btn-template-club" class="tl-btn" style="flex: 1; font-size: 0.7rem;">⬛ Small Club</button>
+        <button id="btn-template-club" class="tl-btn" style="flex: 1; font-size: 0.7rem;">⬛ Kleiner Club</button>
       </div>
       <!-- Action Buttons -->
       <div style="display: flex; gap: 4px; margin-bottom: 0.6rem;">
         <button id="btn-builder-save" class="tl-btn" style="flex: 1; font-size: 0.75rem; color: #00ffcc;">💾 Speichern</button>
         <button id="btn-builder-load" class="tl-btn" style="flex: 1; font-size: 0.75rem;">📂 Laden</button>
-        <button id="btn-builder-clear" class="tl-btn btn-danger" style="flex: 1; font-size: 0.75rem;">🗑️ Clear</button>
+        <button id="btn-builder-clear" class="tl-btn btn-danger" style="flex: 1; font-size: 0.75rem;">🗑️ Leeren</button>
       </div>
       <button id="btn-builder-launch" class="tl-btn" style="width: 100%; background: linear-gradient(90deg, #00ffcc, #ff00ff); color: #000; font-weight: 800; padding: 0.6rem; cursor: pointer;">
         ▶ Live-Show starten
@@ -170,7 +170,7 @@
           </div>
           <div class="control-group">
             <label>Laser-Breite</label>
-            <input type="range" id="param-spread" min="0.1" max="3" step="0.1" value="1.5">
+            <input type="range" id="param-spread" min="0.1" max="3" step="0.1" value="1.2">
           </div>
           <div class="control-group">
             <label>Strahldicke</label>
@@ -178,7 +178,7 @@
           </div>
           <div class="control-group">
             <label>Neigung (Winkel)</label>
-            <input type="range" id="param-tilt" min="-90" max="90" step="1" value="20">
+            <input type="range" id="param-tilt" min="-90" max="90" step="1" value="30">
           </div>
           <div class="control-group">
             <label>Farbthema</label>
@@ -306,6 +306,10 @@
               <option value="cathedral">Kathedrale (innen)</option>
               <option value="beach">Strand-Bühne (Palmen + Meer)</option>
               <option value="rooftop">Hochhausdach mit Kran</option>
+              <option value="festival">Festival-Mainstage mit LED-Sonne (88 m)</option>
+              <option value="concerthall">Konzerthalle mit Rängen (innen)</option>
+              <option value="nightclub">Club mit LED-Decke (innen)</option>
+              <option value="forest">Waldlichtung bei Nacht (LED-Mond)</option>
               <option value="custom">Eigener Aufbau (Bühnen-Editor)</option>
             </select>
           </div>
@@ -340,11 +344,11 @@
             <input type="range" id="param-mh-count" min="4" max="240" step="4" value="120">
           </div>
           <div class="control-group">
-            <label>Strahlen pro Laser <span class="val" id="val-beams">1</span></label>
+            <label title="Mehr als 1: jeder Laser macht einen Fächer aus mehreren Strahlen. Die Strahlen teilen sich die Helligkeit.">Strahlen pro Laser <span class="val" id="val-beams">1</span></label>
             <input type="range" id="param-beams" min="1" max="5" step="1" value="1">
           </div>
           <div class="control-group">
-            <label>Strahl-Fächer <span class="val" id="val-spread-angle">16°</span></label>
+            <label title="Breite des Fächers. Wirkt ab 2 Strahlen pro Laser.">Strahl-Fächer <span class="val" id="val-spread-angle">16°</span></label>
             <input type="range" id="param-beam-spread" min="5" max="60" step="5" value="16">
           </div>
           <div class="control-group">
@@ -406,8 +410,8 @@
         <div class="controls-section-label">Nebel &amp; Leinwände</div>
         <div class="controls-grid">
           <div class="control-group">
-            <label>Nebel <span class="val" id="val-haze">50%</span></label>
-            <input type="range" id="param-haze" min="0" max="100" step="5" value="50">
+            <label>Nebel <span class="val" id="val-haze">65%</span></label>
+            <input type="range" id="param-haze" min="0" max="100" step="5" value="65">
           </div>
           <div class="control-group">
             <label>Leinwand-Helligkeit <span class="val" id="val-screen-bright">100%</span></label>
@@ -549,6 +553,7 @@
             <label class="toggle" title="Der Ton der Flammen und des Feuerwerks kommt mit ins Video, so laut wie bei „Lautstärke“ eingestellt">
               <input type="checkbox" id="param-export-fx" checked> Flammen und Feuerwerk hören
             </label>
+            <button id="btn-render-preview" class="btn" disabled title="Rechnet erst ein kleines Video zum Anschauen, bevor der lange Export startet. Vom ganzen Song sind es ein paar Sekunden aus jedem Teil.">Schnelle Vorschau</button>
             <p id="export-note" class="hint" role="status" hidden></p>
           </div>
           <div class="toggle-list">
@@ -803,7 +808,7 @@
             <button id="btn-mp-join" class="btn">Raum beitreten</button>
           </div>
           <input type="text" id="input-mp-room" placeholder="Raum-ID zum Beitreten…" style="display: none;">
-          <div id="mp-status">Offline</div>
+          <div id="mp-status">Nicht verbunden</div>
         </div>
       </div>
     </div>
@@ -852,6 +857,7 @@
              <button class="tl-btn" id="btn-grid-half" title="Halbes Tempo">÷2</button>
              <button class="tl-btn" id="btn-grid-double" title="Doppeltes Tempo">×2</button>
              <button class="tl-btn" id="btn-tempo-hint" style="display:none; border-color:#ffb84d; color:#ffb84d;" title="Die Schläge zwischen den Beats sind fast so stark wie auf den Beats. Typisch für Drum &amp; Bass, das halb so schnell erkannt wurde. Klicken verdoppelt das Tempo.">87 BPM → 174?</button>
+             <button class="tl-btn" id="btn-grid-editor" aria-expanded="false" title="Beat-Raster per Klick korrigieren: anklicken, wo ein Schlag wirklich sitzt">Raster ✎</button>
              <button class="tl-btn" id="btn-grid-drop" title="Abschnitt unter dem Abspielkopf als Drop markieren / entfernen">Drop ±</button>
            </span>
            <span id="tl-bpm" style="margin-left: 1rem;">— BPM</span>
@@ -884,7 +890,7 @@
         <div class="photo-modal-body">
           <div class="photo-preview-wrapper">
             <canvas id="photo-preview-canvas"></canvas>
-            <div class="photo-watermark">LASERRAVE // 3D STAGE LAB</div>
+            <div class="photo-watermark">LASERRAVE</div>
           </div>
 
           <div class="photo-sidebar">

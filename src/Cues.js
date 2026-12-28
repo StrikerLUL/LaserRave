@@ -72,7 +72,7 @@ export function updateCue(cues, id, patch) {
 export function formatCueTime(t, digits = 1) {
     const unit = 10 ** digits, r = Math.round(Math.max(0, +t || 0) * unit) / unit;
     const m = Math.floor(r / 60);
-    return `${m}:${(r - m * 60).toFixed(digits).padStart(digits + 3, '0')}`;
+    return `${m}:${(r - m * 60).toFixed(digits).padStart(digits ? digits + 3 : 2, '0')}`;
 }
 
 /** Seconds from "1:23.4", "1:23,4" or "83.4"; null when it is no time. */

@@ -28,8 +28,8 @@ export const GENRE_LABELS = {
 export const GENRES = {
     techno: {
         pools: {
-            strophe: ['chase', 'sidesweep', 'mirror-sweep', 'pingpong', 'cascade', 'zigzag', 'cybertron-scan'],
-            drop: ['kick-snap', 'scissors', 'xcross', 'salvo', 'shutter', 'crown', 'tunnel'],
+            strophe: ['chase', 'sidesweep', 'mirror-sweep', 'pingpong', 'cascade', 'zigzag', 'cybertron-scan', 'grid'],
+            drop: ['kick-snap', 'scissors', 'grid', 'xcross', 'salvo', 'shutter', 'crown', 'tube'],
         },
         changeBars: { strophe: 16, drop: 16 },
         cool: ['blau', 'cyan', 'lila'], warm: ['rot', 'lila', 'blau', 'cyan'],
@@ -39,8 +39,8 @@ export const GENRES = {
     },
     house: {
         pools: {
-            strophe: ['wave', 'fan', 'helix', 'figure8', 'dna', 'ocean-wave'],
-            drop: ['crown', 'mirror-sweep', 'fan', 'quasar-spin', 'supernova', 'bounce'],
+            strophe: ['wave', 'fan', 'helix', 'figure8', 'cone', 'dna', 'ocean-wave'],
+            drop: ['crown', 'mirror-sweep', 'cone', 'fan', 'quasar-spin', 'supernova', 'bounce'],
         },
         cool: ['lila', 'blau', 'pink'], warm: ['pink', 'orange', 'gelb', 'lila'],
         strobeBeats: [3, 3],
@@ -72,8 +72,8 @@ export const GENRES = {
     pop: {
         pools: {
             intro: ['ocean-wave', 'aurora-flow', 'sine', 'glacier'],
-            strophe: ['wave', 'fan', 'sine', 'ocean-wave', 'figure8', 'liquid'],
-            drop: ['fan', 'crown', 'mirror-sweep', 'helix', 'quasar-spin', 'supernova'],
+            strophe: ['wave', 'fan', 'sine', 'wave-carpet', 'ocean-wave', 'figure8', 'liquid'],
+            drop: ['fan', 'crown', 'mirror-sweep', 'helix', 'tube', 'quasar-spin', 'supernova'],
         },
         changeBars: { strophe: 8, drop: 8 },
         cool: ['blau', 'lila', 'cyan', 'pink'], warm: ['pink', 'gelb', 'orange', 'lila', 'cyan'],

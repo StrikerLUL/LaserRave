@@ -115,7 +115,7 @@ export function serializeStageLayout(layout) {
 
     const payload = {
         version: layout.version || '1.0.0',
-        name: layout.name || 'Custom Stage',
+        name: layout.name || 'Eigene Bühne',
         timestamp: layout.timestamp || Date.now(),
         fixtures: fixtures.map(f => ({
             id: f.id,
@@ -152,7 +152,7 @@ export function deserializeStageLayout(jsonStr) {
         }
         return {
             version: data.version,
-            name: data.name || 'Custom Stage',
+            name: data.name || 'Eigene Bühne',
             timestamp: data.timestamp || Date.now(),
             fixtures: validFixtures
         };

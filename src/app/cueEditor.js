@@ -7,9 +7,11 @@ import { loadSettings, saveSettings } from '../Settings.js';
 import { CUSTOM_PREFIX } from '../PatternEditor.js';
 import {
     SHORTCUT_ACTIONS, defaultBindings, loadBindings, saveBindings, assignKey, actionForKey,
-    keyLabel
+    keyLabel, typingIn
 } from '../Shortcuts.js';
 import { ALL_PATTERN_NAMES } from '../LaserPatterns.js';
+import { patternLabel } from '../PatternNames.js';
+import { cueText } from '../CueText.js';
 import { LAYER_PRESETS, describeLayer } from '../LaserLayers.js';
 import { putCachedAnalysis } from '../AnalysisCache.js';
 import { showKey, extractShow, putShow } from '../ShowStore.js';
@@ -33,7 +35,8 @@ import { handleRemoteCommand } from './remoteSync.js';
 import { syncPerformanceUI } from './editors.js';
 
 // ── Beat editor: fix the detected grid by hand ─────────────────
-function applyGridEdit(fn) {
+/** Runs a change of the beat grid and refreshes everything that depends on it (also host.song.editGrid). */
+export function applyGridEdit(fn) {
   if (!appState.songMap || !appState.songMap.beats || !appState.audioBuffer) return;
   fn();
   appState.songMap.bpm = beatsBpm(appState.songMap.beats);
@@ -44,6 +47,7 @@ function applyGridEdit(fn) {
   appState.songMap.gridEdited = true;
   if (appState.songMap.cacheKey) putCachedAnalysis(appState.songMap.cacheKey, appState.songMap).catch(() => {});
   saveShowNow();
+  renderCueList();
 }
 export function saveShowNow() {
   if (!appState.songMap || !appState.songMap.cacheKey) return;
@@ -76,7 +80,7 @@ export function fillCueValues() {
   const a = cueActionSel.value;
   cueValueSel.innerHTML = '';
   let opts = [];
-  if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, k]),
+  if (a === 'pattern') opts = [['auto', 'Auto'], ...ALL_PATTERN_NAMES.map(k => [k, patternLabel(k)]),
                                ...appState.customPatterns.map(p => [CUSTOM_PREFIX + p.id, '★ ' + p.name])];
   else if (a === 'color') opts = [['auto', 'Auto'], ...Object.entries(CUE_COLORS).map(([n, h]) => [String(h), n])];
   else if (a === 'laser') opts = LAYER_PRESETS.map(([k, l]) => [k, l]);
@@ -154,6 +158,12 @@ function cueFromControls(old = null) {
     : Math.max(1, Math.min(64, +cueBeatsInput.value || 4));
   return { action, value, beats };
 }
+/** The cue as the controls describe it (with id and time while one is being edited). */
+export function cueDraft() {
+  if (!cueActionSel) return { action: '', value: null, beats: null };
+  const cue = currentCue();
+  return { ...cueFromControls(cue), ...(cue ? { id: cue.id, time: cue.time } : {}) };
+}
 function applyCueEdit() {
   const cue = currentCue();
   if (!cue) { stopCueEdit(); return; }
@@ -196,13 +206,10 @@ export function renderCueList() {
   for (const c of cues) {
     const row = document.createElement('div');
     row.className = 'cue-row' + (c.id === editingCue ? ' is-editing' : '');
-    const colorName = c.action === 'color' ? (Object.entries(CUE_COLORS).find(([, h]) => String(h) === String(c.value))?.[0] || c.value) : c.value;
-    const extra = (c.action === 'blackout' || c.action === 'strobe') ? ` · ${c.beats} Beats`
-      : c.action === 'laser' ? ` · ${describeLayer(c.value)}${c.beats ? ` · ${c.beats} Beats` : ''}`
-      : (c.value != null ? ` · ${colorName}` : '');
+    row.dataset.id = c.id;
     const txt = document.createElement('span');
     txt.style.flex = '1';
-    txt.textContent = `${formatCueTime(c.time)}  ${CUE_LABELS[c.action] || c.action}${extra}`;
+    txt.textContent = `${formatCueTime(c.time)}  ${cueText(c, appState.customPatterns)}`;
     txt.style.cursor = 'pointer';
     txt.title = 'Zum Cue springen';
     txt.addEventListener('click', () => seekTo(Math.max(0, c.time - 2)));
@@ -252,6 +259,7 @@ function runShortcut(action, down = true) {
     case 'panic': if (down) { const p = features.get('panic'); if (p && p.toggle) p.toggle(); } break;
     case 'nextcue': case 'prevcue': if (down) jumpToCue(action === 'nextcue' ? 1 : -1); break;
     case 'help': if (down) toggleShortcutOverlay(); break;
+    default: if (down && /^cam\d$/.test(action)) features.get('camera-presets')?.selectNumber(action.slice(3));
   }
 }
 export function jumpToCue(dir) {
@@ -408,8 +416,7 @@ export function setupCueEditor() {
         return;
       }
       // Ignore if user is typing in an input
-      const tag = document.activeElement && document.activeElement.tagName;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+      if (typingIn(document.activeElement, e.key)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const action = actionForKey(shortcutBindings, e.key);
       if (!action) return;

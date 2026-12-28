@@ -60,10 +60,19 @@ export const laserVertexShader = `
   uniform int uOccCount;
   uniform float uOccEnabled;
 
+  // Haze (src/BeamHaze.js): thicker fog = wider, softer beams
+  uniform float uThickness;     // slider "Strahldicke"
+  uniform float uFan;           // slider "Strahl-Fächer" (rad)
+  uniform float uHaze;          // slider "Nebel", 0..1
+  uniform float uHalo;          // 0 = bright core, 1 = the glow around it
+
   varying vec4 vColor;
   varying float vAlong;   // metres from the laser
   varying float vEnd;     // where this beam ends (metres)
   varying float vFacing;  // < 1 when the beam points at the camera
+  varying vec3 vWorld;    // for the fog clouds the beam runs through
+  varying vec3 vNormalW;
+  varying vec3 vAxis;
 
   float occBox(vec3 o, vec3 d, vec3 bmin, vec3 bmax) {
       vec3 inv = 1.0 / (d + vec3(equal(d, vec3(0.0))) * 1e-6);
@@ -303,14 +312,20 @@ export const laserVertexShader = `
       float yaw = aBaseYaw + localPan;
       float pitchX = localTilt;
       
+      // Several beams per laser: fanned out in the laser's own plane. normal.z is
+      // the place in the fan (-0.5 .. 0.5), all 16 attribute slots are taken.
+      float fan = normal.z * uFan, fanC = cos(fan), fanS = sin(fan);
+
       // Shorten the beam to where it first hits the stage or the floor.
       vec3 worldOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-      vec3 worldDir = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(0.0, 0.0, 1.0), pitchX, yaw), 0.0)).xyz);
+      vec3 worldDir = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(fanS, 0.0, fanC), pitchX, yaw), 0.0)).xyz);
       float endLen = beamEnd(worldOrigin, worldDir, 65.0);
       vec3 beamPos = position;
       beamPos.z = min(beamPos.z, endLen);
+      beamPos.xy *= uThickness * mix(1.0, 0.7 + 2.6 * uHaze, uHalo);
       vAlong = beamPos.z;
       vEnd = endLen;
+      beamPos = vec3(beamPos.x * fanC + beamPos.z * fanS, beamPos.y, beamPos.z * fanC - beamPos.x * fanS);
       vec3 localPos = rotateYXZ(beamPos, pitchX, yaw);
       
       float patternOpMod = 1.0;
@@ -375,6 +390,9 @@ export const laserVertexShader = `
       // the screen and, drawn additively, turned the whole stage white. Fade
       // those beams the closer they get to the view axis.
       vec3 worldPos = (modelMatrix * instanceMatrix * vec4(localPos, 1.0)).xyz;
+      vWorld = worldPos;
+      vAxis = worldDir;
+      vNormalW = normalize((modelMatrix * instanceMatrix * vec4(rotateYXZ(vec3(normal.x * fanC, normal.y, -normal.x * fanS), pitchX, yaw), 0.0)).xyz);
       float facing = abs(dot(worldDir, normalize(cameraPosition - worldPos)));
       vFacing = 1.0 - smoothstep(0.80, 0.985, facing) * 0.85;
 
@@ -390,12 +408,36 @@ export const laserFragmentShader = `
   uniform float opacity;
   uniform float uOpacityMultiplier;
   uniform float uBrightness; // master laser brightness (slider "Laser-Helligkeit")
+  varying vec3 vWorld;
+  varying vec3 vNormalW;
+  varying vec3 vAxis;
+  uniform float uTime;
+  uniform float uHaze;
+  uniform float uHalo;
+  uniform float uFogClouds; // 0 = even haze (weak machines), 1 = drifting clouds
+
+  // Slow drifting clouds, 0..1. Bent sine waves instead of real noise: a few
+  // hundred beams overlap, so this has to stay cheap.
+  float fogClouds(vec3 p) {
+      p += vec3(uTime * 0.55, uTime * -0.12, uTime * 0.3);
+      vec3 q = p + 2.1 * sin(p.yzx * 0.23 + vec3(0.0, 1.7, 3.1));
+      float big = sin(q.x * 0.31) * sin(q.y * 0.43 + 1.3) * sin(q.z * 0.27 + 0.6);
+      float small = sin(q.x * 0.97 + 2.0) * sin(q.y * 1.21) * sin(q.z * 0.83 + 4.0);
+      return clamp(0.5 + 0.62 * big + 0.3 * small, 0.0, 1.0);
+  }
 
   void main() {
       // Soft ends: a free beam fades out into the haze over its last third,
       // a blocked one over its last half metre (no hard cut at the truss).
       float k = vAlong / max(vEnd, 0.001);
       float soft = vEnd >= 64.0 ? (1.0 - smoothstep(0.6, 1.0, k)) : (1.0 - smoothstep(max(0.0, 1.0 - 0.5 / max(vEnd, 0.5)), 1.0, k));
+      // Round beam: full in the middle, soft towards the sides
+      vec3 view = normalize(cameraPosition - vWorld);
+      vec3 across = view - vAxis * dot(view, vAxis);
+      float edge = abs(dot(normalize(vNormalW), across)) / max(length(across), 0.05);
+      soft *= mix(0.45 + 0.75 * edge, 1.9 * edge * edge * edge, uHalo);
+      // Dense and thin patches of haze light up differently
+      soft *= mix(1.0, 0.35 + 1.3 * fogClouds(vWorld), uFogClouds * smoothstep(0.05, 0.6, uHaze) * mix(0.55, 0.9, uHalo));
       gl_FragColor = vec4(vColor.rgb, vColor.a * opacity * uOpacityMultiplier * uBrightness * vFacing * soft);
   }
 `;

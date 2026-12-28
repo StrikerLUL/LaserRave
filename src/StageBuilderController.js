@@ -10,6 +10,10 @@ import {
     compileCustomStageLayout, getTemplateLayout,
 } from './StageBuilder.js';
 import { UndoStack } from './UndoStack.js';
+import { createPyroSafetyView } from './PyroSafetyView.js';
+import { SAFETY } from './PyroSafety.js';
+
+const TYPE_LABEL = { truss: 'Truss', screen: 'Leinwand', laser: 'Laser', movinghead: 'Moving Head', co2: 'CO₂-Düse', flame: 'Flamme', uplight: 'Bodenlicht' };
 
 /**
  * @param {object} o
@@ -41,6 +45,20 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
     const builderGroup = new THREE.Group();
     builderGroup.visible = false;
     scene.add(builderGroup);
+
+    // the rings have their own group: builderGroup is searched for clicked devices
+    const safetyGroup = new THREE.Group();
+    safetyGroup.visible = false;
+    scene.add(safetyGroup);
+    const safety = createPyroSafetyView(safetyGroup, document.getElementById('stage-builder-palette'), id => {
+        selectBuilderFixture(builderFixtures.find(f => f.id === id) || null);
+    });
+    function updateSafety() {
+        // a flame that is still on the mouse shows its ring before it is placed
+        const ghost = builderGhostMesh && SAFETY[builderActiveType]
+            ? [{ id: 'ghost', type: builderActiveType, position: builderGhostMesh.position, rotation: { y: builderGhostRotY } }] : [];
+        safety.update(builderFixtures.concat(ghost));
+    }
 
     let builderActiveType = 'select';
     let builderGhostMesh = null;
@@ -123,6 +141,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
             builderGhostMesh = createFixtureMesh(dummyFixture, true);
             scene.add(builderGhostMesh);
         }
+        updateSafety();
     }
 
     function syncBuilderVisuals() {
@@ -139,6 +158,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
             builderGroup.add(mesh);
         });
         builderCommit();
+        updateSafety();
 
         if (builderSelectedFixture) {
             const selectedMesh = builderGroup.children.find(c => c.userData.fixture?.id === builderSelectedFixture.id);
@@ -160,7 +180,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
 
         if (builderSelectedFixture) {
             inspectorEl.style.display = 'block';
-            if (inspectIdEl) inspectIdEl.textContent = `${builderSelectedFixture.type} (${builderSelectedFixture.id})`;
+            if (inspectIdEl) inspectIdEl.textContent = TYPE_LABEL[builderSelectedFixture.type] || builderSelectedFixture.type;
             if (heightEl) heightEl.value = builderSelectedFixture.position.y;
             if (heightValEl) heightValEl.textContent = `${builderSelectedFixture.position.y.toFixed(1)}m`;
         } else {
@@ -190,7 +210,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
 
         if (active) {
             builderGrid.visible = true;
-            builderGroup.visible = true;
+            builderGroup.visible = safetyGroup.visible = true;
             if (palette) palette.classList.remove('hidden');
 
             const loaded = loadLayoutFromStorage();
@@ -200,7 +220,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
             updateBuilderGhost();
         } else {
             builderGrid.visible = false;
-            builderGroup.visible = false;
+            builderGroup.visible = safetyGroup.visible = false;
             if (builderGhostMesh) {
                 scene.remove(builderGhostMesh);
                 builderGhostMesh = null;
@@ -238,6 +258,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
                     if (builderSelectionBox) builderSelectionBox.update();
                 }
             }
+            updateSafety();
         }
     });
 
@@ -314,7 +335,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
     const btnBuilderSave = document.getElementById('btn-builder-save');
     if (btnBuilderSave) {
         btnBuilderSave.addEventListener('click', () => {
-            saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
+            saveLayoutToStorage({ version: '1.0.0', name: 'Eigene Bühne', fixtures: builderFixtures });
             alert('Eigener Aufbau gespeichert!');
         });
     }
@@ -358,7 +379,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
     const btnBuilderLaunch = document.getElementById('btn-builder-launch');
     if (btnBuilderLaunch) {
         btnBuilderLaunch.addEventListener('click', () => {
-            saveLayoutToStorage({ version: '1.0.0', name: 'Custom Stage', fixtures: builderFixtures });
+            saveLayoutToStorage({ version: '1.0.0', name: 'Eigene Bühne', fixtures: builderFixtures });
             const sel = document.getElementById('param-stage-preset');
             if (sel) sel.value = 'custom';
             setStageBuilderMode(false);
@@ -389,6 +410,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
                 if (valEl) valEl.textContent = `${val.toFixed(1)}m`;
             }
             if (builderGhostMesh) builderGhostMesh.position.y = val;
+            updateSafety();
         });
         builderHeightSlider.addEventListener('change', () => builderCommit());
     }
@@ -409,6 +431,7 @@ export function createStageBuilderController({ scene, onLaunch, onHistoryChange 
                 }
                 if (builderGhostMesh) builderGhostMesh.rotation.y = builderGhostRotY;
                 builderCommit();
+                updateSafety();
             });
         }
     });

@@ -281,12 +281,12 @@ export function createRainStreakTexture() {
     if (typeof document === 'undefined') return null;
 
     const canvas = document.createElement('canvas');
-    canvas.width = 16;
+    canvas.width = 64;  // a point sprite is square: a narrow canvas was stretched to fat blocks
     canvas.height = 64;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    ctx.clearRect(0, 0, 16, 64);
+    ctx.clearRect(0, 0, 64, 64);
     const grad = ctx.createLinearGradient(0, 0, 0, 64);
     grad.addColorStop(0.0, 'rgba(200, 230, 255, 0.0)');
     grad.addColorStop(0.3, 'rgba(200, 230, 255, 0.4)');
@@ -294,10 +294,29 @@ export function createRainStreakTexture() {
     grad.addColorStop(1.0, 'rgba(255, 255, 255, 1.0)');
 
     ctx.fillStyle = grad;
-    // Draw vertical streak in center (4px wide x 56px tall for 1:12 proportion)
-    ctx.fillRect(6, 4, 4, 56);
+    // thin streak in the middle with soft sides
+    ctx.globalAlpha = 0.35;
+    ctx.fillRect(30, 4, 4, 56);
+    ctx.globalAlpha = 1;
+    ctx.fillRect(31, 4, 2, 56);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.needsUpdate = true;
     return tex;
+}
+
+/** Small round drop for the splashes on the floor. */
+export function createSplashTexture() {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.5)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 32, 32);
+    return new THREE.CanvasTexture(canvas);
 }

@@ -18,6 +18,7 @@ import { initPyroSystems } from './pyro.js';
 import { initLasers, initMovingHeads } from './lasers.js';
 import { initCrowd, initUpLights } from './crowdAndLaserWriter.js';
 import { fireCo2 } from './stageEffects.js';
+import { createHaze } from './atmosphere.js';
 import { refreshLaserColors } from './playback.js';
 import { updateUndoButtons } from './editors.js';
 
@@ -64,16 +65,16 @@ function renderMidiMappingTable() {
     midiTableEl.innerHTML = '';
 
     const paramLabels = {
-        intensity: 'Laser Intensity',
-        hazeDensity: 'Haze Density',
-        spread: 'Laser Spread',
-        speed: 'Laser Speed',
-        bloom: 'Bloom Strength',
-        dropTrigger: 'Manual Drop Trigger',
-        co2Fire: 'Fire CO2 Jet Blast',
-        autoCamToggle: 'Toggle Auto-Cam',
-        themeCycle: 'Cycle Color Theme',
-        cameraPan: 'Camera Orbit Pan'
+        intensity: 'Laser-Helligkeit',
+        hazeDensity: 'Nebeldichte',
+        spread: 'Laser-Breite',
+        speed: 'Laser-Tempo',
+        bloom: 'Leuchten (Bloom)',
+        dropTrigger: 'Drop von Hand',
+        co2Fire: 'CO₂-Stoß',
+        autoCamToggle: 'Auto-Kamera an/aus',
+        themeCycle: 'Nächstes Farbschema',
+        cameraPan: 'Kamera drehen'
     };
 
     for (const [key, mapping] of Object.entries(midiManager.mappings)) {
@@ -87,9 +88,9 @@ function renderMidiMappingTable() {
         const badge = document.createElement('div');
         badge.className = 'midi-code-badge';
         if (mapping.type === 'pitchbend') {
-            badge.textContent = 'Pitch Bend';
+            badge.textContent = 'Pitch-Rad';
         } else if (mapping.type === 'note') {
-            badge.textContent = `Note ${mapping.number}`;
+            badge.textContent = `Taste ${mapping.number}`;
         } else {
             badge.textContent = `CC ${mapping.number}`;
         }
@@ -135,6 +136,7 @@ const midiCallbacks = {
         const valEl = document.getElementById('val-haze');
         if (slider) slider.value = Math.round(val * 100);
         if (valEl) valEl.textContent = `${Math.round(val * 100)}%`;
+        createHaze();
     },
     spread: (val) => {
         CFG.spread = val;

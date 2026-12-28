@@ -85,6 +85,11 @@ export const LASER_PATTERNS = [
     'hexagon',
     'blood-sweep',
     'starlight',
+    // figures several lasers draw together
+    'cone',
+    'tube',
+    'grid',
+    'wave-carpet',
     // beat-locked (follow the beat grid directly)
     ...BEAT_PATTERNS,
 ];
@@ -362,6 +367,39 @@ export function laserPatternPose(pat, ctx, out) {
             localTilt = tiltRad + Math.cos(driftY + lyp) * 0.15 * sp - 0.1;
             break;
         }
+        // ════ Figures several lasers draw together ══════════════════════
+        case 'cone': {
+            // eight neighbours open into a turning cone, all cones breathe together
+            const a = A(mb, 2.0) + (i % 8) / 8 * TAU;
+            const r = (0.2 + 0.1 * Math.sin(A(mb, 0.5))) * sp;
+            localPan  = norm2 * 0.45 * sp + Math.sin(a) * r;
+            localTilt = tiltRad + Math.cos(a) * r;
+            break;
+        }
+        case 'tube': {
+            // all beams lie on the wall of one big tube over the crowd: the
+            // outer lasers aim inwards, so the circle is the same for everyone
+            const a = A(mb, 1.0) + wn * TAU;
+            const r = 0.42 * sp * (1 + kick * 0.15);
+            localPan  = Math.sin(a) * r - norm2 * 0.22;
+            localTilt = tiltRad - Math.cos(a) * r * 0.75;
+            break;
+        }
+        case 'grid': {
+            // two sets of parallel beams on two heights cross to a net that opens and closes
+            const open = 0.42 + 0.2 * Math.sin(A(mb, 0.8));
+            const row = (i >> 1) & 1 ? 1 : -1;
+            localPan  = iPhase * open * sp;
+            localTilt = tiltRad + row * 0.13 * sp + Math.sin(A(mb, 0.4)) * 0.06 * sp;
+            break;
+        }
+        case 'wave-carpet': {
+            // flat sheet of light over the crowd ("liquid sky") with a swell rolling through it
+            const swell = A(mb, 1.5) - wn * TAU * 1.5;
+            localPan  = norm2 * 0.6 * sp + Math.cos(swell) * 0.05 * sp;
+            localTilt = tiltRad + 0.12 * sp + Math.sin(swell) * 0.17 * sp * (1 + bass * 0.3);
+            break;
+        }
         // ════ Beat-locked patterns (Dec 2026) ═══════════════════════════
         // These follow the beat grid directly (ctx.beat = beat phase, 1 per
         // beat), so the movement hits on the kick instead of drifting.
@@ -540,6 +578,9 @@ export function laserPatternOpacity(pat, ctx) {
     } else if (pat === 'liquid') {
         // Smooth undulating opacity
         patternOpMod = 0.6 + Math.sin(A(mb, 1.5) + phaseOff) * 0.4;
+    } else if (pat === 'wave-carpet') {
+        // the crest of the swell is brighter
+        patternOpMod = 0.72 + 0.28 * Math.sin(A(mb, 1.5) - wn * TAU * 1.5);
     } else if (pat === 'starlight') {
         patternOpMod = 0.4 + (Math.sin(A(mb, 3.0) + i * 11.0) * Math.sin(A(mb, 1.5) + i * 3.7)) * 0.6;
     } else if (pat === 'shutter') {

@@ -10,7 +10,7 @@ import { fingerprintAudio, getCachedAnalysis, putCachedAnalysis } from '../Analy
 import { showKey, applyShow, getShow } from '../ShowStore.js';
 import { analyzeAudioData, makeFallbackSongMap, suggestDoubleTempo, applyAutoDoubleTempo } from '../MusicAnalysis.js';
 import { appState } from './state.js';
-import { features, getSyncTime, initAudioContext, setProgress } from './playback.js';
+import { features, getSyncTime, initAudioContext, setExportReady, setProgress } from './playback.js';
 import { liveInputActive } from './transport.js';
 import { switchMode } from './beamControls.js';
 import { updateTimeline } from './timeline.js';
@@ -104,8 +104,7 @@ export async function analyzeSong(audioBuf, fileName) {
     setProgress(100, '✓ ' + fileName);
     const btnPP = document.getElementById('btn-play-pause');
     if (btnPP) btnPP.disabled = false;
-    const btnR = document.getElementById('btn-render');
-    if (btnR) btnR.disabled = false;
+    setExportReady(true);
 
     document.getElementById('song-timeline').classList.remove('hidden');
     switchMode(appState.currentMode);
@@ -121,8 +120,7 @@ export async function analyzeSong(audioBuf, fileName) {
     console.error("Analysis failed, returning safe fallback map:", err);
     const btnPP = document.getElementById('btn-play-pause');
     if (btnPP) btnPP.disabled = false;
-    const btnR = document.getElementById('btn-render');
-    if (btnR) btnR.disabled = false;
+    setExportReady(true);
     appState.waveformValid = false;
     return makeFallbackSongMap(audioBuf && audioBuf.duration, 'drop');
   }
@@ -205,8 +203,7 @@ export async function loadAudio(file) {
     // Enable Play/Export buttons immediately
     const btnPP = document.getElementById('btn-play-pause');
     if (btnPP) btnPP.disabled = false;
-    const btnR = document.getElementById('btn-render');
-    if (btnR) btnR.disabled = false;
+    setExportReady(true);
     document.getElementById('song-timeline').classList.remove('hidden');
     switchMode(appState.currentMode);
     updateTimeline();

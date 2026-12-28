@@ -7,9 +7,10 @@ import { StageKit } from './StageKit.js';
 import { CLASSIC_BUILDERS } from './classicStages.js';
 import { LED_BUILDERS } from './ledStages.js';
 import { THEME_BUILDERS } from './themeStages.js';
+import { FESTIVAL_BUILDERS } from './festivalStages.js';
 import { VENUE_BUILDERS } from './venueStages.js';
 
-export const STAGE_BUILDERS = { ...CLASSIC_BUILDERS, ...LED_BUILDERS, ...THEME_BUILDERS, ...VENUE_BUILDERS };
+export const STAGE_BUILDERS = { ...CLASSIC_BUILDERS, ...LED_BUILDERS, ...THEME_BUILDERS, ...VENUE_BUILDERS, ...FESTIVAL_BUILDERS };
 
 const cache = new Map();
 

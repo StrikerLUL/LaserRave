@@ -152,6 +152,11 @@ body {
 #ui-tools #btn-ui-foldall { width: 32px; padding: 0; font-size: 0.85rem; }
 #ui-search-empty { margin: 12px; padding: 12px; text-align: center; font-size: 0.78rem; color: var(--ui-muted); border: 1px solid var(--ui-line); }
 
+#ui-search-other { margin: 12px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-r); display: flex; flex-direction: column; gap: 6px; }
+#ui-search-other[hidden] { display: none; }
+#ui-search-other p { margin: 0; font-size: 0.75rem; color: var(--ui-muted); }
+#ui-search-other .btn { text-align: left; border-left: 3px solid var(--sec, var(--amber)); }
+
 .status-pill {
   align-self: flex-start;
   font-family: var(--mono);
@@ -645,6 +650,15 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 .cue-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cue-row.is-editing { background: rgba(246, 185, 85, 0.18); box-shadow: inset 2px 0 0 var(--amber); }
 #ui-container .cue-row .tl-btn { padding: 0 6px; margin: 0; flex: none; }
+/* Laser preview (features/cuePreview.js) */
+#ui-container .cue-preview { width: 100%; aspect-ratio: 32 / 15; border-radius: 6px; border: 1px solid #000; display: block; }
+#ui-container .cue-preview[hidden] { display: none; }
+#cue-tip { position: fixed; z-index: 60; width: 260px; padding: 2px; background: #101116; border: 1px solid #000; border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); color: #ddd; font-size: 0.72rem; pointer-events: none; }
+#cue-tip[hidden] { display: none; }
+#cue-tip canvas { width: 256px; height: 144px; display: block; border-radius: 4px; }
+#cue-tip div { padding: 3px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ui-container .laser-presets { flex-wrap: wrap; }
+#ui-container .laser-presets .btn { flex: 1 1 30%; }
 #cue-list { max-height: max(220px, 45vh); overflow-y: auto; font-family: var(--mono); font-size: 0.72rem; display: flex; flex-direction: column; gap: 2px; }
 #pe-preview { width: 100%; height: 150px; background: #050506; border: 1px solid #000; border-radius: var(--ui-r); }
 #pe-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 0.7rem; }
@@ -798,3 +812,65 @@ details.more[open] { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 900px) {
   #song-timeline { left: 0; }
 }
+
+/* ── Beat-Raster per Klick (features/gridEditor.js) ── */
+#grid-editor { position: absolute; left: 0; right: 0; bottom: 100%; padding: 8px 12px; background: #17181c; border-top: 1px solid #000; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5); z-index: 5; }
+#grid-editor[hidden] { display: none; }
+#grid-editor canvas { display: block; width: 100%; height: 120px; margin: 6px 0; cursor: crosshair; touch-action: none; border-radius: 4px; }
+#grid-editor .ge-head { display: flex; gap: 12px; align-items: baseline; font-size: 0.8rem; }
+#grid-editor .ge-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#grid-editor .ge-foot .tl-btn { flex: none; margin: 0; }
+#grid-editor .ge-foot .tl-btn.on { border-color: #ffd400; color: #ffd400; }
+#grid-editor .ge-foot .tl-btn:disabled { opacity: 0.4; }
+#grid-editor .ge-foot .hint { flex: 1; margin: 0; }
+#grid-editor .ge-foot .toggle { display: flex; gap: 6px; align-items: center; flex: none; width: auto; font-size: 0.74rem; }
+#grid-editor .hint { font-size: 0.72rem; color: #a5a8b0; }
+
+/* ── Songtext löst Effekte aus (features/lyricEffects.js) ── */
+.lyric-rules { display: grid; gap: 4px; margin: 6px 0; }
+.lyric-rule { display: grid; grid-template-columns: 1fr 96px auto; gap: 4px; }
+.lyric-rule input, .lyric-rule select { min-width: 0; margin: 0; }
+
+/* ── Cues auswählen und übertragen (features/cueBlocks.js) ── */
+#cue-list { resize: vertical; min-height: 60px; }
+#cue-list[style*="height"] { max-height: none; }
+.cue-row { user-select: none; }
+.cue-row.is-selected { background: rgba(93, 255, 155, 0.16); box-shadow: inset 2px 0 0 #5dff9b; }
+.cue-marker.is-selected { outline: 2px solid #5dff9b; z-index: 3; }
+.cue-list-head .tl-btn.is-on { border-color: #5dff9b; color: #5dff9b; }
+#ui-container .cue-select-bar { flex-wrap: wrap; margin-top: 4px; }
+#ui-container .cue-select-bar[hidden], #ui-container .cue-part-row[hidden] { display: none; }
+.cue-part-row { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 4px; align-items: center; font-size: 0.72rem; margin-top: 6px; }
+#ui-container .cue-part-row select { min-width: 0; }
+#ui-container #show-templates > * { margin-bottom: 4px; }
+#ui-container .cue-select-bar .btn { flex: 1 1 auto; white-space: nowrap; }
+
+/* ── Stage editor: pyro safety list (src/PyroSafetyView.js) ─────────────── */
+#stage-builder-palette { max-height: calc(100vh - 40px); overflow-y: auto; }
+#builder-safety { margin-top: 0.7rem; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid #2fe08a66; background: #2fe08a14; font-size: 0.74rem; line-height: 1.35; }
+#builder-safety.bad { border-color: #ff3344; background: #ff334422; }
+#builder-safety .safety-title { font-weight: 700; }
+#builder-safety button { display: block; width: 100%; margin-top: 4px; padding: 3px 5px; border: 0; border-radius: 5px; background: #ff334433; color: #ffd9dc; font: inherit; text-align: left; cursor: pointer; }
+#builder-safety button:hover, #builder-safety button:focus-visible { background: #ff334466; }
+#stage-builder-palette div:has(> #btn-builder-save) { flex-wrap: wrap; }
+
+/* ── Own pictures for the LED walls (src/features/ledMedia.js) ──────────── */
+.led-media-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.led-media-row { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; }
+.led-media-row canvas { width: 48px; height: 27px; border-radius: 4px; background: #000; flex: none; }
+.led-media-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ui-container .led-media-row .btn { flex: none; width: auto; padding: 2px 8px; }
+.led-logo-options[hidden] { display: none; }
+
+/* ── Camera presets (src/features/cameraPresets.js) ─────────────────────── */
+.camera-presets kbd { font: 700 0.65rem/1 ui-monospace, monospace; padding: 1px 4px; border: 1px solid currentColor; border-radius: 3px; opacity: 0.65; margin-right: 2px; }
+#ui-container .camera-presets .btn.is-active { background: #2fc6e6; color: #001318; border-color: #2fc6e6; }
+
+/* ── Preview of the video export (src/app/videoExportRun.js) ─────────────── */
+#export-preview { margin: auto; max-width: min(92vw, 720px); padding: 16px 18px; border: 1px solid #ffffff2b; border-radius: 12px; background: #11131a; color: #e8eaf0; font-family: inherit; }
+#export-preview::backdrop { background: #000000b8; }
+#export-preview h3 { margin: 0 0 10px; font-size: 1rem; }
+#export-preview video { display: block; max-width: 100%; height: auto; max-height: 62vh; margin: 0 auto; border-radius: 8px; background: #000; }
+#export-preview .hint { margin: 10px 0; font-size: 0.8rem; color: #a9afbd; }
+.export-preview-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.export-preview-row .is-main { background: var(--accent); color: #111; font-weight: 700; }

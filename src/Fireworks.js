@@ -13,7 +13,15 @@ export const SHELL_TYPES = {
     knister: 'Knister-Glitzer',
     doppel: 'Zweifarbig',
     herz: 'Herz',
+    saturn: 'Saturn (Kugel mit Ring)',
+    kamuro: 'Kamuro (goldener Regen)',
+    spirale: 'Spirale',
+    stern: 'Stern',
+    smiley: 'Smiley',
 };
+
+/** Pictures in the sky: nice now and then, so the mix takes them less often. */
+const FIGURES = new Set(['herz', 'stern', 'smiley', 'spirale']);
 
 /** Colour sets (value → label, colours as [r, g, b] 0..1). */
 export const PALETTES = {
@@ -56,7 +64,7 @@ export function pickColors(palette, rnd = Math.random, hue = null) {
 
 export function pickType(style, rnd = Math.random) {
     if (SHELL_TYPES[style]) return style;
-    const keys = Object.keys(SHELL_TYPES).filter(k => k !== 'herz' || rnd() < 0.3);
+    const keys = Object.keys(SHELL_TYPES).filter(k => !FIGURES.has(k) || rnd() < 0.3);
     return keys[Math.floor(rnd() * keys.length)];
 }
 
@@ -134,6 +142,45 @@ export function burstStars(type, n, speed, rnd = Math.random) {
             }
             break;
         }
+        case 'saturn': {
+            for (const d of sphereDirs(Math.round(n * 0.6), rnd)) add(d, speed * 0.55, {});
+            const tilt = 0.35 + rnd() * 0.3, side = rnd() < 0.5 ? -1 : 1;
+            const m = Math.round(n * 0.45);
+            for (let i = 0; i < m; i++) {
+                const a = i / m * Math.PI * 2;
+                const x = Math.cos(a), z = Math.sin(a);
+                add([x * Math.cos(tilt), x * Math.sin(tilt) * side + z * 0.25, z], speed * 1.05, { c: 1, size: 1.1 });
+            }
+            break;
+        }
+        case 'kamuro': // big golden crown that rains down almost to the ground
+            for (const d of sphereDirs(n, rnd)) add(d, speed * 1.05 * (0.92 + rnd() * 0.16), { trail: 34, life: 4.6 + rnd(), drag: 2.4, gold: true, crackle: rnd() < 0.25 ? 1 : 0, size: 0.8 });
+            break;
+        case 'spirale': {
+            const turns = 2.2, dir = rnd() < 0.5 ? -1 : 1;
+            for (let i = 0; i < n; i++) {
+                const u = i / (n - 1), a = u * turns * Math.PI * 2 * dir, r = 0.12 + 0.88 * u;
+                add([Math.cos(a) * r, Math.sin(a) * r, (rnd() - 0.5) * 0.06], speed, { c: u > 0.5 ? 1 : 0, size: 1.1, life: 2 });
+            }
+            break;
+        }
+        case 'stern': {
+            // outline of a five-pointed star, facing the crowd
+            const corner = k => { const r = k % 2 ? 0.42 : 1, a = Math.PI / 2 + k * Math.PI / 5; return [Math.cos(a) * r, Math.sin(a) * r]; };
+            for (let i = 0; i < n; i++) {
+                const u = i / n * 10, k = Math.floor(u), f = u - k, [ax, ay] = corner(k), [bx, by] = corner(k + 1);
+                add([ax + (bx - ax) * f, ay + (by - ay) * f, (rnd() - 0.5) * 0.08], speed, { size: 1.2, life: 2 });
+            }
+            break;
+        }
+        case 'smiley': {
+            const face = Math.round(n * 0.6), mouth = Math.round(n * 0.24), eye = Math.max(4, Math.round(n * 0.08));
+            const put = (x, y, o) => add([x, y, (rnd() - 0.5) * 0.06], speed, { size: 1.2, life: 2.1, ...o });
+            for (let i = 0; i < face; i++) { const a = i / face * Math.PI * 2; put(Math.cos(a), Math.sin(a)); }
+            for (let i = 0; i < mouth; i++) { const a = Math.PI * (1.15 + 0.7 * i / (mouth - 1)); put(Math.cos(a) * 0.58, Math.sin(a) * 0.58, { c: 1 }); }
+            for (const x of [-0.34, 0.34]) for (let i = 0; i < eye; i++) { const a = i / eye * Math.PI * 2; put(x + Math.cos(a) * 0.08, 0.32 + Math.sin(a) * 0.12, { c: 1 }); }
+            break;
+        }
         default: // kugel
             for (const d of sphereDirs(n, rnd)) add(d, speed * (0.92 + rnd() * 0.16), {});
     }
@@ -179,7 +226,7 @@ export function rocketCount(amount = 1, finale = false) {
 
 /** Stars per burst for the size and amount sliders. */
 export function starCount(type, size = 1) {
-    const base = type === 'palme' ? 80 : type === 'ring' ? 110 : type === 'weide' ? 160 : 200;
+    const base = type === 'palme' ? 80 : type === 'ring' ? 110 : type === 'weide' || type === 'kamuro' ? 160 : 200;
     return Math.round(base * Math.min(1.6, 0.7 + size * 0.3));
 }
 

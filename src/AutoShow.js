@@ -66,7 +66,7 @@ export function effectCues(map, parts, { style = 'normal', genre = 'auto', led =
     const every = n => (n > 0 ? (style === 'wild' ? Math.max(2, n / 2) : n) : 0);
 
     for (const p of parts) {
-        if (led) add(p.start, 'led', g.led[p.type] || 'auto', `${p.label}`);
+        if (led) add(p.start, 'led', g.led[p.type] || g.led[{ refrain: 'drop', bridge: 'break' }[p.type]] || 'auto', `${p.label}`);
         if (p.type !== 'drop' || !drops.some(d => d.p === p)) continue;
         const isBig = strongest && strongest.p === p;
         if (style !== 'ruhig' || isBig) add(p.start, 'pyro', style === 'wild' ? '2' : '1', `${p.label}`);

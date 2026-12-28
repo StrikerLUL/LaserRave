@@ -142,3 +142,20 @@ test('placeDrops moves a nearby part boundary or splits a part', async () => {
     assert.equal(b[2].endTime, 80);
     assert.equal(b.filter(s => s.isDropStart).length, 1);
 });
+
+test('files of every version load: bare cue lists, version 1, newer than the app', () => {
+    const cues = [{ time: 0, action: 'pattern', value: 'fan' }, { time: 10, action: 'pyro', value: '2' }];
+    const list = parseShowFile(JSON.stringify(cues), { patternNames: ALL_PATTERN_NAMES, duration: 100, name: 'a.mp3' });
+    assert.equal(list.show.cues.length, 2);
+    assert.equal(list.song.duration, 100);
+    const old = parseShowFile({ cues, song: { name: 'a.mp3', duration: 50 } });
+    assert.equal(old.song.duration, 50);
+    const v1 = { format: SHOW_FORMAT, version: 1, song: { name: 'a.mp3', duration: 100, bpm: 120 }, cues };
+    assert.equal(parseShowFile(v1).warnings.length, 0);
+    assert.equal(v1.version, 1, 'the file itself is not changed');
+    const next = parseShowFile({ ...v1, version: 9, cues: [...cues, { time: 20, action: 'hologramm' }, { time: 30, action: 'pattern', value: 'zukunft' }] }, { patternNames: ALL_PATTERN_NAMES });
+    assert.equal(next.show.cues.length, 3);
+    assert.equal(next.show.cues[2].value, 'auto');
+    assert.match(next.warnings.join(' '), /neueren App-Version.*1 unbekannte.*zukunft/);
+    assert.equal(buildShowFile({ song: { name: 'a', duration: 9 }, cues }).version, 2);
+});

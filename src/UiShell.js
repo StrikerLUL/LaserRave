@@ -21,12 +21,33 @@ export function normalizeText(s) {
         .trim();
 }
 
-/** True when every word of the query appears in the text (empty query matches everything). */
+/** Words people type for the same setting. A typed word also finds the others of its line. */
+const SAME = [
+    'nebel rauch haze fog dunst',
+    'kamera cam ansicht perspektive drohne',
+    'export video aufnahme rendern mp4 clip',
+    'flammen feuer pyro flamme',
+    'publikum crowd leute zuschauer',
+    'bpm tempo beat takt raster',
+    'helligkeit dimmer intensitaet',
+    'farbe farben color farbschema',
+    'wetter regen schnee gewitter',
+    'himmel tageszeit nacht sonnenuntergang',
+    'logo bild led videowand',
+    'rueckgaengig undo wiederholen redo',
+    'songtext lyrics text karaoke',
+    'mikrofon mic eingang',
+    'leistung performance qualitaet ruckelt fps',
+    'tasten tastatur shortcut hotkey kuerzel',
+    'handy fernbedienung remote',
+].map(l => l.split(' '));
+
+/** True when every word of the query (or a word for the same thing) appears in the text; an empty query matches everything. */
 export function matchesQuery(text, query) {
     const q = normalizeText(query);
     if (!q) return true;
     const t = normalizeText(text);
-    return q.split(' ').every(w => t.includes(w));
+    return q.split(' ').every(w => t.includes(w) || SAME.some(l => l.includes(w) && l.some(x => t.includes(x))));
 }
 
 /** Position of a slider value in percent (0–100), for the filled track. */

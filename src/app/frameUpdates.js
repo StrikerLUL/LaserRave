@@ -9,6 +9,8 @@ import {
 } from '../CameraDirector.js';
 import { POV_CONFIG, calculateLookAtYaw, evaluateAudiencePOVCamera } from '../AudiencePOV.js';
 import { updateDJAvatar } from '../DJAvatar.js';
+import { crowdPose, dropDistance } from '../CrowdMotion.js';
+import { personRank } from '../ShowExtras.js';
 import { appState } from './state.js';
 import { _camShake, _lookTarget, sectionLaserHues, timelineData } from '../main.js';
 import {
@@ -23,7 +25,7 @@ import { BEAM_HDR_SCALE, getShadowStats, setShadowQuality, updateShadowCasters }
 import { fireMaterial, sparkMaterial } from './pyro.js';
 import { updateStageEffects } from './stageEffects.js';
 import {
-    MAPPING_SCREEN, crowdObjects, laserObjects, setKeyframeAngleUniforms, syncMappedPoints
+    MAPPING_SCREEN, crowdObjects, hazeNow, laserObjects, setKeyframeAngleUniforms, syncMappedPoints
 } from './lasers.js';
 import { crowdInstances, floorRig, updateCrowdLighting } from './crowdAndLaserWriter.js';
 import { updateLaserWriter } from './laserWriter.js';
@@ -34,7 +36,7 @@ import { features, getPlaybackTime, getSyncTime, hueToHex, showNow } from './pla
 import { getCurrentSection } from './songAnalysis.js';
 import { liveInputActive } from './transport.js';
 import {
-    beatState, floorLightColor, getInterpolatedValue, kfAngleToRad, updateTimeline
+    beatState, floorLightColor, getDropTimes, getInterpolatedValue, kfAngleToRad, updateTimeline
 } from './timeline.js';
 import {
     appliedTier, applyPerformanceTier, fLerp, laserDyn, updateDynamicLOD,
@@ -62,7 +64,8 @@ export function updateCameraMotion({ section, kick, energy, buildUp, isPeakDrop 
 
     // ── Drone Cam, Auto-Camera & TV Mode ───────────────────────────────────────────────
     appState.camTime += appState.frameDelta;
-    const _camKey = (appState.playing && !liveInputActive) ? features.first('cameraSample', getSyncTime()) : null;
+    const _camKey = features.first('cameraPreset')
+        || ((appState.playing && !liveInputActive) ? features.first('cameraSample', getSyncTime()) : null);
     if (_camKey) {
         // Keyframed camera path (also drives the video export frame by frame)
         controls.enabled = false;
@@ -333,47 +336,43 @@ export function updateCameraMotion({ section, kick, energy, buildUp, isPeakDrop 
 }
 
 // Live crowd silhouettes (part of animateFrame).
-export function updateLiveCrowd({ energy, buildUp, bpmBeatPhase }) {
-    if (appState.liveCrowdEnabled && crowdObjects.length > 0) {
-        const isDrop = appState.playing && energy > 0.85 && buildUp < 0.2;
-        const bouncePow = (appState.playing && appState.raybounceEnabled) ? (0.5 + energy * 1.2) : 0;
-
-        crowdObjects.forEach((c, idx) => {
-            if (c.lod === 2) return; // Completely hidden, skip calculations!
-
-            if (c.lod === 1) {
-                // Simplified fast jump, bypass arm texture/material changes
-                const bounceTime = appState.playing ? (bpmBeatPhase * Math.PI + c.phase * 0.3) : (appState.t * 4.0 + c.phase);
-                const rawJump = Math.max(0, Math.sin(bounceTime));
-                const myJump = appState.playing ? (rawJump * rawJump) * c.jumpHeight * bouncePow * 1.5 : 0;
-                c.mesh.position.y = c.baseY + (isDrop ? myJump * 1.5 : myJump);
-                return;
-            }
-
-            // LOD 0: Full high-fidelity animations
-            // Free-running head wobble
-            const headBob = Math.sin(appState.t * 4.0 + c.phase) * 0.015 * (0.5 + energy);
-            
-            // BPM synced jump -> full bounce curve (squared sine) matching the exact beat
-            const bounceTime = appState.playing ? (bpmBeatPhase * Math.PI + c.phase * 0.3) : (appState.t * 4.0 + c.phase);
-            const rawJump = Math.max(0, Math.sin(bounceTime)); // Top half only
-            const myJump = appState.playing ? Math.pow(rawJump, 2.0) * c.jumpHeight * bouncePow * 1.5 : 0;
-            
-            c.mesh.position.y = c.baseY + headBob + (isDrop ? myJump * 1.5 : myJump);
-
-            // Dynamically raise hands on drop or high buildUp
-            if (c.armsUpPossible) {
-                const wantsUp = isDrop || buildUp > 0.6 || (energy > 0.8 && idx % 3 === 0);
-                if (wantsUp && !c.isUp) {
-                    c.mesh.material = c.matUp;
-                    c.isUp = true;
-                } else if (!wantsUp && c.isUp && Math.random() < 0.05) {
-                    c.mesh.material = c.matDown;
-                    c.isUp = false;
-                }
-            }
-        });
+const _pose = {}, _crowdMusic = {};
+let _manualDropBeat = null, _lastCrowdPart = null;
+export function updateLiveCrowd({ syncT }) {
+    if (!appState.liveCrowdEnabled || crowdObjects.length === 0) return;
+    const cue = appState.lightCue;
+    const m = _crowdMusic;
+    m.part = cue.part; m.beat = cue.beat; m.energy = cue.energy; m.buildUp = cue.buildUp; m.time = appState.t;
+    m.sinceDrop = m.beatsToDrop = Infinity;
+    if (appState.playing && !liveInputActive && appState.songMap) {
+        Object.assign(m, dropDistance(syncT, getDropTimes(), appState.songMap.bpm));
     }
+    // live input and drops fired by hand are not in the song map: count from the change
+    if (cue.part === 'drop' && _lastCrowdPart !== 'drop') _manualDropBeat = cue.beat;
+    _lastCrowdPart = cue.part;
+    if (cue.part === 'drop' && _manualDropBeat !== null && cue.beat >= _manualDropBeat) {
+        m.sinceDrop = Math.min(m.sinceDrop, cue.beat - _manualDropBeat);
+    }
+    const kLean = 1 - Math.exp(-(appState.frameDelta || 1 / 60) * 8);
+
+    crowdObjects.forEach((c, idx) => {
+        if (c.lod === 2) return; // Completely hidden, skip calculations!
+        if (c.rank === undefined) c.rank = personRank(idx);
+        const pos = c.mesh.position;
+        const pose = crowdPose({ rank: c.rank, phase: c.phase, x: pos.x, jumpHeight: c.jumpHeight }, m, _pose);
+        // jumps are followed exactly, only the way down before a drop is eased
+        const want = c.baseY + pose.y;
+        pos.y = pose.y < 0 ? pos.y + (want - pos.y) * kLean : want;
+        if (c.lod === 1) return; // far away: no lean, no arms
+        const r = c.mesh.rotation;
+        r.z += (pose.lean - r.z) * kLean;
+        const up = pose.armsUp && c.armsUpPossible;
+        if (up === c.isUp) return;
+        // arms do not all snap up or down in the same frame
+        if (Math.random() > (up ? 0.25 : 0.06)) return;
+        c.mesh.material = up ? c.matUp : c.matDown;
+        c.isUp = up;
+    });
 }
 
 // Floor lights, screen FX, bloom, fixtures, DJ avatar, performance tier, DMX (part of animateFrame).
@@ -535,7 +534,7 @@ export function updateStudioMappingAndHaze({ section, isSilent, bass, melody, ki
               const hHex = hueToHex(sectionLaserHues[0], 0.7, 0.18 + energy * 0.12 + beatState.flashDecay * 0.12);
               appState.hazeMaterial.uniforms.color.value.setHex(hHex);
           }
-          appState.hazeMaterial.uniforms.density.value = (0.09 + beatState.flashDecay * 0.14) * CFG.hazeDensity * BEAM_HDR_SCALE;
+          appState.hazeMaterial.uniforms.density.value = (0.09 + beatState.flashDecay * 0.14) * hazeNow() * BEAM_HDR_SCALE;
       }
       appState.hazeSystem.rotation.y += 0.009 * appState.frameDelta; // very slow drift
     }
@@ -595,6 +594,7 @@ export function updateParticlesAndScene({ bass, kick, energy, mid, high, isPeakD
 
 // Render the frame (composer or plain) and take a pending screenshot (part of animateFrame).
 export function renderFrameOutput() {
+  if (appState.skipPicture) return; // export preview: only the show moves on
   camera.position.add(_camShake);
   // portrait video: open the lens so the stage still fits (only for this picture)
   const wideFov = exportViewFov(camera.fov), baseFov = camera.fov;

@@ -48,6 +48,7 @@ export function init(host) {
                 drop: !!info.isPeakDrop || part.type === 'drop',
                 part: part.type, progress: part.progress,
                 palette: makePalette(theme, info.hues),
+                media: name === 'eigene' && host.ledMedia ? host.ledMedia() : null,
             }, scratch);
             ownColors = drew;
             return drew;

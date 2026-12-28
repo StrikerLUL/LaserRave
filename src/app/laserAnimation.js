@@ -5,7 +5,7 @@
 import { CFG } from '../config.js';
 import * as THREE from 'three';
 import { patternPose, isCustomPattern, findCustomPattern } from '../PatternEditor.js';
-import { tierSettings } from '../Performance.js';
+import { nextAutoLod, tierSettings } from '../Performance.js';
 import { laserPatternPose, laserPatternOpacity, SNAPPY_PATTERNS } from '../LaserPatterns.js';
 import { laserOutputGain } from '../LaserBrightness.js';
 import {
@@ -19,7 +19,7 @@ import { _col1, _col2, dummy, sectionLaserHues } from '../main.js';
 import { glBloomPass, glComposer, renderer } from './scene.js';
 import { SHADOW_MAP_SIZES, setShadowQuality } from './stageEnvironment.js';
 import {
-    PATTERN_IDS, _dmxCol, laserCoreMaterial, laserObjects, laserTubeMaterial, laserUniforms,
+    PATTERN_IDS, _dmxCol, applyBeamHaze, laserCoreMaterial, laserObjects, laserTubeMaterial, laserUniforms,
     movingHeadObjects, pushBeam, refreshBeamOccluders, syncCustomPatternAttr
 } from './lasers.js';
 import { getBeatPhase, getSyncTime } from './playback.js';
@@ -27,6 +27,7 @@ import { liveInputActive } from './transport.js';
 import { beatState, quantizeMotionRate } from './timeline.js';
 import { rigRanks, frameLayers, layeredPose, layerMoves, gateOf, hslOf, syncCueColorAttr, aimOf } from './laserLayers.js';
 import { maxDownTilt, clampTiltAboveCrowd, smoothAudio } from '../LaserPhysics.js';
+import { LivePart } from '../LiveShow.js';
 import { motionPlan, motionAt, freeMotion, choreoCtx, placeLaser, fitTiltAt, PoseGlide } from '../LaserChoreo.js';
 
 
@@ -173,6 +174,7 @@ let _look = { id: 0, seg: null, pat: '' };
 const _pose = { pan: 0, tilt: 0 };
 const _aimAudio = { bass: 0, mid: 0, high: 0, kick: 0, energy: 0 };
 
+const _livePart = new LivePart(); // live input: verse, build-up or drop?
 export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, isPeakDrop, isSilent, section, melody, buildUp, skipPattern = false) {
     if (!appState.laserCoreIM) return;
     let colorDirty = false;
@@ -212,7 +214,8 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     const choreo = CFG.laserChoreo !== false && CFG.laserRealistic !== false && !skipPattern;
     const plan = choreo && appState.playing && !liveInputActive ? motionPlan(appState.songMap) : null;
     const motion = plan ? motionAt(plan, Math.max(0, getBeatPhase())) : null;
-    const look = partLook({ sectionType: motion ? motion.type : (section ? section.type : ''), energy, buildUp, isPeakDrop, playing: appState.playing, isSilent });
+    if (liveInputActive && appState.playing) _livePart.update(energy, appState.frameDelta, beatState.isDownbeat);
+    const look = partLook({ sectionType: motion ? motion.type : liveInputActive ? _livePart.type : (section ? section.type : ''), energy, buildUp, isPeakDrop, playing: appState.playing, isSilent });
     const fl = fLerp(0.06); // ~0.3 s settle
     // "Schub auf dem Beat" slider: 0.4 (default) keeps the push subtle
     const push = Number.isFinite(CFG.laserBeatPush) ? CFG.laserBeatPush : 0.4;
@@ -292,11 +295,13 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     laserUniforms.uLissYp.value = liss.yp;
     laserUniforms.uLissZp.value = liss.zp;
     laserUniforms.uLaserCount.value = count;
+    laserUniforms.uFan.value = CFG.beamSpread;
     laserUniforms.uBrightness.value = laserOutputGain({
         brightness: CFG.laserBrightness, autoLimit: CFG.laserAutoLimit,
         beamCount: count * (CFG.beamsPerLaser || 1),
     }) * laserDyn.gain;
 
+    applyBeamHaze();
     if (appState.occludersDirty || (++appState._occFrame % 180) === 0) refreshBeamOccluders();
     // Sync the cloned uniforms to the actual materials so the shaders get them
     [laserCoreMaterial, laserTubeMaterial, appState.laserSpotsMaterial].forEach(mat => {
@@ -328,7 +333,7 @@ export function updateInstancedLasers(t, tAnim, energy, bass, mid, high, kick, i
     let move = null, ranks = null, heightTrim = 0, glideSec = 0.5, songT = 0;
     if (choreo) {
         const rate = plan ? quantizeMotionRate(CFG.speed || 1) : 1; // speed slider: half / double, always on the grid
-        move = motion || freeMotion(mbRaw, getBeatPhase(), { isPeakDrop, energy: _aimAudio.energy, buildUp });
+        move = motion || freeMotion(mbRaw, getBeatPhase(), { isPeakDrop, energy: _aimAudio.energy, buildUp, part: liveInputActive ? _livePart : null });
         if (rate !== 1) { move.beat *= rate; }
         choreoCtx(_patCtx, move, {
             mb: plan ? warpBeat(move.mb * rate, laserDyn.accent * move.push) : mb,
@@ -594,6 +599,7 @@ export function applyPerformanceTier(tierChanged) {
         }
     }
     if (glBloomPass) glBloomPass.enabled = st.bloom;
+    laserUniforms.uFogClouds.value = st.fogClouds ? 1 : 0;
     // Only touch the user's flare/crowd switches when they pick a fixed tier.
     if (tierChanged && st.fixed) {
         const setBox = (id, on) => {
@@ -602,6 +608,7 @@ export function applyPerformanceTier(tierChanged) {
         };
         setBox('param-fx-flare', st.flares);
         setBox('param-livecrowd', st.crowd);
+        setBox('param-halos', st.halos);
     }
     appliedTier = tier;
 }
@@ -615,6 +622,7 @@ export function exportQuality(on) {
     if (on) {
         setShadowQuality(0);
         if (glBloomPass) glBloomPass.enabled = true;
+        laserUniforms.uFogClouds.value = 1;
         return;
     }
     recentFPS = [];
@@ -634,19 +642,14 @@ export function updateDynamicLOD(dt) {
     if (lodCheckTimer > 1.0) { // Check every 1 second
         let avgFPS = recentFPS.reduce((a, b) => a + b, 0) / recentFPS.length;
         
-        let newLOD = currentLODLevel;
-        if (avgFPS < 35) {
-            newLOD = Math.min(2, currentLODLevel + 1); // Downgrade
-        } else if (avgFPS > 55) {
-            newLOD = Math.max(0, currentLODLevel - 1); // Upgrade
-        }
+        let newLOD = nextAutoLod(currentLODLevel, avgFPS);
         
         // Turning shadows on or off invalidates every material's shader program,
         // so a level change that crosses that boundary has to settle before the
         // next one is allowed. Without this the renderer thrashes recompiles
         // right around the 35/55 fps thresholds.
         const crossesShadowBoundary =
-            (SHADOW_MAP_SIZES[newLOD] > 0) !== (SHADOW_MAP_SIZES[currentLODLevel] > 0);
+            (SHADOW_MAP_SIZES[newLOD] > 0) !== (SHADOW_MAP_SIZES[currentLODLevel] > 0); // level 3: none, like 2
         if (crossesShadowBoundary && lodShadowDwell < LOD_SHADOW_DWELL_S) {
             newLOD = currentLODLevel;
         }
