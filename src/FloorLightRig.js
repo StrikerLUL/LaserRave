@@ -158,5 +158,17 @@ export class FloorLightRig {
         });
     }
 
+    /** Uplights as lamps for the halos: [{pos, dir, color, isLaser, level}] (records are reused). */
+    lamps() {
+        if (!this.group.visible) return [];
+        return this.uplights.map(u => {
+            const l = u.lamp || (u.lamp = { pos: new THREE.Vector3(), dir: new THREE.Vector3(), color: u.beamMat.uniforms.uColor.value, isLaser: false, level: 0 });
+            u.head.getWorldPosition(l.pos);
+            l.dir.set(0, 1, 0).transformDirection(u.head.matrixWorld);
+            l.level = Math.min(1, u.level) * 0.6;
+            return l;
+        });
+    }
+
     _keep(g) { this._geos.push(g); return g; }
 }

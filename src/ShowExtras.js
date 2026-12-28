@@ -16,6 +16,8 @@ export const EXTRAS_DEFAULTS = {
     stageWash: true,     // Scheinwerfer auf Mauern, Türme, Palmen … in der Show-Farbe
     discoBall: false,
     discoLevel: 1,
+    halos: true,         // Lichthöfe an den Lampen (src/FixtureHalos.js)
+    haloLevel: 1,
     phoneLights: true,
     cheer: false,
     cheerVolume: 0.5,

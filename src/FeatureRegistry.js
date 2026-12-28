@@ -27,6 +27,7 @@ export const HOOKS = {
     dmxFixtures: 'call: ({lasers, heads}) before DMX goes out; may lower intensities (safety zones, panic)',
     forceBlackout: 'first: () → true to keep the show dark (panic)',
     lightFrame: 'call: (lightCue, {dt, isPeakDrop, section, playing, offline}) once per frame after the shared light cue is built; offline = video export (no sounds then)',
+    lampsReady: 'call: once per frame when all lamps have their direction and colour, just before the picture is drawn; also during the video export',
     ledOverlay: 'call: (ctx2d, w, h, dt) to draw on top of the LED-wall picture, before the LED-grid mask',
     ledPicture: 'first: (ctx2d, w, h, {dt, energy, bass, mid, high, isPeakDrop, hues}) → true when the feature drew the LED-wall picture (instead of the built-in bars and ring)',
     ledOwnColors: 'first: () → true while the LED-wall picture brings its own colours (no theme tint on the screen material)',

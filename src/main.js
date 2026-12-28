@@ -20,8 +20,8 @@ import {
 } from './app/scene.js';
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
 import { allowAutoPyro, cancelPyro, firePyro, pyroSoundOf, setPyroByUser, setupPyro, stopPyro } from './app/pyro.js';
-import { crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
-import { crowdInstances, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
+import { activeBeams, crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
+import { crowdInstances, floorRig, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
 import { setupAtmosphere } from './app/atmosphere.js';
 import { fireCo2, fireConfetti, stopStageEffects } from './app/stageEffects.js';
 import {
@@ -348,6 +348,8 @@ const appHost = {
   offline: () => appState.isOfflineRendering, // a video is being exported
   lights: { ambient: ambientLight, sun: sunLight },
   crowd: () => crowdObjects,
+  /** every lamp that shines right now: [{pos, dir, color, isLaser, level?}] (lasers, moving heads, uplights) */
+  lamps: () => (floorRig ? activeBeams.concat(floorRig.lamps()) : activeBeams),
   lasers: {
     setVisible: v => { for (const im of [appState.laserCoreIM, appState.laserTubeIM, appState.laserSpotsIM]) if (im) im.visible = !!v; },
   },
@@ -408,6 +410,8 @@ const appHost = {
     active: () => activeCues(appState.songMap) || [],
   },
   camera: {
+    /** where the picture is taken from (do not change it) */
+    position: () => camera.position,
     /** Audience zone of the current stage (src/CameraDirector.js getCameraBounds). */
     bounds: () => { if (!appState.camBounds) refreshCameraZone(); return appState.camBounds; },
     get: () => {
