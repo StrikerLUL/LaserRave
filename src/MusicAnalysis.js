@@ -12,6 +12,7 @@
 //    • a build-up curve that also reacts to risers and snare rolls
 // ═══════════════════════════════════════════════════════════════════════
 
+import { barRestarts, relabelBars, tempoMapGrid } from './TempoMap.js';
 import { analyzeStems, entryDownbeatPhase, fitSteadyGrid, gridHitShare } from './Stems.js';
 import { findDrumHits } from './DrumPatterns.js';
 import { refineDrops } from './DropDetect.js';
@@ -477,7 +478,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
     // ── Instrument tracks (src/Stems.js) + a steady grid fitted to the kicks ──
     // Dance music runs to a click: a constant grid through the kicks is far
     // tighter than the tracked beats (those drifted up to a beat in real songs).
-    let stems = null;
+    let stems = null, tempoMap = null;
     if (opts.stems !== false) {
         onProgress(50, 'Separating instruments');
         try {
@@ -494,6 +495,14 @@ export function analyzeAudioData(mono, sr, opts = {}) {
                     stems.gridFit = { bpm: fit.bpm, onGrid: Math.round(fit.onGrid * 100) / 100 };
                 }
             }
+            // a song that changes its tempo gets one steady grid per stretch (src/TempoMap.js)
+            const strongKicks = Array.from(k.times).filter((_, i) => k.strength[i] >= 0.5);
+            tempoMap = tempoMapGrid(tempoOnset, hopSec, bpmFloat, duration, strongKicks);
+            if (tempoMap && gridHitShare(tempoMap.times, strongKicks) >= gridHitShare(beatTimes, strongKicks) + 0.08) {
+                beatTimes = tempoMap.times;
+                bpmFloat = gridBpm(beatTimes, bpmFloat);
+                stems.gridFit = null;
+            } else tempoMap = null;
         } catch (e) { stems = null; }
     }
 
@@ -543,6 +552,16 @@ export function analyzeAudioData(mono, sr, opts = {}) {
             beats = buildBeatObjects(beatTimes, hopSec, onsetMap, downbeatOffset, findPhraseOffset(downbeatFrames, noveltyNorm));
             stems.gridFit.downbeatFromEntries = true;
         }
+    }
+    if (tempoMap) {
+        // every tempo has its own "1"
+        const ones = [0, ...tempoMap.starts].map((from, i, all) => {
+            const part = beatTimes.slice(from, all[i + 1] ?? beatTimes.length);
+            const entry = entryDownbeatPhase(stems, part);
+            return from + (entry && entry.share >= 0.6 ? entry.phase : findDownbeatOffset(part, hopSec, bassMap, noveltyNorm, hatOnset));
+        });
+        beats = relabelBars(beats, ones);
+        downbeatFrames = beats.filter(b => b.isDownbeat).map(b => Math.min(N - 1, b.frame));
     }
     const phraseFrames = beats.filter(b => b.isPhraseStart).map(b => b.frame);
 
@@ -635,7 +654,7 @@ export function analyzeAudioData(mono, sr, opts = {}) {
         kickMap, snareMap, hatMap, onsetMap, riserMap,
         vocalMap: harmony.vocalMap, key: harmony.key, chords: harmony.chords, barChroma: harmony.barChroma || [],
         songLyrics: [],
-        beats, sections, hopSec, hop, N,
+        beats, sections, hopSec, hop, N, tempoMap: tempoMap ? tempoMap.stretches : null,
         bpm: Math.round(bpmFloat * 10) / 10,
         beatsPerBar: BEATS_PER_BAR, barsPerPhrase: BARS_PER_PHRASE,
     };
@@ -750,19 +769,19 @@ export function shiftBeatGrid(beats, sec, duration, hopSec) {
     const d0 = firstDownbeatIndex(beats);
     const period = beats.length > 1 ? (beats[beats.length - 1].time - beats[0].time) / (beats.length - 1) : 0.5;
     let times = beats.map(b => b.time + sec);
-    let offset = d0;
-    while (times.length && times[0] - period >= 0) { times.unshift(times[0] - period); offset++; }
-    while (times.length && times[0] < 0) { times.shift(); offset--; }
+    let offset = d0, moved = 0;
+    while (times.length && times[0] - period >= 0) { times.unshift(times[0] - period); offset++; moved++; }
+    while (times.length && times[0] < 0) { times.shift(); offset--; moved--; }
     while (times.length && times[times.length - 1] + period < duration) times.push(times[times.length - 1] + period);
     times = times.filter(t => t < duration);
-    return buildBeatObjects(times, hopSec, null, ((offset % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR, 0);
+    return relabelBars(buildBeatObjects(times, hopSec, null, ((offset % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR, 0), barRestarts(beats).map(i => i + moved));
 }
 
 /** Moves the bar "1" by `steps` beats. */
 export function rotateDownbeat(beats, steps, hopSec) {
     const d0 = firstDownbeatIndex(beats);
     const off = (((d0 + steps) % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR;
-    return buildBeatObjects(beats.map(b => b.time), hopSec, null, off, 0);
+    return relabelBars(buildBeatObjects(beats.map(b => b.time), hopSec, null, off, 0), barRestarts(beats).map(i => i + steps));
 }
 
 /** Doubles (factor 2) or halves (factor 0.5) the tempo, keeping the bar "1". */
@@ -770,7 +789,7 @@ export function scaleBeatGrid(beats, factor, hopSec) {
     if (beats.length < 2) return beats;
     const d0 = firstDownbeatIndex(beats);
     const times = beats.map(b => b.time);
-    let out, off;
+    let out, off, ones = barRestarts(beats);
     if (factor >= 2) {
         out = [];
         for (let i = 0; i < times.length; i++) {
@@ -778,11 +797,13 @@ export function scaleBeatGrid(beats, factor, hopSec) {
             if (i + 1 < times.length) out.push((times[i] + times[i + 1]) / 2);
         }
         off = (d0 * 2) % BEATS_PER_BAR;
+        ones = ones.map(i => i * 2);
     } else {
         out = times.filter((_, i) => ((i - d0) % 2 + 2) % 2 === 0);
         off = Math.floor(d0 / 2) % BEATS_PER_BAR;
+        ones = ones.map(i => Math.floor((i - (d0 % 2)) / 2));
     }
-    return buildBeatObjects(out, hopSec, null, off, 0);
+    return relabelBars(buildBeatObjects(out, hopSec, null, off, 0), ones);
 }
 
 /** Turns the section at time t into a drop (or back), updating drop starts. */

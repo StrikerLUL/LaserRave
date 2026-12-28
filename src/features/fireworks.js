@@ -16,6 +16,7 @@ import {
     SHELL_TYPES, PALETTES, GOLD, pickColors, burstStars, planShow, rocketCount, starCount, soundDelay,
 } from '../Fireworks.js';
 import { ROCKET_RISE as RISE, fireworksTimeline, passed, rocketPlan, seededRandom, timelineKey } from '../EffectTimeline.js';
+import { songLyricEvents } from '../LyricTriggers.js';
 import { createFireworksSound } from '../FireworksSound.js';
 
 export const id = 'fireworks';
@@ -245,15 +246,15 @@ export function init(host) {
     }
 
     // ── The rockets of the song ──────────────────────────────────────────────
-    let planKey = '', plan = [];
+    let planKey = '', words = null, plan = [];
     function songRockets() {
         const map = host.song.map(), buf = host.song.buffer();
         if (!CFG.fireworks || !map || !outdoor() || host.song.live()) return [];
         const list = host.playlist.get();
         const finale = !!buf && (list.length <= 1 || host.playlist.index() === list.length - 1);
         const o = { amount: CFG.fwAmount, onBeat: CFG.fwOnBeat, allDrops: CFG.fwAllDrops, finale, duration: buf ? buf.duration : 0, style: CFG.fwStyle, height: CFG.fwHeight };
-        const k = timelineKey(map) + JSON.stringify(o);
-        if (k !== planKey) { planKey = k; plan = fireworksTimeline(map, o); }
+        const k = timelineKey(map) + JSON.stringify(o), sung = songLyricEvents(map, CFG);
+        if (k !== planKey || sung !== words) { planKey = k; words = sung; plan = fireworksTimeline(map, { ...o, lyrics: sung }); }
         return plan;
     }
     function dropSongRockets() {

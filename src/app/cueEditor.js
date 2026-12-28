@@ -35,7 +35,8 @@ import { handleRemoteCommand } from './remoteSync.js';
 import { syncPerformanceUI } from './editors.js';
 
 // ── Beat editor: fix the detected grid by hand ─────────────────
-function applyGridEdit(fn) {
+/** Runs a change of the beat grid and refreshes everything that depends on it (also host.song.editGrid). */
+export function applyGridEdit(fn) {
   if (!appState.songMap || !appState.songMap.beats || !appState.audioBuffer) return;
   fn();
   appState.songMap.bpm = beatsBpm(appState.songMap.beats);
@@ -46,6 +47,7 @@ function applyGridEdit(fn) {
   appState.songMap.gridEdited = true;
   if (appState.songMap.cacheKey) putCachedAnalysis(appState.songMap.cacheKey, appState.songMap).catch(() => {});
   saveShowNow();
+  renderCueList();
 }
 export function saveShowNow() {
   if (!appState.songMap || !appState.songMap.cacheKey) return;

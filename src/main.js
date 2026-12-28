@@ -32,7 +32,7 @@ import { setupSongAnalysis } from './app/songAnalysis.js';
 import { liveInputActive, togglePlay } from './app/transport.js';
 import { activeCues } from './app/liveShow.js';
 import { setupUiBindings } from './app/uiBindings.js';
-import { cueDraft, fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
+import { applyGridEdit, cueDraft, fillCueValues, saveCues, seekTo, setupCueEditor } from './app/cueEditor.js';
 import { setupBeamControls } from './app/beamControls.js';
 import {
     beatCrossing, floorLightColor, getDropTimes, liveTempo, showOverride, setupTimeline
@@ -396,6 +396,8 @@ const appHost = {
     saveMap: () => saveCues(),
     /** Stores the current song map (incl. lyrics) in the analysis cache. */
     cacheMap: () => { if (appState.songMap && appState.songMap.cacheKey) return putCachedAnalysis(appState.songMap.cacheKey, appState.songMap).catch(() => {}); },
+    /** Change the beat grid (fn edits song.map().beats); saves it and redraws the timeline. */
+    editGrid: fn => applyGridEdit(fn),
     /** After the beat grid / drops of the current song were replaced (e.g. by a show file). */
     gridChanged: () => { beatCrossing.reset(); appState._dropTimesCache = { map: null, times: [] }; appState.waveformValid = false; },
   },

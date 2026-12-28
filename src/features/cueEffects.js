@@ -6,7 +6,8 @@
 // Fireworks: src/features/fireworks.js, LED wall: src/features/ledVisuals.js.
 
 import { extras } from '../ExtrasUi.js';
-import { pyroTimeline, co2Timeline, confettiTimeline, passed, timelineKey } from '../EffectTimeline.js';
+import { pyroTimeline, co2Timeline, confettiTimeline, passed, parsePyroValue, timelineKey, withLyrics } from '../EffectTimeline.js';
+import { songLyricEvents } from '../LyricTriggers.js';
 import { createPyroSound } from '../PyroSound.js';
 
 export const id = 'cue-effects';
@@ -17,11 +18,18 @@ export function init(host) {
     const offline = () => !!(host.offline && host.offline());
     const blocked = () => !!(host.effects.blocked && host.effects.blocked());
 
-    let key = null, plan = { pyro: [], co2: [], confetti: [] };
+    let key = null, words = null, plan = { pyro: [], co2: [], confetti: [] };
     /** The timelines of the current song, made again when its cues, drops or grid change. */
     function timelines() {
-        const map = host.song.map(), k = timelineKey(map);
-        if (k !== key) { key = k; plan = { pyro: pyroTimeline(map), co2: co2Timeline(map), confetti: confettiTimeline(map) }; }
+        const map = host.song.map(), k = timelineKey(map), sung = songLyricEvents(map, CFG);
+        if (k !== key || sung !== words) {
+            key = k; words = sung;
+            plan = {
+                pyro: withLyrics(pyroTimeline(map), sung, 'pyro', parsePyroValue('1')),
+                co2: withLyrics(co2Timeline(map), sung, 'co2', { big: true }),
+                confetti: withLyrics(confettiTimeline(map), sung, 'confetti', {}),
+            };
+        }
         return plan;
     }
 

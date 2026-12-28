@@ -45,6 +45,12 @@ function withDropCues(map, list, shot) {
     return out.sort((a, b) => a.t - b.t);
 }
 
+/** Adds the shots that the lyrics fire (events of src/LyricTriggers.js) where nothing else fires within a second. */
+export function withLyrics(list, events, effect, shot) {
+    const extra = (events || []).filter(e => e.effect === effect && !list.some(s => Math.abs(s.t - e.t) < 1));
+    return extra.length ? [...list, ...extra.map(e => ({ t: e.t, ...shot }))].sort((a, b) => a.t - b.t) : list;
+}
+
 /** Start of every bar from `start` (included) to `end`. */
 function barsIn(map, start, end) {
     const barSec = beatSecOf(map) * ((map && map.beatsPerBar) || 4);
@@ -177,7 +183,7 @@ export function rocketPlan(bursts, { style = 'mix', height = 1, rise = ROCKET_RI
  * allDrops a small one at the others). `finale`: 16 rockets that are done
  * before the song ends.
  */
-export function fireworksTimeline(map, { amount = 1, onBeat = true, allDrops = false, finale = false, duration = 0, style = 'mix', height = 1 } = {}) {
+export function fireworksTimeline(map, { amount = 1, onBeat = true, allDrops = false, finale = false, duration = 0, style = 'mix', height = 1, lyrics = [] } = {}) {
     if (!map) return [];
     const beatSec = beatSecOf(map), beats = map.beats || [];
     const events = [];
@@ -189,6 +195,7 @@ export function fireworksTimeline(map, { amount = 1, onBeat = true, allDrops = f
         if (best !== null) events.push({ at: best, count: rocketCount(amount) });
         if (allDrops) for (const d of dropRuns(map)) if (Math.abs(d.start - best) > 0.01 && d.start > 0.5) events.push({ at: d.start, count: small });
     }
+    for (const e of lyrics) if (e.effect === 'fireworks' && !events.some(x => Math.abs(x.at - e.t) < 3)) events.push({ at: e.t, count: small });
     const out = [];
     const add = (at, count) => {
         const rnd = seededRandom(at * 1000 + count);

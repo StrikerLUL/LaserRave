@@ -2,6 +2,7 @@
 
 import { CFG } from '../config.js';
 import { liveShow } from '../LiveShow.js';
+import { songLyricEvents, withLyricCues } from '../LyricTriggers.js';
 import { liveParts } from '../LaserChoreo.js';
 import { liveInputActive } from './transport.js';
 
@@ -18,5 +19,6 @@ export function activeCues(map) {
     if (liveParts.get(map) !== (show ? show.parts : undefined)) {
         if (show) liveParts.set(map, show.parts); else liveParts.delete(map);
     }
-    return show ? show.cues : map.cues;
+    const cues = show ? show.cues : map.cues;
+    return liveInputActive ? cues : withLyricCues(cues, songLyricEvents(map, CFG));
 }

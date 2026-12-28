@@ -48,6 +48,8 @@ export const EXTRAS_DEFAULTS = {
     autoSortSetlist: false,
     cueMarkers: true,
     cuePreview: true,         // Laser-Vorschau im Cue-Editor (src/features/cuePreview.js)
+    lyricEffects: false,      // Wörter im Songtext lösen Effekte aus (src/LyricTriggers.js)
+    lyricRules: '',           // eigene Regeln als JSON, leer = Standard
     laserPreset: 'standard',  // Laser-Stil je Musikrichtung (src/LaserPresets.js)
 };
 
