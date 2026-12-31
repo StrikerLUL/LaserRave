@@ -488,6 +488,8 @@ export function init(host) {
         },
         externalClock,
         cameraSample,
+        /** keys of the camera flight that plays, or null (src/features/broadcast.js) */
+        cameraFlight: () => (camEnabled && camPath().length ? camPath() : null),
         // for tests / debugging
         renderCamList,
         get cameraPathEnabled() { return camEnabled; },

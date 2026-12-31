@@ -21,7 +21,7 @@ import {
 } from './scene.js';
 import { applyShadowFlags, ledScreenMat, stageBuildQueue, stageGroup } from './stageEnvironment.js';
 import {
-    _stageWorldPos, crowdObjects, laserObjects, resetBeamPool, updateShaderSectionHues
+    _stageWorldPos, laserObjects, resetBeamPool, updateShaderSectionHues
 } from './lasers.js';
 import { compileScannerPoints } from './laserWriter.js';
 import { updatePyro } from './pyro.js';
@@ -43,9 +43,10 @@ import {
     FIXED_STEP, MAX_STEP, fLerp, laserDyn, updateInstancedMovingHeads
 } from './laserAnimation.js';
 import {
-    renderFrameOutput, updateCameraMotion, updateLightsFxAndOutputs, updateLiveCrowd,
+    renderFrameOutput, updateCameraMotion, updateLightsFxAndOutputs,
     updateParticlesAndScene, updateStudioMappingAndHaze
 } from './frameUpdates.js';
+import { updateLiveCrowd } from './liveCrowd.js';
 import { builderCamera, stageBuilder } from './controllers.js';
 
 // ── Frame error containment ──────────────────────────────────────────────────
@@ -427,21 +428,6 @@ function runStageBuildQueueAndLod() {
 
   // Distance-Based Level of Detail (LOD) check every 15 frames
   if (appState.frameCount % 15 === 0) {
-      if (appState.liveCrowdEnabled && crowdObjects.length > 0) {
-          crowdObjects.forEach(c => {
-              const dist = c.mesh.position.distanceTo(camera.position);
-              if (dist > 75) {
-                  c.mesh.visible = false;
-                  c.lod = 2;
-              } else if (dist > 45) {
-                  c.mesh.visible = true;
-                  c.lod = 1;
-              } else {
-                  c.mesh.visible = true;
-                  c.lod = 0;
-              }
-          });
-      }
       if (stageGroup) {
           stageGroup.children.forEach(child => {
               child.getWorldPosition(_stageWorldPos);

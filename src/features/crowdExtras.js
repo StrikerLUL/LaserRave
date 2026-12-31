@@ -1,13 +1,16 @@
-// ── Feature: Publikum – Handylichter und Jubel ───────────────────────────────
+// ── Feature: Publikum – Handylichter, Jubel, Moshpit und Menge ───────────────
 // • Handylichter: in ruhigen Teilen halten Leute Handys (weiß) oder Feuerzeuge
 //   (warm, flackernd) hoch, im Drop sind sie weg.
 // • Jubel: beim Drop jubelt die Menge hörbar (Web Audio, kein Sample), leise
 //   unter der Musik. Lautstärke einstellbar, Knopf zum Ausprobieren.
+// • Moshpit: bei Rock und Metal (oder bei jedem Drop) öffnet sich vor dem Drop
+//   ein Kreis, im Drop rennen alle hinein (src/Moshpit.js, src/app/liveCrowd.js).
 // Logic: src/ShowExtras.js (phoneShare, personRank, cheerOnPartChange)
 
 import * as THREE from 'three';
 import { phoneShare, personRank, cheerOnPartChange } from '../ShowExtras.js';
-import { extras, switchRow, sliderRow, button, toggleList } from '../ExtrasUi.js';
+import { PIT_MODES } from '../Moshpit.js';
+import { extras, switchRow, selectRow, sliderRow, button, toggleList } from '../ExtrasUi.js';
 
 export const id = 'crowd-extras';
 
@@ -90,6 +93,12 @@ export function init(host) {
         row.className = 'btn-row span-all';
         row.append(button('Jubel testen', { id: 'btn-cheer-test', onClick: () => playCheer(host.audio.ctx() || newCtx(), CFG.cheerVolume) }));
         vol.after(row);
+        const pit = selectRow(CFG, { id: 'param-crowd-pit', key: 'crowdPit', label: 'Moshpit', options: PIT_MODES, title: 'Vor dem Drop öffnet sich ein Kreis, im Drop rennen alle hinein. „Automatisch“ erkennt Rock- und Metal-Bands am Namen der Datei.' });
+        pit.classList.add('span-all');
+        const amount = sliderRow(CFG, { id: 'param-crowd-amount', key: 'crowdAmount', label: 'Größe der Menge', min: 0.2, max: 1, step: 0.1, format: v => Math.round(v * 100) + '%', title: 'Wie viele Leute da sind. Weniger hilft langsamen Rechnern.' });
+        amount.classList.add('span-all');
+        amount.querySelector('input').addEventListener('change', () => host.rebuildCrowd());
+        row.after(pit, amount);
     }
     let ownCtx = null;
     const newCtx = () => (ownCtx = ownCtx || (typeof AudioContext !== 'undefined' ? new AudioContext() : null));
@@ -97,7 +106,7 @@ export function init(host) {
     // Phone lights: one point per crowd member
     const tex = glowTexture();
     const mat = new THREE.PointsMaterial({
-        size: 1.0, map: tex, vertexColors: true, transparent: true, depthWrite: false,
+        size: 0.7, map: tex, vertexColors: true, transparent: true, depthWrite: false,
         blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false,
     });
     let points = null, posArr = null, colArr = null, levels = null, count = -1;
@@ -135,14 +144,14 @@ export function init(host) {
             for (let i = 0; i < count; i++) {
                 const c = crowd[i];
                 const rank = personRank(i);
-                const want = c.mesh.visible && rank < share ? 1 : 0;
-                levels[i] += (want - levels[i]) * k;
-                const lighter = rank < share * 0.3;
-                const sway = Math.sin(time * 1.3 + i) * 0.25;
-                posArr[i * 3] = c.mesh.position.x + 0.25 + sway;
-                posArr[i * 3 + 1] = c.mesh.position.y + 1.1 + Math.sin(time * 0.9 + i * 2) * 0.05;
-                posArr[i * 3 + 2] = c.mesh.position.z;
-                let l = levels[i];
+                levels[i] += ((c.mesh.visible && c.phone ? 1 : 0) - levels[i]) * k;
+                c.phoneLevel = levels[i];
+                const lighter = rank < share * 0.25;
+                // the light sits in the raised hand (Crowd.js); from behind you mostly see the screen
+                posArr[i * 3] = c.hand.x;
+                posArr[i * 3 + 1] = c.hand.y + 0.07;
+                posArr[i * 3 + 2] = c.hand.z;
+                let l = levels[i] * (c.front ? 1.3 : 0.75);
                 if (lighter) l *= 0.8 + Math.sin(time * 23 + i * 7) * 0.1 + Math.sin(time * 37 + i) * 0.08;
                 colArr[i * 3] = l * (lighter ? 1.0 : 0.85);
                 colArr[i * 3 + 1] = l * (lighter ? 0.62 : 0.9);

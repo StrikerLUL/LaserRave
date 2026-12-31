@@ -19,6 +19,9 @@ export const EXTRAS_DEFAULTS = {
     halos: true,         // Lichthöfe an den Lampen (src/FixtureHalos.js)
     haloLevel: 1,
     phoneLights: true,
+    crowdAmount: 1,      // Größe der Menge, 0.2 … 1 (src/Crowd.js)
+    crowdPit: 'auto',    // Moshpit: src/Moshpit.js PIT_MODES
+    tvCutaways: true,    // Publikum und Nahaufnahmen in TV-Modus und Kamerafahrt schneiden (src/Broadcast.js)
     cheer: false,
     cheerVolume: 0.5,
     fireworks: true,
@@ -251,8 +254,8 @@ export function dropCountdown(t, dropTimes, bpm, beats = 8) {
 /** Share of the crowd holding up a phone light in a part of the song. */
 export function phoneShare(part) {
     switch (part) {
-        case 'calm': return 0.4;
-        case 'silent': return 0.45;
+        case 'calm': return 0.45;
+        case 'silent': return 0.55;
         case 'idle': return 0.2;
         case 'build': return 0.12;
         case 'groove': return 0.06;

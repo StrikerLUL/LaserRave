@@ -167,5 +167,5 @@ Zeigt pro 4 Takte, wie viele Instrumente gleichzeitig auf den Lasern liegen und 
 
 - Datei als `<Songname>.laserrave-show.json` an den Nutzer geben (anhängen bzw. in den Projektordner legen).
 - Kurz auf Deutsch: Tempo, die Teile (Takt/Zeit → Teil → Look), Stil, wo Flammen und Feuerwerk kommen, die Kamerafahrt in einem Satz, und die Anleitung: **LaserRave → Studio → Cues → „Song + Show laden“ → Song-Datei und Show-Datei zusammen auswählen**. Die Show ist danach pro Song gespeichert; „Show-Datei speichern“ exportiert Änderungen aus der App wieder.
-- Zur Kamera dazusagen: Die Kamerafahrt läuft nach dem Laden von selbst mit, auch im Video-Export und auf jeder Bühne. Wer die Kamera selbst bewegen will, schaltet unter dem Lade-Knopf **„Kamerafahrt der Show abspielen“** aus.
+- Zur Kamera dazusagen: Die Kamerafahrt läuft nach dem Laden von selbst mit, auch im Video-Export und auf jeder Bühne. Wer die Kamera selbst bewegen will, schaltet unter dem Lade-Knopf **„Kamerafahrt der Show abspielen“** aus. In die Fahrt schneidet die App von selbst ein paar Takte Publikum, DJ und Bühne (Kamera → „Publikum und Nahaufnahmen einschneiden“); dafür muss nichts in der Datei stehen.
 - Wichtig dazusagen: Es muss **dieselbe Audiodatei** sein (gleicher Schnitt, gleiche Länge, ±1,5 s). Eine andere Version (Radio Edit, Extended Mix) braucht eine eigene Show.

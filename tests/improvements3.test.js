@@ -219,24 +219,21 @@ test('DnB found at half tempo is doubled automatically (and only then)', () => {
 });
 
 // ── 10 + 15 Publikum ──
-test('crowd: layouts per venue, stand-ins, two instanced lit meshes', () => {
+test('crowd: layouts per venue, stand-ins, one instanced lit mesh', () => {
     let seed = 1; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    assert.equal(createCrowdLayout('arena', rand).length, 200);
-    assert.equal(createCrowdLayout('openair', rand).length, 180);
-    assert.equal(createCrowdLayout('berghain', rand).length, 60);
+    assert.equal(createCrowdLayout('arena', rand).length, 700);
+    assert.equal(createCrowdLayout('openair', rand).length, 900);
+    assert.equal(createCrowdLayout('berghain', rand).length, 170);
     const members = createCrowdLayout('openair', rand).map(s => makeCrowdMember(s, 0x1a1824, rand));
-    members[0].mesh.material = members[0].matUp;
     members[1].mesh.visible = false;
-    members[2].matDown.color.setRGB(1, 0, 0);
+    members[0].color.setRGB(1, 0, 0);
     const scene = new THREE.Scene();
     const ci = new CrowdInstances(scene, 16);
-    const n = ci.sync(members);
-    assert.deepEqual(n, { down: 178, up: 1 });
-    assert.ok(ci.capacity >= 180);
-    assert.equal(scene.children.filter(c => c.isInstancedMesh).length, 2, 'two draw calls');
-    assert.ok(ci.down.material.isMeshLambertMaterial && ci.down.receiveShadow && ci.down.castShadow);
-    assert.equal(ci.down.instanceColor.getX(0), 1, 'beam colour reaches the instance');
-    assert.ok(!readAppSource().includes('crowdMatDown.clone()'));
+    assert.equal(ci.sync(members), 899);
+    assert.ok(ci.capacity >= 900);
+    assert.equal(scene.children.filter(c => c.isInstancedMesh).length, 1, 'one draw call');
+    assert.ok(ci.people.material.isMeshLambertMaterial && ci.people.receiveShadow && ci.people.castShadow);
+    assert.equal(ci.people.instanceColor.getX(0), 1, 'beam colour reaches the instance');
 });
 
 // ── 14 Strahlen verdecken ──

@@ -6,7 +6,7 @@
 //   build   more and more arms go up, the last bar before the drop everybody ducks
 //   drop    the whole crowd jumps on the beat, highest right after the drop
 //   idle    people just stand around
-// Before, people only jumped while the "Spiegelung" (floor mirror) switch was on.
+// What the arms do: src/CrowdGestures.js. Before, people only jumped while the "Spiegelung" (floor mirror) switch was on.
 
 const TAU = Math.PI * 2;
 const clamp01 = v => Math.min(1, Math.max(0, v));
@@ -26,7 +26,7 @@ export function jumpCurve(beat) {
 /** Share of people (0..1) with their arms up. */
 export function armsShare({ part, buildUp = 0, energy = 0.5, sinceDrop = Infinity, beatsToDrop = Infinity }) {
     switch (part) {
-        case 'drop': return sinceDrop < 8 ? 0.95 : 0.6;
+        case 'drop': return sinceDrop < 16 ? 0.95 : 0.7;
         case 'build': return beatsToDrop <= DUCK_BEATS && beatsToDrop > 0 ? 0.08 : 0.2 + 0.7 * clamp01(buildUp);
         case 'groove': return 0.12 + 0.2 * clamp01(energy);
         case 'calm': return 0.18;
