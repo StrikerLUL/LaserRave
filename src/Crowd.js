@@ -1,213 +1,171 @@
-// ── Crowd: instanced silhouettes ─────────────────────────────────────────────
-// The crowd used to be one Mesh with two cloned materials per person (200 draw
-// calls and 400 materials in the arena). Now it is two InstancedMeshes, one for
-// "arms down" and one for "arms up", so the whole crowd costs two draw calls.
+// ── Crowd: where people stand and how they get on the screen ─────────────────
+// The whole crowd is one InstancedMesh (one draw call): a card per person plus
+// two arms that bend (src/CrowdFigure.js). How they move: src/CrowdMotion.js,
+// arms: src/CrowdGestures.js, moshpit: src/Moshpit.js.
 //
-// main.js keeps working with crowdObjects entries as before: every entry has a
-// light `mesh` stand-in (position, rotation, visible, material) and `matDown` /
-// `matUp` with a `color`. CrowdInstances.sync() copies them into the instances.
-//
-// The material is lit (Lambert): spotlights and moving-head shadows fall on
-// the crowd, while the beam colour from updateCrowdLighting is added on top as
-// glow, so the "volumetric crowd lighting" look stays the same.
+// Every person is an entry in crowdObjects with a light `mesh` stand-in
+// (position, rotation, visible), a `color` (light of the beams that hit them)
+// and `arms` (angles). CrowdInstances.sync() copies them into the instances
+// and turns every card to the camera, so nobody is thin from the side.
 
 import * as THREE from 'three';
 import { getStagePlan } from './stages/index.js';
 import { generateConcentricCrowd, generateCompactDancefloor } from './StagePresets.js';
+import { handOffset } from './CrowdGestures.js';
+import { drawFigures, makeFigureGeometry, makeFigureMaterial, FIGURES } from './CrowdFigure.js';
 
 export const CROWD_AMBIENT = 0x1a1824;
+/** Square metres per person in the thick of it. */
+const ROOM = 1.7;
+const MAX_PEOPLE = 900;
 
-/** n people in a rectangle, at least about an arm's length apart. */
-function scatter(out, { x0, x1, z0, z1, n }, rand) {
-    for (let i = 0; i < n; i++) {
-        let best = null, bestD = -1;
-        for (let k = 0; k < 14; k++) { // best of 14 tries: the one farthest from everyone
-            const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0);
-            let d = Infinity;
-            for (const o of out) d = Math.min(d, Math.hypot(o.x - x, (o.z - z) * 1.6));
-            if (d > bestD) { bestD = d; best = { x, z }; }
-        }
-        out.push({ ...best, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.3 + rand() * 0.4 });
+/**
+ * About n people in a rectangle, close together at the front in the middle and
+ * looser to the back and the sides, about an arm's length from each other.
+ */
+function fillArea(out, { x0, x1, z0, z1, n }, rand) {
+    const w = x1 - x0, d = z1 - z0;
+    const step = Math.sqrt(Math.min(ROOM, (w * d) / n * 0.8)); // more places than people
+    const cols = Math.floor(w / step), rows = Math.floor(d / (step * 0.95)) + 1;
+    const places = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const x = x0 + ((c + (r % 2 ? 0.75 : 0.25)) / cols) * w + (rand() - 0.5) * step * 0.7;
+        const z = z0 + (rows > 1 ? r / (rows - 1) : 0.5) * d;
+        const side = Math.abs((x - (x0 + x1) / 2) / (w / 2)), back = (z - z0) / d;
+        places.push({ x: Math.min(x1, Math.max(x0, x)), z: Math.min(z1, Math.max(z0, z + (rand() - 0.5) * step * 0.7)), want: side * side * 0.9 + back * 0.7 + rand() * 0.75 });
     }
+    places.sort((a, b) => a.want - b.want);
+    for (const p of places.slice(0, n)) out.push({ x: p.x, z: p.z, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.3 + rand() * 0.4 });
 }
 
-/** Positions for a stage preset: [{x, z, rotY, jumpHeight}] (pure, testable). */
-export function createCrowdLayout(presetKey, rand = Math.random) {
+/**
+ * Places for a stage preset: [{x, z, rotY, jumpHeight}] (pure, testable).
+ * rotY: where the back of the person points (0 = away from the stage).
+ * @param {number} [amount] 0.2 … 1, the slider „Größe der Menge“
+ */
+export function createCrowdLayout(presetKey, rand = Math.random, amount = 1) {
     const out = [];
     const plan = getStagePlan(presetKey);
+    const many = n => Math.max(4, Math.min(MAX_PEOPLE, Math.round(n * Math.min(1, Math.max(0.2, amount)))));
     if (presetKey === 'arena') { // rings start behind the uplights and flames at the stage edge
-        for (const m of generateConcentricCrowd(200, 10.6, 29.0, 6)) {
-            out.push({ x: m.x, z: m.z, rotY: m.lookAtStageAngle, jumpHeight: 0.35 + rand() * 0.45 });
+        for (const m of generateConcentricCrowd(many(700), 10.6, 29.0, 12)) {
+            const a = Math.atan2(m.z, m.x), r = m.distanceToCenter + (rand() - 0.5) * 0.7, b = a + (rand() - 0.5) * 0.03;
+            const rr = Math.max(10.6, Math.min(29, r));
+            out.push({ x: Math.cos(b) * rr, z: Math.sin(b) * rr, rotY: Math.PI / 2 - b, jumpHeight: 0.35 + rand() * 0.45 });
         }
     } else if (presetKey === 'basement') {
-        for (const m of generateCompactDancefloor(30, 8.0, 8.0, 0.4)) {
+        for (const m of generateCompactDancefloor(many(34), 8.0, 8.0, 0.4)) {
             // the front quarter of the room belongs to the DJ and the flames
             out.push({ x: m.x * 0.8, z: 1.05 + m.z * 0.55, rotY: (rand() - 0.5) * 0.5, jumpHeight: 0.2 + rand() * 0.3 });
         }
     } else if (presetKey === 'berghain') {
-        scatter(out, { x0: -10, x1: 10, z0: -8, z1: 9, n: 60 }, rand);
+        fillArea(out, { x0: -10, x1: 10, z0: -8, z1: 9, n: many(170) }, rand);
     } else if (plan && plan.crowd) {
-        scatter(out, plan.crowd, rand);
+        fillArea(out, { ...plan.crowd, n: many(plan.crowd.n * 2.8) }, rand);
     } else {
-        for (let i = 0; i < 180; i++) {
-            const row = Math.floor(i / 30), col = i % 30;
-            out.push({
-                x: -48 + (col / 29) * 96 + (rand() - 0.5) * 1.6,
-                z: 16 + row * 4.8 + (rand() - 0.5) * 1.6,
-                rotY: (rand() - 0.5) * 0.25,
-                jumpHeight: 0.35 + rand() * 0.45,
-            });
-        }
+        fillArea(out, { x0: -48, x1: 48, z0: 15.5, z1: 42, n: many(MAX_PEOPLE) }, rand);
     }
     return out;
 }
 
-/** One crowd entry in the shape main.js expects. */
+/** One person: stand-in for main.js, own place, looks and arms. */
 export function makeCrowdMember(spot, baseColor, rand = Math.random) {
-    const matDown = { color: new THREE.Color(baseColor) };
-    const matUp = { color: new THREE.Color(baseColor) };
     const mesh = {
         position: new THREE.Vector3(spot.x, 0.95, spot.z),
         rotation: new THREE.Euler(0, spot.rotY, 0),
         visible: true,
-        material: matDown,
         receiveShadow: true,
     };
     return {
-        mesh, matDown, matUp,
+        mesh,
+        color: new THREE.Color(baseColor),
+        home: { x: spot.x, z: spot.z },
         baseY: 0.95,
         phase: rand() * Math.PI * 2,
         jumpHeight: spot.jumpHeight,
-        armsUpPossible: rand() > 0.18,
-        isUp: false,
+        style: rand(),
+        speed: 7 + rand() * 9, // how fast the arms follow
+        armsUpPossible: rand() > 0.08,
+        arms: new Float32Array([0.1, 0.05, 0.1, 0.05]),
+        phone: false,          // holds up a phone right now
+        pit: 0,                // in the moshpit, 0..1
+        front: false,          // the camera sees the face
+        hand: new THREE.Vector3(spot.x, 2, spot.z), // right hand, for the phone light
+        look: { kind: Math.floor(rand() * FIGURES) % FIGURES, skin: Math.pow(rand(), 1.6), shirt: rand(), size: 0.93 + rand() * 0.12 },
     };
 }
-
-/** One person from behind: head, neck, shoulders, body; arms down or up. */
-function drawSilhouette(up) {
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 256;
-    const g = c.getContext('2d');
-    g.scale(2, 2); // drawn on a 128 × 128 grid (1.9 m)
-    g.fillStyle = g.strokeStyle = '#ffffff';
-    g.lineCap = g.lineJoin = 'round';
-    const top = up ? 40 : 32; // people with their arms up are drawn a little lower
-    g.beginPath(); g.ellipse(64, top, 11, 13.5, 0, 0, Math.PI * 2); g.fill();
-    g.fillRect(58, top + 8, 12, 14);
-    g.beginPath();
-    g.moveTo(56, top + 17); g.quadraticCurveTo(38, top + 20, 35, top + 32);
-    g.lineTo(43, 128); g.lineTo(85, 128); g.lineTo(93, top + 32);
-    g.quadraticCurveTo(90, top + 20, 72, top + 17);
-    g.fill();
-    g.lineWidth = 10;
-    g.beginPath();
-    if (up) {
-        g.moveTo(41, top + 27); g.lineTo(29, top + 6); g.lineTo(33, 14);
-        g.moveTo(87, top + 27); g.lineTo(100, top + 8); g.lineTo(94, 12);
-    } else {
-        g.moveTo(39, top + 30); g.lineTo(33, top + 56); g.lineTo(38, top + 78);
-        g.moveTo(89, top + 30); g.lineTo(95, top + 56); g.lineTo(90, top + 78);
-    }
-    g.stroke();
-    return new THREE.CanvasTexture(c);
-}
-
-/**
- * Lambert material whose instance colour is added as glow (emissive) instead
- * of tinting the diffuse colour. Real lights still light the dark base colour
- * and shadows fall on it. The light of the show comes from behind, so it draws
- * a bright edge on heads, shoulders and arms (uStageLight, see setStageLight).
- */
-function makeCrowdMaterial(tex, uniforms) {
-    const m = new THREE.MeshLambertMaterial({
-        map: tex, color: 0x3a3848, alphaTest: 0.5, side: THREE.DoubleSide,
-    });
-    m.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, uniforms);
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nuniform float uStageZ;\nvarying float vNearStage;')
-            .replace('#include <begin_vertex>', `#include <begin_vertex>
-                vNearStage = 1.0;
-                #ifdef USE_INSTANCING
-                    vNearStage = clamp(1.25 - length(instanceMatrix[3].xz - vec2(0.0, uStageZ)) / 70.0, 0.35, 1.0);
-                #endif`);
-        shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nuniform vec3 uStageLight;\nvarying float vNearStage;')
-            .replace('#include <color_fragment>', '')
-            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-                #ifdef USE_INSTANCING_COLOR
-                    totalEmissiveRadiance += vColor * diffuseColor.a;
-                #endif
-                // blurred look at what is above this point: free air = lit edge, fades softly down the body
-                float above = 0.5 * (texture2D(map, vMapUv + vec2(0.0, 0.05), 3.0).a + texture2D(map, vMapUv + vec2(0.0, 0.12), 4.0).a);
-                totalEmissiveRadiance += uStageLight * vNearStage * (0.035 + 0.8 * (1.0 - above) * (1.0 - above)) * diffuseColor.a;`);
-    };
-    m.customProgramCacheKey = () => 'laserrave-crowd-2';
-    return m;
-}
-
-const _m = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
-const _s = new THREE.Vector3(1, 1, 1);
 
 export class CrowdInstances {
     constructor(scene, capacity = 256) {
         this.scene = scene;
-        this.geo = new THREE.PlaneGeometry(1.9, 1.9);
         this.stageLight = { uStageLight: { value: new THREE.Color(0, 0, 0) }, uStageZ: { value: -20 } };
+        this.tex = typeof document !== 'undefined' ? drawFigures() : null;
         this.capacity = 0;
-        this.down = null;
-        this.up = null;
+        this.people = null;
         this._ensure(capacity);
-    }
-
-    _make(tex) {
-        const im = new THREE.InstancedMesh(this.geo, makeCrowdMaterial(tex, this.stageLight), this.capacity);
-        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3);
-        im.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        im.count = 0;
-        im.frustumCulled = false; // instances spread far beyond the plane's bounds
-        im.castShadow = true;
-        im.receiveShadow = true;
-        im.name = 'crowd';
-        return im;
     }
 
     _ensure(n) {
         if (n <= this.capacity) return;
-        const texDown = this.down ? this.down.material.map : (typeof document !== 'undefined' ? drawSilhouette(false) : null);
-        const texUp = this.up ? this.up.material.map : (typeof document !== 'undefined' ? drawSilhouette(true) : null);
-        if (this.down) { this.scene.remove(this.down); this.down.dispose(); }
-        if (this.up) { this.scene.remove(this.up); this.up.dispose(); }
-        this.capacity = Math.max(n, this.capacity * 2, 16);
-        this.down = this._make(texDown);
-        this.up = this._make(texUp);
-        this.scene.add(this.down);
-        this.scene.add(this.up);
+        if (this.people) { this.scene.remove(this.people); this.people.geometry.dispose(); this.people.material.dispose(); this.people.dispose(); }
+        this.capacity = Math.max(n, 16);
+        const geo = makeFigureGeometry();
+        for (const name of ['aArms', 'aLook']) {
+            const a = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4);
+            a.setUsage(THREE.DynamicDrawUsage);
+            geo.setAttribute(name, a);
+        }
+        const im = new THREE.InstancedMesh(geo, makeFigureMaterial(this.tex, this.stageLight), this.capacity);
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3);
+        im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        im.count = 0;
+        im.frustumCulled = false; // instances spread far beyond the card's bounds
+        im.castShadow = true;
+        im.receiveShadow = true;
+        im.name = 'crowd';
+        this.people = im;
+        this.scene.add(im);
     }
 
-    /** Copies the stand-ins into the two instanced meshes. Returns {down, up} counts. */
-    sync(members) {
+    /** Copies the people into the instances, turned to the camera at `eye`. Returns how many are drawn. */
+    sync(members, eye = null) {
         this._ensure(members.length);
-        let nd = 0, nu = 0;
-        for (let i = 0; i < members.length; i++) {
-            const c = members[i];
-            const p = c.mesh;
-            if (!p || !p.visible) continue;
-            const isUp = p.material === c.matUp;
-            const target = isUp ? this.up : this.down;
-            const k = isUp ? nu++ : nd++;
-            _q.setFromEuler(p.rotation);
-            _m.compose(p.position, _q, _s);
-            target.setMatrixAt(k, _m);
-            const col = (isUp ? c.matUp : c.matDown).color;
-            target.instanceColor.setXYZ(k, col.r, col.g, col.b);
+        const { people } = this;
+        const mat = people.instanceMatrix.array, arms = people.geometry.attributes.aArms.array;
+        const look = people.geometry.attributes.aLook.array, col = people.instanceColor.array;
+        let n = 0;
+        for (const c of members) {
+            const p = c.mesh.position;
+            if (!c.mesh.visible) continue;
+            // unit vector to the camera on the floor, and how much the back points there
+            let tx = eye ? eye.x - p.x : 0, tz = eye ? eye.z - p.z : 1;
+            const len = Math.hypot(tx, tz) || 1;
+            tx /= len; tz /= len;
+            const back = tx * Math.sin(c.mesh.rotation.y) + tz * Math.cos(c.mesh.rotation.y);
+            c.front = back < 0;
+            // from the side a person is less wide; the lean goes the same way in the world from both sides
+            const s = c.look.size, w = s * (0.7 + 0.3 * Math.abs(back)), lean = c.front ? -c.mesh.rotation.z : c.mesh.rotation.z;
+            const cs = Math.cos(lean), sn = Math.sin(lean);
+            const o = n * 16;
+            mat[o] = tz * cs * w; mat[o + 1] = sn * w; mat[o + 2] = -tx * cs * w; mat[o + 3] = 0;
+            mat[o + 4] = -tz * sn * s; mat[o + 5] = cs * s; mat[o + 6] = tx * sn * s; mat[o + 7] = 0;
+            mat[o + 8] = tx; mat[o + 9] = 0; mat[o + 10] = tz; mat[o + 11] = 0;
+            // small people stand on the floor too
+            mat[o + 12] = p.x; mat[o + 13] = p.y - 0.95 * (1 - s); mat[o + 14] = p.z; mat[o + 15] = 1;
+            const a = n * 4, A = c.arms, f = c.front ? 2 : 0; // seen from the front, left and right change places
+            arms[a] = A[f]; arms[a + 1] = A[f + 1]; arms[a + 2] = A[2 - f]; arms[a + 3] = A[3 - f];
+            look[a] = c.look.kind; look[a + 1] = c.front ? 1 : 0; look[a + 2] = c.look.skin; look[a + 3] = c.look.shirt;
+            col[n * 3] = c.color.r; col[n * 3 + 1] = c.color.g; col[n * 3 + 2] = c.color.b;
+            if (c.phone || c.phoneLevel > 0.01) {
+                const [hx, hy] = handOffset(A), x = c.front ? -hx : hx;
+                c.hand.set(p.x + mat[o] * x + mat[o + 4] * hy + tx * 0.05, mat[o + 13] + mat[o + 1] * x + mat[o + 5] * hy, p.z + mat[o + 2] * x + mat[o + 6] * hy + tz * 0.05);
+            }
+            n++;
         }
-        this.down.count = nd; this.up.count = nu;
-        this.down.instanceMatrix.needsUpdate = true; this.up.instanceMatrix.needsUpdate = true;
-        this.down.instanceColor.needsUpdate = true; this.up.instanceColor.needsUpdate = true;
-        return { down: nd, up: nu };
+        people.count = n;
+        for (const at of [people.instanceMatrix, people.instanceColor, people.geometry.attributes.aArms, people.geometry.attributes.aLook]) at.needsUpdate = true;
+        return n;
     }
 
     /** Light from the stage (or from the middle of the arena): colour and where it comes from. */
@@ -216,5 +174,5 @@ export class CrowdInstances {
         this.stageLight.uStageZ.value = stageZ;
     }
 
-    setVisible(v) { this.down.visible = v; this.up.visible = v; }
+    setVisible(v) { this.people.visible = v; }
 }

@@ -395,8 +395,7 @@ export function setupUiBindings() {
       appState.dynamicCrowdEnabled = e.target.checked;
       const baseColor = new THREE.Color(appState.dynamicCrowdEnabled ? CROWD_AMBIENT : 0xffffff);
       crowdObjects.forEach(c => {
-          if (c.matDown) c.matDown.color.copy(baseColor);
-          if (c.matUp) c.matUp.color.copy(baseColor);
+          c.color.copy(baseColor);
       });
     });
     elGoboTheme = document.getElementById('param-gobo-theme');

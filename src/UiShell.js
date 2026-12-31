@@ -24,10 +24,10 @@ export function normalizeText(s) {
 /** Words people type for the same setting. A typed word also finds the others of its line. */
 const SAME = [
     'nebel rauch haze fog dunst',
-    'kamera cam ansicht perspektive drohne',
+    'kamera cam ansicht perspektive drohne schnitt regie',
     'export video aufnahme rendern mp4 clip',
     'flammen feuer pyro flamme',
-    'publikum crowd leute zuschauer',
+    'publikum crowd leute zuschauer menge moshpit',
     'bpm tempo beat takt raster',
     'helligkeit dimmer intensitaet',
     'farbe farben color farbschema',

@@ -55,6 +55,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 🎇 **Bodenlichter (floor lights)** | Uplights with soft beams and light pools plus pixel tubes, placed per stage. They follow the song part (calm intro, chase on the beat in verses, faster chase in build-ups, fan with a wave in drops) and share one light cue with LED bars, blinders and moving heads: same beat grid, blackout and colours as the lasers. Mode select „Bodenlicht-Modus“. |
 | 🪩 **Discokugel** | Mirror ball above the crowd: turns slowly and throws light spots over the floor and the people, bright in calm parts, almost gone in a drop. Switch + brightness in „Bühnenlicht“. |
 | 📱 **Handylichter & Jubel** | In calm parts people hold up phones and lighters; on a drop the crowd cheers (synthesised, quiet under the music, own volume). |
+| 🤘 **Moshpit** | In rock and metal songs (recognised by the band in the file name, or „Bei jedem Drop“) a circle opens in the crowd before the drop and everybody runs into it when the drop comes. |
 | 🎆 **Feuerwerk & Sonnenuntergang** | On open-air stages the set starts at dusk and gets darker song by song until night (or a fixed time of day); fireworks go up at the strongest drop of each song, at the end of the playlist or by button. |
 | 🔥 **Pyrotechnics** | Curl-noise flame and spark particles, simulated in a Web Worker over `SharedArrayBuffer` so the physics never blocks the render loop. |
 | ⚠️ **Pyro-Sicherheitsabstand** | The stage editor draws the safety distance around flames and CO₂ jets and warns when people, trusses or screens are too close (a planning help, not a permit). |
@@ -62,7 +63,7 @@ Videos and photos of the simulator in action are on TikTok:
 | 🌧️ **Weather Effects** | 2,000–8,000 GPU rain streaks with wind drift, floor splash bursts, laser-tinted droplets, and a procedural rain sound synthesised from filtered white noise. |
 | ⛈️ **Wetter & Tageszeit** | Clear, clouds, fog, rain, thunderstorm (lightning on the drop) or snow over the open-air stages; dusk, sunset, evening, night with a moon, dawn. |
 | 💡 **Lichthöfe** | A soft glow around every lamp that flares up when it shines into the camera. |
-| 🕺 **Live Crowd** | Animated festival crowd that jumps and raises hands in time with the BPM and song sections. Drawn as two instanced meshes (two draw calls for the whole crowd), lit by the stage lights and casting/receiving shadows. |
+| 🕺 **Live Crowd** | Up to 900 people with moving arms: they clap over their heads in the build-up, duck before the drop, jump with fists and open hands in it and sway in calm parts. You see backs from the audience and faces from the stage. One draw call for the whole crowd, lit by the stage lights and casting/receiving shadows; the slider „Größe der Menge“ makes it smaller. |
 | 👥 **Volumetric Crowd Lighting** | When a beam sweeps over a crowd member they light up in that beam's exact colour; overlapping beams blend (red + blue = magenta) and fade out on a glow trail. |
 | 🎧 **Procedural DJ Avatar** | Low-poly rig at the booth — head nod on the BPM, arms working the mixer on bass/mid, shoulder bounce on the kick, fist pump on the drop. |
 
@@ -70,7 +71,8 @@ Videos and photos of the simulator in action are on TikTok:
 
 | Feature | Description |
 |---|---|
-| 🎬 **TV Mode / Auto-Camera** | Cinematic cuts and orbit sweeps synced to beats and section changes. |
+| 🎬 **TV-Modus** | Several cameras cut like a live broadcast: camera 1 flies through the song (the show file's flight, or one made for the song), in between the picture cuts on the downbeat to the crowd, the front rows, the moshpit, the DJ or the rig. Camera 1 always keeps the push-in, the drop and the fireworks. Same cuts in the video export; the flight of a show file gets them too (switch „Publikum und Nahaufnahmen einschneiden“). |
+| 🎥 **Auto-Camera** | Orbit sweeps synced to beats and section changes. |
 | 🎮 **VJ Camera Drone** | Free-flight first-person camera with inertia, aerodynamic banking and spring-damped bass rumble on every kick. |
 | 🔢 **Kamera-Presets** | Keys 1–7: Totale, Publikum, Bühnenrand, Drohne, Graben, Kran, DJ-Sicht; 0 = free. They fit themselves to each stage. |
 | 👤 **Audience POV** | Eye-level camera (1.75 m) attached to a crowd member, with beat-synced head bob, kick shake, and a hop to a new person every fourth beat. Portrait 9:16 supported. |
@@ -108,7 +110,7 @@ Videos and photos of the simulator in action are on TikTok:
 | Control | Function |
 |---|---|
 | 🎥 **Auto-Cam** | Cinematic camera movement synced to the music |
-| 📺 **TV Mode** | Broadcast-style cuts between preset angles |
+| 📺 **TV Mode** | Broadcast-style cuts between the flight, the crowd and close-ups |
 | 🎮 **Drone Cam** | Fly the camera freely |
 | 💡 **Heads** | Toggle moving head fixtures |
 | 🕺 **Crowd** | Toggle the animated crowd |

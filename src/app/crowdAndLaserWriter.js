@@ -12,7 +12,7 @@ import { appState } from './state.js';
 import { scene } from './scene.js';
 import { activeBeams, crowdObjects } from './lasers.js';
 
-export let crowdInstances = null; // two InstancedMeshes for the whole crowd, see src/Crowd.js
+export let crowdInstances = null; // one InstancedMesh for the whole crowd, see src/Crowd.js
 
 export function initCrowd() {
     appState.shadowFlagsDirty = true; appState.occludersDirty = true;
@@ -20,7 +20,7 @@ export function initCrowd() {
     if (!crowdInstances) crowdInstances = new CrowdInstances(scene);
     if (!appState.liveCrowdEnabled) { crowdInstances.sync(crowdObjects); return; }
     const baseColor = appState.dynamicCrowdEnabled ? CROWD_AMBIENT : 0xffffff;
-    for (const spot of createCrowdLayout(CFG.stagePreset || 'openair')) {
+    for (const spot of createCrowdLayout(CFG.stagePreset || 'openair', Math.random, CFG.crowdAmount ?? 1)) {
         crowdObjects.push(makeCrowdMember(spot, baseColor));
     }
     crowdInstances.sync(crowdObjects);
@@ -29,20 +29,16 @@ let _crowdAmbient; // set in setupCrowdAndLaserWriter()
 export function updateCrowdLighting(dt) {
     if (!appState.liveCrowdEnabled || crowdObjects.length === 0 || !appState.dynamicCrowdEnabled) return;
 
-    // Fast time-decay to fade out illuminated crowd members back to ambient near-black
-    const decay = Math.exp(-6.0 * dt);
+    // A big crowd takes turns: about 300 people per frame, so everybody every 2nd or 3rd frame
+    const turns = Math.ceil(crowdObjects.length / 320);
+    const decay = Math.exp(-6.0 * dt * turns); // fades back to ambient near-black
     const ambientColor = _crowdAmbient;
 
-    for (let i = 0; i < crowdObjects.length; i++) {
+    for (let i = appState.frameCount % turns; i < crowdObjects.length; i += turns) {
         const c = crowdObjects[i];
-        if (!c.matDown || !c.matUp || !c.mesh) continue;
-
-        // LOD 2 check: if completely hidden/inactive, skip heavy math!
-        if (c.lod === 2) continue;
 
         // 1. Decay the current color toward ambient near-black
-        c.matDown.color.lerp(ambientColor, 1 - decay);
-        c.matUp.color.lerp(ambientColor, 1 - decay);
+        c.color.lerp(ambientColor, 1 - decay);
 
         const cPos = c.mesh.position;
 
@@ -119,13 +115,9 @@ export function updateCrowdLighting(dt) {
 
         // 2. Add accumulated color to current material color
         if (totalR > 0 || totalG > 0 || totalB > 0) {
-            c.matDown.color.r = Math.min(1.0, c.matDown.color.r + totalR);
-            c.matDown.color.g = Math.min(1.0, c.matDown.color.g + totalG);
-            c.matDown.color.b = Math.min(1.0, c.matDown.color.b + totalB);
-
-            c.matUp.color.r = Math.min(1.0, c.matUp.color.r + totalR);
-            c.matUp.color.g = Math.min(1.0, c.matUp.color.g + totalG);
-            c.matUp.color.b = Math.min(1.0, c.matUp.color.b + totalB);
+            c.color.r = Math.min(1.0, c.color.r + totalR);
+            c.color.g = Math.min(1.0, c.color.g + totalG);
+            c.color.b = Math.min(1.0, c.color.b + totalB);
         }
     }
 }

@@ -21,7 +21,7 @@ import {
 import { ambientLight, sunLight, setupStageEnvironment } from './app/stageEnvironment.js';
 import { allowAutoPyro, cancelPyro, firePyro, pyroSoundOf, setPyroByUser, setupPyro, stopPyro } from './app/pyro.js';
 import { activeBeams, crowdObjects, laserObjects, syncManualOverrides, setupLasers } from './app/lasers.js';
-import { crowdInstances, floorRig, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
+import { crowdInstances, floorRig, initCrowd, setupCrowdAndLaserWriter } from './app/crowdAndLaserWriter.js';
 import { setupAtmosphere } from './app/atmosphere.js';
 import { fireCo2, fireConfetti, stopStageEffects } from './app/stageEffects.js';
 import {
@@ -39,6 +39,7 @@ import {
 } from './app/timeline.js';
 import { setupLaserAnimation } from './app/laserAnimation.js';
 import { setupFrameUpdates } from './app/frameUpdates.js';
+import { crowdPlaces } from './app/liveCrowd.js';
 import { setupStudioTools } from './app/studioTools.js';
 import { setupRemoteSync } from './app/remoteSync.js';
 import { connectMIDI, stageBuilder, setupControllers } from './app/controllers.js';
@@ -348,6 +349,9 @@ const appHost = {
   offline: () => appState.isOfflineRendering, // a video is being exported
   lights: { ambient: ambientLight, sun: sunLight },
   crowd: () => crowdObjects,
+  /** { area, pit }: where the crowd stands and its moshpit, or null (src/app/liveCrowd.js) */
+  crowdPlaces,
+  rebuildCrowd: () => initCrowd(),
   weather: {
     /** rain on/off (also starts and stops its sound) */
     rain: on => { if (on !== rainEnabled) setRainState(on); },
@@ -402,6 +406,8 @@ const appHost = {
     position: () => (appState.playing ? getSyncTime() : appState.playbackStartOffset),
     beatPhase: () => getBeatPhase(),
     bpm: localBpm,
+    /** what the lights do right now: idle, silent, calm, groove, build, drop */
+    part: () => (appState.lightCue ? appState.lightCue.part : 'idle'),
     dropTimes: () => getDropTimes(),
     /** a drop fired by hand (MIDI, remote), found in the live input or set as a cue is running */
     manualDrop: () => appState.playing && showNow() < appState.manualDropUntil,
@@ -425,6 +431,8 @@ const appHost = {
   camera: {
     /** where the picture is taken from (do not change it) */
     position: () => camera.position,
+    /** keys of the camera flight that plays with the song, or null */
+    flight: () => features.get('show-tools')?.cameraFlight() || null,
     /** Audience zone of the current stage (src/CameraDirector.js getCameraBounds). */
     bounds: () => { if (!appState.camBounds) refreshCameraZone(); return appState.camBounds; },
     get: () => {
